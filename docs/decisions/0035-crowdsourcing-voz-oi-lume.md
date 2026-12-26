@@ -1,0 +1,583 @@
+# ADR 0035 — Crowdsourcing de voz "oi, lume": piloto opt-in, backend próprio e dados privados
+
+- **Status:** pendente — **especificação do piloto pronta para aprovação** (Fase 1 da issue
+  [#75](https://github.com/tiheat/lume-android-assistant/issues/75)); implementação no app e no
+  servidor não iniciada; decisões abertas na seção [14](#14-decisões-abertas-cartões)
+- **Registrado em:** 26/12/2026
+- **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
+  voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6)
+- **Relacionado:** [ADR 0027](0027-wake-word-oi-lume-microwakeword.md) (wake word microWakeWord,
+  dados e licenças), [ADR 0014](0014-https-rede.md) (HTTPS obrigatório em release), [ADR 0034](0034-configuracoes-hub-e-escuta.md)
+  (Configurações em hub + páginas), [ADR 0002](0002-segredos-identidade.md) (segredos e privacidade),
+  [ADR 0018](0018-sentry.md) (sem áudio em Sentry/logs)
+- **Numeração:** 0033 está reservado ao PR #100 (ainda aberto); 0034 é o Configurações (na `main`);
+  este é o 0035.
+- **Evidências (código e docs atuais):** [AudioCapture.kt](../../app/src/main/java/com/tiago/androidassistant/audio/AudioCapture.kt)
+  (`AudioRecord` 16 kHz mono PCM16 e fan-out), [MicroWakeWord.kt](../../app/src/main/java/com/tiago/androidassistant/audio/wake/MicroWakeWord.kt)
+  (`MwwConfig`, modelo v3), [SettingsScreen.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsScreen.kt),
+  [SettingsPages.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsPages.kt),
+  [SettingsViewModel.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsViewModel.kt),
+  [SettingsModels.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsModels.kt),
+  [SettingsRepository.kt](../../app/src/main/java/com/tiago/androidassistant/data/SettingsRepository.kt),
+  [docs/legal/privacy-policy.md](../legal/privacy-policy.md),
+  [docs/play-store/README.md](../play-store/README.md),
+  [tools/wakeword/DATA_SOURCES.md](../../tools/wakeword/DATA_SOURCES.md),
+  [docs/decisions/0034-configuracoes-hub-e-escuta.md](0034-configuracoes-hub-e-escuta.md).
+  Infraestrutura do HA/NPM verificada só em leitura em 26/12/2026 (sem alterar servidor, sem copiar
+  segredos).
+
+## 1. Contexto e objetivo
+
+A wake word própria **"oi, lume"** usa microWakeWord (Apache-2.0; v3 integrado como experimental).
+O treino até aqui usou dados sintéticos e públicos permissivos (ADR 0027). A coleta real no A32
+mostrou dois gargalos que só dados reais variados resolvem: recall a ~1 m/em ambiente com TV
+(~25–35% no v3 a 0,5) e **falsos aceites em frases parecidas** ("lume", "volume", "oi, Luma",
+"o lume" — 18 disparos em 2 min no v3). O v5 melhorou o recall da voz do usuário (40/40 held-out)
+mas piorou/estagnou os falsos aceites e não generaliza para vozes nunca vistas; o próximo passo
+(**v6e**) precisa de positivos e negativos reais de **mais vozes, aparelhos e sessões**.
+
+Este ADR entrega a especificação executável do **piloto opt-in de crowdsourcing** (Fase 1 da #75):
+fluxo no app, consentimento, dados pedidos, validação local e no servidor, manifesto sem PII,
+formato de lote, armazenamento/exclusão, splits, plano v6e, orçamento zero, abuso e critérios de
+aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
+
+## 2. Viabilidade do backend (26/12/2026, leitura apenas)
+
+### Infraestrutura existente observada
+
+- O HA da casa roda o **Nginx Proxy Manager 4.2.0** nas portas 80/443 com certificados wildcard
+  Let's Encrypt já emitidos para o domínio interno do usuário (validade até fev/mar de 2027) e
+  dezenas de hosts proxied para containers/add-ons. Exemplo: o host interno do LiteLLM aponta para
+  o container do LiteLLM na porta 4000.
+- O app chega ao LiteLLM do usuário por **HTTPS** (release recusa HTTP; ADR 0014) numa URL base
+  configurada nas Configurações; o projeto não tem servidor próprio hoje e não recebe conversas.
+- O domínio interno tem registro A público apontando para o IP privado da LAN (DNS only): de fora
+  de casa o acesso é pela **LAN/Tailscale**, não pela internet aberta. Não há `cloudflared` nem
+  Tailscale rodando no host do HA (só o que o host/roteador possivelmente expõe); a skill do HA
+  registra o uso de Tailscale para acesso remoto.
+- Host do HA com ~26 GB livres (~88% usado), Python 3 com biblioteca padrão (sem `yaml`/
+  `aiohttp`); sem Redis/banco dedicado novo para o piloto.
+- O NPM é a borda TLS do host; hosts novos ficam sem Authelia (o portal de login é do usuário) e
+  podem usar o certificado wildcard existente. O NPM não tem API utilizável
+  para automação (mudança de host = banco SQLite + `.conf` + `nginx -t/reload`), mas isso é setup de
+  infra, fora do código do app.
+
+### Comparação das opções
+
+| Opção | Custo/cartão | Prós | Contras | Veredito |
+| --- | --- | --- | --- | --- |
+| **Servidor próprio no HA atrás do NPM** | **R$ 0, sem cartão** (infra existente; disco ~< 1 GB no piloto) | HTTPS já resolvido pelo wildcard; dados ficam sob controle do desenvolvedor (já é o controlador da política); sem terceiro novo; Python stdlib basta; exclusão por lote controlada; sem Blaze | Precisa de um serviço/container novo + host no NPM (mudança de infra fora desta fase); alcance externo exige Tailscale ou túnel gratuito; precisa endurecer limites/rate limit (endpoint anônimo); disco do HA está em 88% | **Recomendado**, com endpoint anônimo só de upload/health/delete por recibo |
+| **Firebase Storage + Auth anônimo + App Check (Blaze)** | Exige **conta de faturamento/cartão** (Blaze); cota gratuita de 5 GB/5.000 uploads/mês em `us-central1`, `us-west1` ou `us-east1`, depois cobra | Escala, regras prontas, App Check (Play Integrity) | Contraria o requisito de orçamento zero sem cartão; adiciona Google como subprocessador e declaração de compartilhamento/Data Safety; mais uma conta/projeto para manter; não resolve moderação/validação (Admin SDK/Cloud Functions também exigem Blaze) | **Descartado para o piloto** salvo decisão explícita do usuário |
+| Cloudflare R2 / Workers / HF | Free tier pode exigir cartão/R2; HF é só depois | Boa escala | Cartão/limites e terceiro novo; não é necessário para 5–10 testadores | Adiar para depois do piloto, se houver dataset público |
+| **Cloudflare Tunnel** (ingresso para o servidor próprio) | Free, sem cartão; requer a conta Cloudflare do usuário e autorização para criar túnel/DNS | Dá uma URL HTTPS pública para testadores sem Tailscale, sem abrir porta no roteador | Mais um componente e conta a configurar; tráfego passa pela Cloudflare (metadados; o payload continua TLS ponta a ponta até o Cloudflare, depois para o túnel) | **Alternativa de ingresso** se os testadores não estiverem no Tailscale |
+
+### O que falta para receber uploads (fora desta fase; só leitura agora)
+
+1. **Decidir o alcance externo** (cartão aberto): testadores no Tailscale (menos exposição, mas exige
+   instalar Tailscale e compartilhar o nó) × Cloudflare Tunnel gratuito para testadores fora de casa.
+   Sem isso, o endpoint atrás do NPM só funciona na LAN/Tailscale.
+2. **Serviço de ingestão** (novo container/add-on no HA ou script no host, com volume em `/share/lume-voice-pilot`,
+   fora de qualquer repo), atrás de um host novo do NPM (ex.: `voz.<domínio-interno>` —
+   nome a confirmar), TLS wildcard, **sem Authelia**, sem listagem, com limites e rate limit; logs
+   sem corpo, sem áudio, sem IP persistido.
+3. **Endpoints** (contrato na seção 7): `POST /v1/voice-contributions` (zip bruto, ≤ 8 MB),
+   `DELETE /v1/voice-contributions/{batch_id}` (com recibo/token de exclusão),
+   `GET /healthz`; nenhum endpoint de leitura pública.
+4. **Rotina administrativa** de validação/quarentena/moderação e geração de snapshot
+   (`tools/voice-pilot/`), rodando no Mac ou no servidor, com dados fora do git.
+5. **Capacidade e backup**: ~10 testadores × 1 contribuição (~1–2 MB) = < 50 MB; monitorar os 26 GB
+   livres do HA e aplicar cota do diretório; snapshot privado fora do git.
+6. **Revisão do lead Lume** (ver seção 13) antes do merge do PR do app.
+
+## 3. Decisão proposta (resumo)
+
+1. **Opt-in explícito, desligado por padrão**, numa página própria em Configurações ("Ajude a
+   melhorar o 'oi, lume'"), sem nenhum controle na tela principal (ADR 0034). Só envia quando o
+   usuário toca **Enviar contribuição**; sem envio automático, em background ou por WorkManager.
+2. **Sessão curta guiada (~30–45 s)**: 5 "oi, lume" (3 perto ~30 cm + 2 a ~1 m), 5 negativas
+   parecidas ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") e **opcional** 3 s de
+   ambiente/TV. Revisão antes de enviar (ouvir, regravar, apagar cada clipe).
+3. **Mesmo caminho de captura do KWS**: `AudioCapture` (`AudioRecord` 16 kHz mono PCM16) com a
+   tela aberta; WAV PCM16 16 kHz mono; nada de gravador do sistema. Microfone só durante a gravação
+   na tela (sem serviço em primeiro plano novo).
+4. **Validação local** de nível, clipping, duração e VAD antes de aceitar cada clipe; motivo legível
+   e "Gravar de novo".
+5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto **sem PII**, endereço anônimo
+   HTTPS (sem conta/chave de API do app), Wi-Fi-only por opção (padrão ligado; desligar pede
+   confirmação de dados móveis), upload só em primeiro plano.
+6. **Backend próprio atrás do NPM** (zero billing) com validação no servidor, hash/dedupe,
+   quarentena e moderação; dados privados fora do git; exclusão por lote antes do snapshot.
+7. **Defaults recomendados para o consentimento**: licença **CC0-1.0** dos lotes aceitos e **áudio
+   bruto privado** (não publicado; modelo/snapshot privados no piloto). Onde há escolha, ela entra
+   em cartão (seção 5).
+8. **Splits por contribuidor + aparelho + sessão** com held-out; **v6e** treinado/avaliado depois
+   do piloto; **orçamento zero** sem cartão.
+
+## 4. Fluxo no app (Configurações)
+
+Nova página `CONTRIBUTE` em Configurações (nome visível: "Ajude a melhorar o 'oi, lume'"), linha
+no hub (grupo "Lume" ou "Sobre", conforme design do lead) com selo de estado
+(`Desligado` / `Consentimento pendente` / `Pronto` / `Enviando…` / `Enviado`), **sem** controles na
+tela principal. Componentes e tokens só do Design System (`ui/designsystem`); novos componentes só
+se necessários e com preview.
+
+1. **Abertura:** explicação curta do que é, para que serve (melhorar a wake word "oi, lume",
+   experimental), que é voluntário e que nada é gravado/enviado sem consentimento. Chave de opt-in
+   `voice_contribution_opt_in` (padrão `false`). Ligar não grava nem envia nada ainda.
+2. **Consentimento (versão `piloto-2026-12-26-v1`):** texto completo (seção 5) rolável, checkbox
+   "Li e concordo" e botão **Aceitar e continuar**; guardar versão aceita e data no aparelho;
+   revogar desliga o opt-in e apaga rascunhos locais. Se o texto/versão mudar, pedir consentimento
+   de novo. Cartões de escolha (seção 14) só entram se o lead decidir mudar os defaults.
+3. **Pré-requisitos:** permissão `RECORD_AUDIO` (se negada, explicar e abrir ajustes; não pedir
+   outras permissões); verificar espaço livre mínimo (ex.: 20 MB) e microfone disponível; aviso
+   "grave em lugar silencioso, só a sua voz; sem terceiros falando".
+4. **Sessão guiada (~30–45 s):** uma tela por clipe, com a frase/condição em destaque
+   ("Diga: **oi, lume** — perto do celular, ~30 cm"), contador (1/10), medidor de nível em tempo
+   real (reaproveitar a lógica de nível de `AudioDiagnostics`/VAD), parada automática (frase até
+   5 s; ambiente 3 s) ou botão parar. Depois de cada clipe: **Ouvir**, **Gravar de novo**, **Apagar
+   e repetir**, **Usar**. A ordem pedida é: 3 positivos perto → 2 positivos a ~1 m → 5 negativas
+   ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") → ambiente (opcional, pode pular).
+   Também é possível pular o ambiente sem preencher; positivos e negativas são obrigatórios para
+   habilitar o envio. Pausa/cancelar descarta só os clipes não salvos (aviso "Descartar esta
+   contribuição?").
+5. **Revisão da sessão:** lista dos 10 (ou 11) clipes com duração/nível, botão para ouvir cada um,
+   regravar individual, e **Enviar contribuição**. Opção **Enviar só no Wi-Fi** (padrão ligado);
+   com ela desligada e rede móvel, confirmar "Enviar usando dados móveis?".
+6. **Envio (primeiro plano apenas):** gera `batch_id`/`session_id` no aparelho, monta o ZIP e faz
+   `POST` HTTPS único; barra de progresso; cancelar durante o envio aborta e mantém o rascunho.
+   Sem repetição automática em background; em erro de rede, "Tentar de novo" manual. Sucesso:
+   guardar localmente o recibo (`batch_id` + `delete_token`) e apagar os WAVs/rascunho locais;
+   mostrar "Contribuição enviada" com data/hora e opção **Apagar contribuição enviada**.
+   Falha definitiva (4xx): mostrar motivo curto e permitir corrigir/regravar.
+7. **Remover contribuições:** lista local dos recibos (sem PII) com **Apagar contribuição** →
+   `DELETE` com o token; se o lote já entrou em snapshot, explicar que não é mais possível apagá-lo
+   do modelo/dataset publicado (seção 8). Alternativa sem app: e-mail de privacidade com o
+   `batch_id` (não é PII, mas identifica o lote).
+8. **Desligar opt-in:** para de oferecer a sessão; não apaga recibos de lotes já enviados; apaga
+   rascunhos locais. Sem nova gravação até ligar/consentir de novo.
+
+Persistência local (DataStore/arquivo privado): `opt_in`, `consent_version`, `consent_accepted_at`,
+`wifi_only` (padrão `true`), `install_id` (UUID aleatório gerado no aparelho, sem vínculo com
+conta/Sentry/serial/Android ID), recibos (`batch_id`, `delete_token`, data, estado) e rascunho da
+sessão em `filesDir/contribute/draft/` (apagado ao enviar/descartar). `allowBackup=false` já
+cobre o backup.
+
+## 5. Texto de consentimento (rascunho)
+
+> **Contribuir com a sua voz para melhorar o "oi, lume"** — versão `piloto-2026-12-26-v1`
+>
+> Esta é uma contribuição **voluntária** para o piloto da wake word "oi, lume" do Lume. Você pode
+> não participar; o app continua funcionando igual sem isto.
+>
+> **O que será gravado:** 5 falas de "oi, lume" (3 perto do celular e 2 a cerca de 1 metro), 5
+> frases parecidas ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") e, se você quiser,
+> 3 segundos de som do ambiente/TV. O áudio será capturado pelo mesmo microfone do app, em 16 kHz
+> mono, com a tela aberta. Você revisa cada trecho antes de enviar.
+>
+> **O que será enviado:** um arquivo compactado com os áudios e um manifesto técnico **sem dados
+> pessoais** (versão do app e do modelo, aparelho/versão do Android, condições da gravação, duração,
+> nível e hashes). Não vão nome, e-mail, conta, localização, contatos, identificador de
+> publicidade, número de série nem IP no manifesto; o envio é anônimo por HTTPS.
+>
+> **Para que serve:** treinar e avaliar o modelo local de detecção de "oi, lume" e reduzir falsos
+> disparos. É só a **sua própria voz**, você tem 18 anos ou mais, e não deve haver outras pessoas
+> falando nem dados pessoais nas gravações.
+>
+> **Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume (Tiago Almeida
+> Santos, contato `home.assistant@tieuil.com.br`), ficam em área privada e passam por validação
+> automática e revisão antes de entrar em um conjunto de dados. O áudio bruto **não é publicado**
+> `[ESCOLHA DO USUÁRIO — cartão: áudio bruto privado (recomendado) × dataset público]`. Os lotes
+> aceitos recebem a licença **CC0 1.0 (domínio público)** `[ESCOLHA DO USUÁRIO — cartão: CC0
+> (recomendado) × CC BY 4.0 × só uso interno]`, para permitir dataset/modelo abertos; o código do
+> app continua Apache-2.0. Lotes rejeitados são apagados; lotes fora de uso saem em até 90 dias
+> depois do fim do piloto, salvo se você optar por mantê-los no dataset público.
+>
+> **Seus direitos:** você pode apagar uma contribuição pelo próprio app (ou pedir por e-mail com o
+> código do lote) **enquanto ela não tiver entrado em um snapshot do dataset** (o snapshot é
+> versionado e imutável). Depois de publicada ou usada no treino, não é possível "desaprender" uma
+> voz específica de um modelo já treinado. Você pode revogar o consentimento e desligar a opção a
+> qualquer momento; isso vale para o futuro. Detalhes na Política de Privacidade (versão 1.3,
+> seção sobre contribuição de voz).
+>
+> **Privacidade e segurança:** o áudio da contribuição não vai ao Sentry nem a logs; o app não grava
+> em segundo plano e só envia quando você toca "Enviar contribuição".
+>
+> `[ ] Li e aceito contribuir com a minha voz nos termos acima.`
+
+Notas para o lead Lume: este texto é um rascunho; a redação final, a versão da política e a
+declaração de Data Safety são do lead (seção 13). As escolhas entre `[ESCOLHA DO USUÁRIO — ...]`
+só aparecem como cartões se os defaults forem alterados na seção 14; com os defaults (CC0 + áudio
+privado) o texto já sai fechado nesses dois pontos.
+
+## 6. Dados pedidos na sessão
+
+| Ordem | Tipo | Texto/Frase | Condição | Qtde | Duração alvo/limite |
+| --- | --- | --- | --- | --- | --- |
+| 1–3 | positivo | "oi, lume" | perto (~30 cm) | 3 | ~0,8–1,5 s; máx. 5 s |
+| 4–5 | positivo | "oi, lume" | ~1 m | 2 | ~0,8–1,5 s; máx. 5 s |
+| 6–10 | negativo | "lume"; "volume"; "oi, Luma"; "oi, tudo bem"; "liga a luz" | perto (~30 cm), mesma voz/ritmo | 5 (1 de cada, nesta ordem) | máx. 5 s cada |
+| 11 (opcional) | ambiente | — | ambiente normal ou TV/música, sem falas de terceiros | 0–1 | ~3 s (2,5–3,5 s aceito) |
+
+- IDs de frase fixos no manifesto (`oi_lume`, `lume`, `volume`, `oi_luma`, `oi_tudo_bem`,
+  `liga_a_luz`, `ambient`); nada de texto livre do usuário.
+- A negativa "oi, tudo bem" e "liga a luz" são frases comuns; "lume", "volume" e "oi, Luma" são os
+  pares mínimos que mais disparam hoje (ADR 0027). A ordem evita viés de repetição.
+- Total: ~15–20 s de fala + 3 s opcionais; com instruções e revisão, ~30–45 s.
+
+## 7. Manifesto, lote e contrato do endpoint
+
+### Formato do lote
+
+- **Um ZIP por contribuição** (`application/zip`), sem senha, com exatamente:
+  `manifest.json` na raiz e `clips/<id>.wav` (um WAV PCM16, 16 kHz, mono, cabeçalho RIFF mínimo;
+  sem chunks extras de metadados).
+- Limites no app e no servidor: ZIP ≤ **8 MB**; ≤ **12 entradas**; ≤ **40 MB descompactado**;
+  cada WAV ≤ **1,5 MB** (≤ 5,2 s a 16 kHz mono 16-bit).
+- Nome do arquivo enviado: `batch_id` (UUID v4 gerado no aparelho); o servidor ignora o nome e
+  regrava com UUID próprio em quarentena.
+- `manifest.json` (UTF-8, sem campos extras; strings com tamanho máximo e enums fechados):
+
+```json
+{
+  "schema_version": 1,
+  "batch_id": "6f1c2b7e-2a1d-4c55-9f3a-0b6f6f0e1a2b",
+  "session_id": "c0a8012e-1b2c-4d3e-8f4a-5b6c7d8e9f00",
+  "install_id": "0d6f8a2c-3b4e-4f5a-9c6d-7e8f9a0b1c2d",
+  "consent": {
+    "version": "piloto-2026-12-26-v1",
+    "license": "CC0-1.0",
+    "raw_audio": "private",
+    "accepted_at": "2026-12-26T18:00:00Z"
+  },
+  "app": { "version_name": "0.1.7", "version_code": 107 },
+  "wake_model": {
+    "name": "oi_lume_v3",
+    "sha256": "d54134d4b0667eb02ce2842b981059c737439cde251ae07d56b6a9bc71336706"
+  },
+  "device": { "model": "SM-A325M", "android_api": 33 },
+  "capture": {
+    "sample_rate_hz": 16000,
+    "channels": 1,
+    "encoding": "pcm_s16le",
+    "source": "AudioRecord",
+    "path": "kws_fanout"
+  },
+  "clips": [
+    {
+      "id": "p1_near",
+      "kind": "positive",
+      "phrase_id": "oi_lume",
+      "condition": "near",
+      "file": "clips/p1_near.wav",
+      "duration_ms": 1180,
+      "peak_dbfs": -6.2,
+      "rms_dbfs": -24.1,
+      "clipped_ratio": 0.0,
+      "vad_speech_ms": 760,
+      "sha256": "<sha256 do wav>"
+    }
+  ],
+  "ambient": null
+}
+```
+
+- `install_id`/`session_id`/`batch_id` são UUID v4 **aleatórios**; `install_id` serve só para
+  rate limit e agrupamento de splits, fica só no aparelho/servidor e nunca vai ao Sentry.
+- `device.model`/`android_api` são técnicos (como no Sentry); **não** entram serial, `ANDROID_ID`,
+  IMEI, operadora, localização, IP, nome, e-mail, conta, contatos, textos digitados, histórico,
+  URL do servidor LLM, API key ou qualquer conteúdo das Configurações. `accepted_at` é UTC.
+- `clips` tem exatamente os IDs esperados do roteiro (`p1_near`..`n5_ligaluz` e `ambient`
+  opcional); `capture.path` fixo `kws_fanout`; nada de campo livre.
+- O app **não** embute chave de API nem segredo; um código de convite do piloto (opcional, só
+  antiabuso, rotacionável no servidor e não secreto) pode ir em header `X-Pilot-Invite`.
+
+### Endpoint (contrato; implementação fora desta fase)
+
+- `POST /v1/voice-contributions` (HTTPS, `Content-Type: application/zip`, corpo = ZIP, ≤ 8 MB,
+  timeouts 10 s conexão / 30 s total): responde `201 {"batch_id": "...", "delete_token": "..."}`
+  (token aleatório ≥ 128 bits, só o hash fica no servidor) ou `4xx {"error": "código curto"}`
+  (`TOO_LARGE`, `BAD_ZIP`, `BAD_MANIFEST`, `BAD_AUDIO`, `DUPLICATE`, `RATE_LIMITED`,
+  `CONSENT_VERSION`, `INVITE_REQUIRED`, `UNAVAILABLE`).
+- `DELETE /v1/voice-contributions/{batch_id}` com `Authorization: Bearer <delete_token>`: apaga o
+  lote (áudio e manifesto) se ainda não estiver em snapshot; `204`; `409 SNAPSHOTTED` depois.
+- `GET /healthz` (sem detalhes internos). **Sem** endpoint de leitura/listagem pública, sem
+  cookies, sem redirect para outro host, sem `Server`/stack trace nas respostas.
+- Sem CORS (app nativo); `Cache-Control: no-store`; limite de requisições: 10 envios/dia por
+  `install_id`, 20/hora e 100/dia por IP (janela em memória, sem persistir IP), teto global do
+  piloto (ex.: 200 contribuições) com `503` explicativo.
+- TLS termina no NPM (wildcard existente); o serviço só escuta na rede interna dos containers.
+
+## 8. Validação local (no aparelho)
+
+Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
+
+| Checagem | Regra inicial (ajustar no A32/emulador com dados de calibração) | Motivo exibido |
+| --- | --- | --- |
+| Duração | frases 0,3–5,0 s; ambiente 2,5–3,5 s | "Muito curto" / "Muito longo" |
+| Silêncio digital/nível | pico ≥ −40 dBFS e RMS ≥ −50 dBFS para fala; ambiente rejeita só silêncio digital (< −60 dBFS RMS) | "Sem som — verifique o microfone" / "Muito baixo" |
+| Clipping | razão de amostras com `|x| ≥ 0,98` do fundo de escala < 1% e pico > −1 dBFS não conta como clipping sozinho | "Distorcido (muito alto)" |
+| Fala (VAD) | frases: ≥ 200 ms e ≤ 4,8 s de fala pelo VAD local (Silero já embarcado ou energia como reserva); ambiente: aceita fala de fundo? não — avisar "tem gente falando?" se VAD detectar fala predominante | "Não detectei fala" / "Fale mais perto" |
+| Cauda | 100 ms de silêncio após a fala (ou auto-stop por VAD com pré-roll de 300 ms) | — |
+| Nível muito alto perto do mic | pico > 0 dBFS já coberto por clipping; avisar se RMS > −6 dBFS | "Afaste um pouco o celular" |
+
+- Limiares são constantes num único objeto (`ContributionThresholds`) testável na JVM; nunca
+  bloqueiam o usuário sem oferecer **Gravar de novo**.
+- O clipe só sai da tela se passar; o usuário ainda pode ouvir/regravar/apagar.
+- Nada de transcrição/ASR no aparelho nesta fase (privacidade e custo); a checagem de frase fica
+  na quarentena do servidor (seção 9).
+
+## 9. Ingestão, validação e moderação no servidor
+
+1. **Recepção:** só HTTPS no NPM → serviço interno; valida tamanho pelo `Content-Length` e pelo
+   corpo (corta em 8 MB), rate limit, convite se configurado; grava em
+   `incoming/<uuid>.zip.part` e renomeia atomicamente para `quarantine/<uuid>.zip`; responde 201
+   só depois de gravar (e de registrar metadados mínimos: `batch_id`, SHA-256 do ZIP, tamanho,
+   horário, estado `quarantine`, hash do `delete_token`; **sem IP** nos metadados).
+2. **Validação estrutural (síncrona ou rotina de ingestão logo depois):**
+   - ZIP sem senha, sem symlinks, sem caminhos absolutos/`..`, ≤ 12 entradas, ≤ 40 MB
+     descompactado, razão de compressão ≤ 50:1 (anti zip bomb), exatamente `manifest.json` +
+     `clips/*.wav` esperados;
+   - `manifest.json` valida schema/versão/enums/limites (sem campos extras), `batch_id` e hashes
+     coerentes; versão de consentimento e licença aceitas;
+   - cada WAV: cabeçalho RIFF/WAVE PCM, 16 kHz, mono, 16 bits, duração dentro dos limites,
+     SHA-256 confere com o manifesto; recalcula `peak_dbfs`, `rms_dbfs`, `clipped_ratio`, duração e
+     VAD no servidor e confere tolerância (ex.: ±1 dB / ±100 ms);
+   - **dedupe:** SHA-256 do ZIP e de cada WAV contra índice SQLite (`batches`, `clips`); duplicado
+     vira `rejected:duplicate` (apaga corpo ou mantém só hash);
+   - se aprovado na estrutura: estado `quarantine` (aguardando checagem de conteúdo/moderação).
+3. **Checagem de conteúdo (quarentena):** rodar VAD (energia/Silero) e, opcionalmente, ASR leve
+   (Whisper no Mac ou outro local, sem nuvem) para sinalizar positivo sem "oi, lume", negativo que
+   parece positivo, fala de terceiros ou conteúdo pessoal; resultado é **sinalizador para
+   moderação**, não veredito automático; silêncio/junk/clipping grosseiro é rejeitado.
+4. **Moderação:** no piloto o responsável (lead/owner) revisa os lotes em quarentena (todos os
+   lotes, dado o volume de 5–10 testadores) e marca `approved`/`rejected` com motivo curto; amostra
+   do áudio é ouvida para confirmar frase/condição. Nada de áudio em logs, PRs, issues ou no repo.
+5. **Estados e diretórios** (em `/share/lume-voice-pilot/`, fora do git, `chmod` restrito):
+   `incoming/`, `quarantine/`, `approved/`, `rejected/`, `deleted/` (só tombstones com hash e
+   horário, sem áudio), `snapshots/<versão>/`, `index.sqlite` (metadados, hashes, estado, motivo,
+   `snapshot_id`). `rejected/` é apagado em 7 dias; `approved/` fica até snapshot + 90 dias após o
+   fim do piloto (ou conforme escolha de dataset público).
+6. **Operação administrativa:** `tools/voice-pilot/` no repo (código, sem dados): `server.py`
+   (endpoint HTTP interno atrás do NPM), `validate.py` (regras acima), `ingest.py` (drena
+   `incoming/`/`quarantine/`, roda validação/ASR opcional, gera fila de moderação), `snapshot.py`
+   (gera snapshot imutável com splits e índices), `README.md`; banco/dados e chaves em arquivo de
+   ambiente fora do git (`$LUME_VOICE_DATA`), análogo ao `$WW_DATA` do wakeword. Testes só com
+   WAVs sintéticos gerados em teste (sem voz privada).
+
+## 10. Armazenamento, exclusão por lote e snapshots
+
+- **Nada de áudio privado no git**, em issues/PRs, no Sentry, no Sentry do servidor ou em logs.
+  Snapshots ficam fora do repo (ex.: `~/.cache/lume-wakeword/crowd/` no Mac, cópia em
+  `/share/lume-voice-pilot/snapshots/` no HA); só o código e os manifestos de proveniência
+  (hashes/contagens, sem áudio) podem ser referenciados nos docs.
+- **Exclusão por lote (antes do snapshot):** o app guarda `batch_id` + `delete_token`; o botão
+  **Apagar contribuição enviada** chama `DELETE`; o servidor marca `deleted`, apaga ZIP/WAV/
+  manifesto de `quarantine/`, `approved/` ou `rejected/` e mantém só um tombstone com
+  `batch_id`/hash/horário (para o snapshot não incluir o lote e para dedupe futuro). Excluir é
+  possível até o lote entrar em um snapshot (`snapshot_id` nulo). Depois do snapshot: `409` e
+  explicação (“não dá para desaprender de um modelo já treinado”); pedidos por e-mail usam o
+  `batch_id` (sem PII).
+- **Snapshot:** `snapshot.py` congela um conjunto versionado (`snapshot-v1-AAAAAMMDD`) com
+  `approved/` + índice (`sha256`, `batch_id`, `install_id` pseudônimo, `session_id`, `device`,
+  `clips`) e **splits**; a partir daí é imutável; correções viram snapshot novo e o antigo é
+  preservado para reprodutibilidade. Exclusão posterior só afeta snapshots futuros.
+- Retenção (recomendada): `quarantine`/`approved` até o snapshot + 90 dias após o fim do piloto;
+  `rejected` 7 dias; `incoming/` órfão 24 h; tombstones 2 anos; se o áudio bruto virar público
+  (decisão 2), a retenção e o Data Safety mudam junto.
+
+## 11. Splits, dataset e plano v6e
+
+- **Unidade de split = contribuidor + aparelho + sessão:** nenhum clipe da mesma contribuição
+  (mesmo `batch_id`/`session_id`/`install_id`+`device`) aparece em partições diferentes; splits
+  são feitos por `install_id` (hash estável com segredo do servidor; nunca pelo conteúdo) e,
+  quando o mesmo contribuidor tiver várias sessões/aparelhos, por grupo contribuidor.
+- **Held-out:** no piloto, separar **contribuidores inteiros** (ex.: ≥ 2 testadores, se houver 5+)
+  e/ou sessões de teste; nunca colocar no treino os clipes do held-out, e manter o held-out
+  congelado no snapshot antes de qualquer ajuste de limiar. O A32 do usuário pode ficar como teste
+  externo separado (ou entrar no treino somente com decisão explícita, como no v5).
+- **v6e:** depois do piloto, com os lotes aprovados:
+  1. montar dataset `crowd-v1` (snapshot) + fontes sintéticas/públicas já permissivas (as mesmas
+     do v3/v5, com `DATA_SOURCES.md` atualizado com licença/consentimento dos lotes);
+  2. alvos do treino: positivos reais de várias vozes/distâncias + negativos reais
+     ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") com voz real, rebalanceando
+     ruído/música/TV e background do augment (causa apontada no v5);
+  3. fine-tune a partir do v3 (e comparar com v5 no privado), LR menor/menos passos ou congelar
+     camadas iniciais; bônus/hard-negative mining só nas partições de treino;
+  4. seleção de checkpoint por FA/h em validação que inclua fala real/TV **e** recall no held-out
+     de contribuidores novos; avaliar no mesmo protocolo do ADR 0027 (clipes reais held-out,
+     `say` limpo/ruído, adversariais/hard, fala/TV, `eval_real.py`), comparando v3 × v5 × v6e ×
+     "Hey Jarvis" (baseline histórico);
+  5. critério de parada: melhora clara de recall 1 m/TV e/ou FA/h em frases parecidas sem piorar
+     recall de voz desconhecida; se o piloto não der dados suficientes (poucas vozes/lotes), não
+     promover o v6e — repetir/expandir o piloto.
+- **Publicabilidade:** com áudio bruto privado (default), o modelo v6e fica privado/pessoal como o
+  v5; só publicar se licença dos dados (CC0/CC-BY) e as pendências de licença já conhecidas do
+  v3/v5 (base `libritts_r`/`lessac`, RIR do MIT) forem resolvidas (ver `DATA_SOURCES.md`).
+
+## 12. Orçamento zero e abuso/riscos
+
+**Orçamento:** piloto com custo **R$ 0**: infra existente do HA/NPM (TLS wildcard já emitido),
+serviço Python stdlib em container no host, < 1 GB de disco (< 0,1% dos 26 GB livres no piloto),
+nenhum serviço pago, nenhum cartão. Se o ingresso externo exigir conta/cartão (Blaze, R2), **parar
+e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — nunca ativar billing.
+
+| Risco/abuso | Mitigação |
+| --- | --- |
+| Spam/flood de uploads anônimos | convite do piloto opcional + rate limit por `install_id`/IP + teto global + 8 MB + timeout + `503`/`429`; disco em cota; logs sem IP persistido |
+| Zip bomb, path traversal, executáveis | limites de entradas/tamanho/razão, rejeição de symlink/`..`, só `manifest.json` + WAV PCM, extração controlada em diretório aleatório, nunca executar conteúdo |
+| Áudio vazio/junk/silêncio | validação local + VAD/clipping no servidor; rejeição com motivo; quarentena e moderação |
+| Frase errada ou fala de terceiros/menores | instrução clara, só 18+, revisão antes de enviar, ASR leve/sinalizador e revisão humana; rejeitar lote com terceiros |
+| PII em manifesto/logs | enums fixos, sem texto livre, sem device IDs/contas; campos técnicos limitados; revisão do batch antes do snapshot; Sentry sem áudio |
+| Voz re-identificável / privacidade | opt-in explícito, áudio privado por padrão, consentimento versionado, exclusão por lote antes do snapshot, aviso de que depois do treino não há "desaprendizado" |
+| Exposição do endpoint/HA | serviço isolado atrás do NPM sem Authelia mas sem leitura, sem listagem, sem debug, sem stack trace; TLS; só rotas de upload/delete/health; não expõe HA/LiteLLM; opção Tailscale restringe ainda mais |
+| Disco do HA quase cheio | cota + limpeza de `incoming/`/`rejected/` + monitorar 26 GB livres; snapshots no Mac e cópia opcional |
+| Viés de 5–10 testadores | splits por contribuidor, held-out, métricas por voz/dispositivo; não declarar vitória com 1–2 vozes; manter sintético/público |
+| Sobrecarga de moderação | no piloto são poucos lotes; fila semanal; se crescer, amostragem + regras automáticas (fora do piloto) |
+| Licença/impublicabilidade | CC0 nos lotes do piloto; documentar em `DATA_SOURCES.md`; não misturar fontes NC; revisar `lessac`/RIR antes de publicar modelo |
+| Falha de rede no envio | rascunho local preservado; retry manual; sem background; idempotência por `batch_id` (reenvio do mesmo UUID devolve o mesmo recibo/`DUPLICATE` tratado) |
+
+## 13. Critérios de aceite, fases e plano de implementação
+
+### Critérios de aceite do piloto (v1)
+
+1. Especificação/ADR aprovados pelo lead (decisões da seção 14) com consentimento, licença,
+   backend, esquema do manifesto, regras de servidor e plano de moderação fechados.
+2. App: opt-in desligado por padrão; consentimento versionado; sessão de 10 clipes + ambiente
+   opcional; revisão/regravar/apagar; validação local; ZIP único; upload HTTPS só em primeiro plano,
+   Wi-Fi-only por opção; recibo local + exclusão pelo app; nenhuma PII no manifesto; nenhum áudio
+   em log/Sentry; testes JVM e de UI/previews verdes (`mise run check` e `design-check`).
+3. Backend: endpoint responde/valida/rejeita dentro dos limites; quarentena e moderação funcionam;
+   dedupe por hash; lote aprovado vira snapshot com splits por contribuidor+aparelho+sessão e
+   held-out; `DELETE` remove o lote antes do snapshot e devolve 409 depois; nada em git.
+4. Privacidade/Play: política atualizada (v1.3) e `.html` regerado, Data Safety revisado, texto e
+   prints da Play analisados no PR do app; revisão única do lead antes do merge.
+5. Piloto com 5–10 testadores: pelo menos os primeiros lotes reais aprovados; medir taxa de
+   rejeição local/servidor, motivos, tamanho/custo (deve ser ~0), abuso e tempo de moderação;
+   nenhum incidente de PII.
+6. v6e: treinado/avaliado só depois do piloto, contra v3/v5/Hey Jarvis no mesmo protocolo, com
+   held-out de contribuidores novos; decisão de promover/manter v3 registrada no ADR 0027/0035.
+
+### Fases
+
+1. **Fase 1 (agora):** este ADR + índice + plano — feito; decisões abertas e revisão do lead.
+2. **Fase 2 (implementação):** app (Design System, previews, testes, `mise run check`), backend
+   (`tools/voice-pilot/` + deploy no HA/NPM + ingresso externo), docs/legal/Play; PR(s) com prints
+   e análise Play Store; revisão única do lead Lume antes do merge.
+3. **Fase 3 (piloto):** recrutar 5–10 testadores, rodar, moderar, medir e registrar resultados
+   (sem áudio no repo); ajustar limiares/UX se necessário.
+4. **Fase 4 (v6e):** snapshot congelado, treino/avaliação do v6e e decisão no ADR 0027.
+
+### Plano de implementação (arquivos/classes/testes/PRs)
+
+**PR A — app (Lume, Design System, opt-in e envio):**
+
+- `data/SettingsRepository.kt` (ou `data/ContributionPreferences.kt` novo): chaves `opt_in`,
+  `consent_version`, `consent_accepted_at`, `wifi_only`, `install_id`, recibos
+  (`batch_id`/`delete_token`/data/estado); defaults `opt_in=false`, `wifi_only=true`; testes
+  `ContributionPreferencesTest`/`SettingsRepositoryTest`.
+- `audio/contribution/` (pacote novo; sem rede/UI):
+  - `ContributionScript.kt`: roteiro fixo (IDs, frases, condições, ordem, limites);
+  - `ContributionManifest.kt`: modelo + JSON canônico sem PII, validação de enums/limites;
+  - `ContributionValidator.kt`: nível, clipping, duração, VAD (usa `audio/vad`/Silero ou energia),
+    `ContributionThresholds`; `ContributionWav.kt` (PCM16→WAV 16 kHz mono, sem chunks extras);
+  - `ContributionZip.kt`: escreve/valida ZIP (manifest + clips, limites);
+  - `ContributionUploader.kt`: OkHttp HTTPS (reusa padrão de clientes; sem chave de API; sem
+    redirects para outro host; Wi-Fi-only via `ConnectivityManager` injetável; timeouts; sem log de
+    corpo; `DELETE` com token); `ContributionReceipt.kt`;
+  - `ContributionController.kt`/`VoiceContributionViewModel.kt`: estado da sessão, gravação pelo
+    `AudioCapture` (mesmo `AudioRecord`/fan-out, sem novo serviço), revisão, envio e exclusão;
+  - testes JVM (fakes/MockWebServer): `ContributionScriptTest`, `ContributionManifestTest`
+    (sem PII, contrato/enums), `ContributionValidatorTest` (limites/clipping/VAD),
+    `ContributionWavTest`, `ContributionZipTest` (limites/zip inválido), `ContributionUploaderTest`
+    (sucesso/erros/409/409/rate limit/Wi-Fi-only/DELETE), `VoiceContributionViewModelTest`
+    (opt-in/consentimento/versão/regravar/enviar/excluir).
+- UI em `ui/settings/`: `VoiceContributionPage.kt` (consentimento, sessão, revisão, envio,
+  recibos) usando só tokens/componentes do DS; `SettingsModels.kt` (`SettingsPage.CONTRIBUTE`),
+  `SettingsPages.kt` (linha do hub, grupo e rota da página, selo), `SettingsScreen.kt`/
+  `SettingsViewModel.kt`/`SettingsBackend` (estado, gravação e envio; sobrevive à rotação);
+  `AppContainer` injeta o controller/uploader (fake via `TestHooks` só em debug; sem reflexão).
+  Novos componentes do DS só se indispensáveis, em `ui/designsystem/` com preview; `LumeConfirmDialog`
+  e `LumeNotice` já existentes para avisos/descarte/erro.
+- Testes instrumentados: `VoiceContributionDeviceTest` (fluxo opt-in→sessão fake→revisão→envio
+  fake→recibo→exclusão; sem áudio real/privado) em `@Full`, com ID novo no catálogo
+  `docs/e2e-roteiro-device.md`; `SettingsHubDeviceTest` cobre a linha/página nova se aplicável.
+- Previews/prints: adicionar previews (claro/escuro) em `DesignPreviewActivity`/`LumePreviewCatalog`
+  para consentimento, sessão, revisão e enviado; prints em `docs/design/configuracoes/prints/` ou
+  `docs/design/crowdsourcing/` e link no PR; documentar UI em `docs/design/configuracoes.md` (nova
+  seção) ou `docs/design/crowdsourcing.md` referenciada pelo ADR.
+- `mise run check` + `mise run design-check` verdes; nenhuma baseline de guardrail aumentada.
+
+**PR B — backend/ingestão (tools/voice-pilot; deploy fora do app):**
+
+- `tools/voice-pilot/server.py` (HTTP interno: `POST /v1/voice-contributions`, `DELETE`, `GET
+  /healthz`; limites, rate limit em memória, gravação atômica em `incoming/`→`quarantine/`,
+  metadados no SQLite sem IP; token de exclusão só em hash);
+- `tools/voice-pilot/validate.py`, `ingest.py`, `snapshot.py` (validação estrutural/WAV/VAD/hash/
+  dedupe, ASR leve opcional, fila de moderação, exclusão por lote, snapshots imutáveis com splits
+  por contribuidor+aparelho+sessão e held-out); `README.md` com layout de diretórios, env
+  (`$LUME_VOICE_DATA` fora do git), retenção e operação; testes stdlib (`unittest`) com WAVs
+  sintéticos gerados em teste (sem voz privada);
+- Deploy: novo container/add-on no `ha-addons` (PR separado, fora deste repo) + host no NPM
+  (`voz.<domínio-interno>` ou nome aprovado) + ingresso externo (Tailscale ou Cloudflare Tunnel
+  conforme decisão 3); `/share/lume-voice-pilot/` com permissões restritas; **sem mudanças no HA
+  nesta fase**.
+
+**PR C — privacidade, Play Store e docs (mesmo PR do app ou imediatamente antes do merge):**
+
+- `docs/legal/privacy-policy.md` + regenerar `docs/legal/privacy-policy.html` (script
+  `docs/legal/build-html.py`): versão 1.3, seção nova de contribuição de voz (opt-in, finalidade,
+  dados/manifesto sem PII, backend do controlador, licença CC0, áudio privado, retenção, exclusão
+  por lote antes do snapshot, após treino não há "desaprendizado", Sentry/logs sem áudio, contato,
+  direitos LGPD); corrigir a frase atual "o app não envia áudio/o desenvolvedor não recebe…" para
+  distinguir conversa vs contribuição opt-in;
+- `docs/play-store/README.md` (e textos/screenshots): atualizar descrição/análise e screenshots
+  (Configurações → página nova); Data Safety: "Voice or sound recordings" coletado de forma
+  opcional/consentida, finalidade (funcionalidade/analytics? desenvolvimento do modelo — declarar
+  como "App functionality"/"Analytics"? decidir com o lead), compartilhamento = não se áudio bruto
+  privado (muda se dataset público), criptografia em trânsito sim, exclusão antes do snapshot e
+  explicação pós-treino; declarar que não há coleta em background; atualizar `docs/play-store`
+  conforme exigência da skill do repo;
+- `tools/wakeword/DATA_SOURCES.md` + ADR 0027/0035: registrar dataset do piloto, licença CC0,
+  snapshots e v6e; `docs/e2e-roteiro-device.md` com cenário novo; índice de ADRs.
+
+**Fronteira do lead Lume (aprovação antes do merge):**
+
+- **Design System/previews:** aprovar componentes/tokens novos (se houver), previews claro/escuro e
+  prints das telas reais no PR; a página entra em Configurações (hub + página, sem controles na
+  tela principal) e o guardrail `mise run design-check` não pode aumentar baseline.
+- **Privacidade/Data Safety/política de privacidade:** revisar e aprovar o texto final do
+  consentimento, a política v1.3 + `.html`, a matriz de Data Safety/Play Console e a retenção.
+- **Play Store:** textos, screenshots, análise da página e declarações atualizadas no PR.
+- **Revisão única:** um PR de revisão do lead (UI, privacidade, Play Store) antes do merge; nada de
+  áudio/dados privados no repo, PR, issue ou Sentry.
+
+## 14. Decisões abertas (cartões)
+
+1. **Licença dos lotes aceitos:** `CC0-1.0` (recomendado — mais simples para dataset público +
+   modelo Apache-2.0) × `CC-BY-4.0` (atribuição obrigatória; precisa de registro de autoria sem
+   PII) × só uso interno (não redistribuir). Afeta consentimento, manifesto e `DATA_SOURCES.md`.
+2. **Áudio bruto:** privado (recomendado — só modelo/snapshot privados no piloto) × dataset
+   público (ex.: Hugging Face; muda Data Safety, retenção e exclusão).
+3. **Backend:** servidor próprio atrás do NPM (recomendado, R$ 0) × Firebase Blaze (exige cartão).
+   Se próprio: ingresso externo por **Tailscale** (mais fechado, exige instalar/compartilhar nó) ×
+   **Cloudflare Tunnel** gratuito (URL pública para testadores; exige autorizar na conta
+   Cloudflare) × piloto só de conhecidos na LAN/Tailscale.
+4. **Moderação:** lead/owner revisa todos os lotes do piloto (recomendado) × amostragem; quem
+   revisa, prazo (ex.: semanal) e destino dos rejeitados.
+5. **Recrutamento/testadores e convite:** quem recruta os 5–10, se `X-Pilot-Invite` é exigido e
+   como é distribuído; se o ambiente opcional de 3 s entra no v1 (recomendado sim).
+6. **Retenção e snapshots:** aprovar prazos recomendados (rejeitados 7 dias; aprovados até
+   snapshot + 90 dias pós-piloto; tombstones 2 anos) e o tamanho mínimo do held-out (ex.: ≥ 2
+   contribuidores inteiros).
+
+## 15. Pendências (`verificar`)
+
+- Aprovação do lead para os cartões 1–6; então fechar o consentimento final e a política v1.3.
+- Configuração real do host/ingresso no NPM/HA (fora desta fase; só depois da aprovação): host
+  `voz.<domínio-interno>` (ou nome escolhido), TLS wildcard, container/serviço, volume em
+  `/share/lume-voice-pilot/`, cota/limites; testar de fora (Tailscale e/ou Cloudflare Tunnel).
+- Teste de campo dos limiares locais/servidor no A32 e em outro aparelho (não só emulador).
+- Validação de que o `allowBackup=false`/Keystore/Network Security Config continuam válidos sem
+  nova permissão (só `INTERNET`/`ACCESS_NETWORK_STATE`/`RECORD_AUDIO` já existentes; checar se
+  `ACCESS_WIFI_STATE` é necessário para Wi-Fi-only — preferir `ConnectivityManager` sem nova permissão).
+- Atualizar `docs/play-store/` e Console após o merge; revisão de privacidade do lead.
