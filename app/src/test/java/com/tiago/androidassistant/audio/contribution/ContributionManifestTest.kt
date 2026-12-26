@@ -1,5 +1,6 @@
 package com.tiago.androidassistant.audio.contribution
 
+import com.tiago.androidassistant.audio.wake.MicroWakeWordModel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -45,7 +46,7 @@ class ContributionManifestTest {
         assertEquals("CC0-1.0", consent["license"]!!.jsonPrimitive.content)
         assertEquals("private", consent["raw_audio"]!!.jsonPrimitive.content)
         assertEquals("2026-12-26T18:00:00Z", consent["accepted_at"]!!.jsonPrimitive.content)
-        assertEquals(ContributionPolicy.WAKE_MODEL_SHA256, json["wake_model"]!!.jsonObject["sha256"]!!.jsonPrimitive.content)
+        assertEquals(MicroWakeWordModel.SHA256, json["wake_model"]!!.jsonObject["sha256"]!!.jsonPrimitive.content)
         assertEquals("SM-A325M", json["device"]!!.jsonObject["model"]!!.jsonPrimitive.content)
         assertEquals("33", json["device"]!!.jsonObject["android_api"]!!.jsonPrimitive.content)
         val capture = json["capture"]!!.jsonObject

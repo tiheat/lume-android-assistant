@@ -1,5 +1,6 @@
 package com.tiago.androidassistant.audio.contribution
 
+import com.tiago.androidassistant.audio.wake.MicroWakeWordModel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -59,13 +60,13 @@ object ContributionManifest {
                 "wake_model",
                 buildJsonObject {
                     put("name", ContributionPolicy.WAKE_MODEL_NAME)
-                    put("sha256", ContributionPolicy.WAKE_MODEL_SHA256)
+                    put("sha256", MicroWakeWordModel.SHA256)
                 },
             )
             put(
                 "device",
                 buildJsonObject {
-                    put("model", input.device.model)
+                    put("model", ContributionDeviceInfo.sanitizeModel(input.device.model))
                     put("android_api", input.device.androidApi)
                 },
             )

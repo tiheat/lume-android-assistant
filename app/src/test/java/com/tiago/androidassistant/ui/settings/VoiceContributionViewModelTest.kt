@@ -24,6 +24,7 @@ import com.tiago.androidassistant.llm.LlmConfig
 import com.tiago.androidassistant.llm.ModelCatalogResult
 import com.tiago.androidassistant.net.CleartextPolicy
 import com.tiago.androidassistant.ui.designsystem.LumeFeedbackKind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,15 +44,18 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
 import kotlin.math.PI
 import kotlin.math.sin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VoiceContributionViewModelTest {
     private val strings = SettingsStrings { id, args -> if (args.isEmpty()) "$id" else "$id|${args.joinToString(",")}" }
+    private val mainDispatcher = UnconfinedTestDispatcher()
 
     @Before
-    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    fun setUp() = Dispatchers.setMain(mainDispatcher)
 
     @After
     fun tearDown() = Dispatchers.resetMain()
@@ -84,6 +92,8 @@ class VoiceContributionViewModelTest {
         var wifi = true
         var pcm = ShortArray(0)
         var uploadResult: ContributionUploadResult = ContributionUploadResult.Success("batch-servidor", "delete-token")
+        var uploadGate: CompletableDeferred<ContributionUploadResult>? = null
+        var uploadStarted: CompletableDeferred<Unit>? = null
         var deleteResult: ContributionDeleteResult = ContributionDeleteResult.Deleted
         var uploadCalls = 0
         var lastBatch: ContributionBatch? = null
@@ -136,7 +146,8 @@ class VoiceContributionViewModelTest {
             uploadCalls++
             lastBatch = batch
             onProgress(0.5f)
-            return uploadResult
+            uploadStarted?.complete(Unit)
+            return uploadGate?.await() ?: uploadResult
         }
         override suspend fun deleteReceipt(receipt: ContributionReceipt): ContributionDeleteResult {
             deleteCalls++
@@ -150,9 +161,22 @@ class VoiceContributionViewModelTest {
         return ShortArray(n) { i -> (sin(2 * PI * 180.0 * i / 16_000) * amplitude * 32767).toInt().toShort() }
     }
 
-    private fun ambientPcm(): ShortArray {
+    private fun ambientPcm(durationMs: Int = 3000): ShortArray {
         val r = java.util.Random(3)
-        return ShortArray(16_000 * 3) { ((r.nextDouble() * 2 - 1) * 0.01 * 32767).toInt().toShort() }
+        return ShortArray(16_000 * durationMs / 1000) { ((r.nextDouble() * 2 - 1) * 0.01 * 32767).toInt().toShort() }
+    }
+
+    private fun manifestOf(batch: ContributionBatch): JsonObject {
+        ZipInputStream(ByteArrayInputStream(batch.zip)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (entry.name == "manifest.json") {
+                    return Json.parseToJsonElement(zis.readBytes().toString(Charsets.UTF_8)).jsonObject
+                }
+                entry = zis.nextEntry
+            }
+        }
+        error("manifest.json ausente no ZIP")
     }
 
     private fun viewModel(fake: FakeContributionBackend): SettingsViewModel =
@@ -361,6 +385,153 @@ class VoiceContributionViewModelTest {
     }
 
     @Test
+    fun `auto-stop para no limite e trunca o pcm para nao rejeitar TOO_LONG`() {
+        val fake = FakeContributionBackend()
+        val vm = viewModel(fake)
+        acceptAndStart(vm)
+        fake.pcm = sinePcm(durationMs = 6000)
+        vm.startContributionRecording()
+        assertTrue(vm.form.contribution.recording)
+        mainDispatcher.scheduler.advanceTimeBy(5_000)
+        mainDispatcher.scheduler.runCurrent()
+        assertFalse(vm.form.contribution.recording)
+        assertEquals(ContributionPhase.REVIEW_CLIP, vm.form.contribution.phase)
+        val clip = vm.form.contribution.pendingClip!!
+        assertEquals(5_000, clip.stats.durationMs)
+        assertEquals(5_000 * 16, clip.pcm.size)
+        assertTrue(clip.spec.maxDurationMs == 5_000)
+
+        // Ambiente: auto-stop em 3,5 s e truncamento em 56.000 amostras.
+        vm.startContributionSession()
+        vm.form.contribution.stepIndex = ContributionScript.steps.lastIndex
+        vm.form.contribution.phase = ContributionPhase.CAPTURE
+        fake.pcm = ambientPcm(durationMs = 4_000)
+        vm.startContributionRecording()
+        mainDispatcher.scheduler.advanceTimeBy(3_500)
+        mainDispatcher.scheduler.runCurrent()
+        assertFalse(vm.form.contribution.recording)
+        assertEquals(ContributionPhase.REVIEW_CLIP, vm.form.contribution.phase)
+        val ambient = vm.form.contribution.pendingClip!!
+        assertEquals(3_500, ambient.stats.durationMs)
+        assertEquals(3_500 * 16, ambient.pcm.size)
+    }
+
+    @Test
+    fun `regravar um clipe na revisao volta direto para a revisao final`() {
+        val fake = FakeContributionBackend()
+        val vm = viewModel(fake)
+        readyToSend(vm, fake)
+        val before = vm.form.contribution.recorded
+        assertEquals(10, before.size)
+        assertTrue(vm.form.contribution.ambientSkipped)
+
+        vm.retakeContributionClipById("p1_near")
+        assertEquals(ContributionPhase.CAPTURE, vm.form.contribution.phase)
+        assertEquals("p1_near", vm.form.contribution.currentSpec?.id)
+        assertEquals(9, vm.form.contribution.recorded.size)
+        assertTrue(vm.form.contribution.ambientSkipped)
+
+        recordCurrent(vm, fake)
+        assertEquals(ContributionPhase.REVIEW_CLIP, vm.form.contribution.phase)
+        vm.useContributionClip()
+        assertEquals("outros clipes e ambiente continuam", ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
+        assertTrue(vm.form.contribution.canSend)
+        assertEquals(10, vm.form.contribution.recorded.size)
+        assertTrue(vm.form.contribution.ambientSkipped)
+        for (id in before.keys - "p1_near") assertEquals(before[id], vm.form.contribution.recorded[id])
+        assertNotNull(vm.form.contribution.recorded["p1_near"])
+
+        // Ambiente gravado: regravar só o ambiente também volta direto a REVIEW_ALL.
+        vm.startContributionSession()
+        completeRequired(vm, fake)
+        recordCurrent(vm, fake, ambient = true)
+        vm.useContributionClip()
+        assertEquals(ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
+        assertTrue(vm.form.contribution.recorded.containsKey("ambient"))
+        vm.retakeContributionClipById("ambient")
+        assertEquals(ContributionPhase.CAPTURE, vm.form.contribution.phase)
+        assertEquals("ambient", vm.form.contribution.currentSpec?.id)
+        assertFalse(vm.form.contribution.ambientSkipped)
+        recordCurrent(vm, fake, ambient = true)
+        vm.useContributionClip()
+        assertEquals(ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
+        assertTrue(vm.form.contribution.canSend)
+        assertTrue(vm.form.contribution.recorded.containsKey("ambient"))
+    }
+
+    @Test
+    fun `revogar opt-in durante upload cancela o job e ignora callbacks tardios`() {
+        val fake = FakeContributionBackend()
+        val vm = viewModel(fake)
+        readyToSend(vm, fake)
+        val gate = CompletableDeferred<ContributionUploadResult>()
+        val started = CompletableDeferred<Unit>()
+        fake.uploadGate = gate
+        fake.uploadStarted = started
+        vm.requestContributionSend()
+        assertTrue(started.isCompleted)
+        assertEquals(1, fake.uploadCalls)
+        assertEquals(ContributionPhase.UPLOADING, vm.form.contribution.phase)
+        assertTrue(vm.form.contribution.uploading)
+
+        vm.setContributionOptIn(false)
+        assertFalse(vm.form.contribution.uploading)
+        assertFalse(vm.form.contribution.optIn)
+        assertEquals(ContributionPhase.IDLE, vm.form.contribution.phase)
+        assertTrue(vm.form.contribution.recorded.isEmpty())
+
+        gate.complete(ContributionUploadResult.Success("batch-tarde", "token-tarde"))
+        mainDispatcher.scheduler.runCurrent()
+        mainDispatcher.scheduler.advanceTimeBy(1_000)
+        mainDispatcher.scheduler.runCurrent()
+        assertTrue("recibo tardio não pode entrar", vm.form.contribution.receipts.isEmpty())
+        assertTrue(fake.state.receipts.isEmpty())
+        assertEquals(ContributionPhase.IDLE, vm.form.contribution.phase)
+        assertFalse(vm.feedback[SettingsPage.CONTRIBUTE]?.kind == LumeFeedbackKind.SUCCESS)
+    }
+
+    @Test
+    fun `timeout e retry manual reutilizam batch id session id e delete token`() {
+        val fake = FakeContributionBackend()
+        val vm = viewModel(fake)
+        readyToSend(vm, fake)
+        fake.uploadResult = ContributionUploadResult.Failure(UploadFailureKind.TIMEOUT)
+        vm.requestContributionSend()
+        assertEquals(1, fake.uploadCalls)
+        assertEquals(ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
+        assertEquals(LumeFeedbackKind.ERROR, vm.feedback[SettingsPage.CONTRIBUTE]?.kind)
+        assertEquals("${R.string.contribution_error_timeout}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
+
+        val first = fake.lastBatch!!
+        assertTrue(first.batchId.isNotBlank())
+        assertTrue(first.deleteToken.matches(Regex("[0-9a-f]{32}")))
+        val manifest1 = manifestOf(first)
+        assertEquals(first.batchId, manifest1["batch_id"]!!.jsonPrimitive.content)
+        val session1 = manifest1["session_id"]!!.jsonPrimitive.content
+        assertTrue(session1.isNotBlank())
+        val installId = manifest1["install_id"]!!.jsonPrimitive.content
+
+        // Retry manual sem editar os clipes: mesmo ZIP/lote/token; resposta pode vir 200/sem eco.
+        fake.uploadResult = ContributionUploadResult.Success("", "")
+        vm.requestContributionSend()
+        assertEquals(2, fake.uploadCalls)
+        val second = fake.lastBatch!!
+        assertEquals(first.batchId, second.batchId)
+        assertEquals(first.deleteToken, second.deleteToken)
+        assertTrue(first.zip.contentEquals(second.zip))
+        val manifest2 = manifestOf(second)
+        assertEquals(manifest1, manifest2)
+        assertEquals(installId, manifest2["install_id"]!!.jsonPrimitive.content)
+
+        assertEquals(ContributionPhase.IDLE, vm.form.contribution.phase)
+        assertEquals(1, vm.form.contribution.receipts.size)
+        val receipt = vm.form.contribution.receipts.first()
+        assertEquals(first.batchId, receipt.batchId)
+        assertEquals(first.deleteToken, receipt.deleteToken)
+        assertEquals(1, fake.state.receipts.size)
+    }
+
+    @Test
     fun `sem permissao de microfone nao grava e avisa`() {
         val fake = FakeContributionBackend()
         fake.mic = false
@@ -371,6 +542,23 @@ class VoiceContributionViewModelTest {
         assertEquals(0, fake.recordingStarts)
         assertEquals("${R.string.contribution_mic_denied}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
         assertEquals("${R.string.settings_result_open_settings}", vm.feedback[SettingsPage.CONTRIBUTE]?.actionLabel)
+
+        // Callback do launcher do Android quando o usuário nega o pedido de RECORD_AUDIO.
+        vm.dismissFeedback(SettingsPage.CONTRIBUTE)
+        vm.onContributionMicPermissionResult(false)
+        assertFalse(vm.form.contribution.recording)
+        assertEquals(0, fake.recordingStarts)
+        assertEquals(LumeFeedbackKind.ERROR, vm.feedback[SettingsPage.CONTRIBUTE]?.kind)
+        assertEquals("${R.string.contribution_mic_denied}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
+        assertEquals("${R.string.settings_result_open_settings}", vm.feedback[SettingsPage.CONTRIBUTE]?.actionLabel)
+
+        // Concedido: começa a gravar.
+        fake.mic = true
+        fake.pcm = sinePcm()
+        vm.onContributionMicPermissionResult(true)
+        assertTrue(vm.form.contribution.recording)
+        assertEquals(1, fake.recordingStarts)
+        vm.stopContributionRecording()
     }
 
     @Test

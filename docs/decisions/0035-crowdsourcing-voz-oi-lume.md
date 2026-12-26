@@ -160,34 +160,45 @@ necessários e com preview.
    **Aceitar e continuar**; guardar versão aceita e data no aparelho; revogar desliga o opt-in e
    apaga rascunhos locais. Se o texto/versão mudar, pedir consentimento de novo. Cartões de escolha
    (seção 14) só entram se o lead decidir mudar os defaults (por ora CC0 + áudio privado).
-3. **Pré-requisitos:** permissão `RECORD_AUDIO` (se negada, explicar e abrir ajustes; não pedir
-   outras permissões); verificar espaço livre mínimo (ex.: 20 MB) e microfone disponível; aviso
-   "grave em lugar silencioso, só a sua voz; sem terceiros falando".
+3. **Pré-requisitos:** permissão `RECORD_AUDIO` (se negada — negada no pedido do Android ou sem
+   permissão — mostrar feedback de erro com **Abrir ajustes**; não pedir outras permissões);
+   verificar espaço livre mínimo (ex.: 20 MB) e microfone disponível; aviso "grave em lugar
+   silencioso, só a sua voz; sem terceiros falando".
 4. **Sessão guiada (~30–45 s):** uma tela por clipe, com a frase/condição em destaque
    ("Diga: **oi, Lume** — perto do celular, ~30 cm"), contador (1/10), medidor de nível em tempo
-   real (reaproveitar a lógica de nível de `AudioDiagnostics`/VAD), parada automática (frase até
-   5 s; ambiente 3 s) ou botão parar. Depois de cada clipe: **Ouvir**, **Gravar de novo**, **Apagar
-   e repetir**, **Usar**. A ordem pedida é: 3 positivos perto → 2 positivos a ~1 m → 5 negativas
-   ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") → ambiente (opcional, pode pular).
-   Também é possível pular o ambiente sem preencher; positivos e negativas são obrigatórios para
-   habilitar o envio. Pausa/cancelar descarta só os clipes não salvos (aviso "Descartar esta
-   contribuição?").
+   real, parada automática (frase até 5 s; ambiente 3 s) ou botão parar. O auto-stop agenda ticks
+   limitados ao tempo restante (nunca passa de `maxDurationMs`) e o PCM é truncado em
+   `maxDurationMs * 16` amostras antes de validar (evita `TOO_LONG` por arredondamento de tick).
+   Depois de cada clipe: **Ouvir**, **Gravar de novo** (descarta/**apaga** o clipe atual e regrava
+   o mesmo passo), **Usar**; no ambiente opcional também **Pular/Apagar** (pode enviar sem ele).
+   A ordem pedida é: 3 positivos perto → 2 positivos a ~1 m → 5 negativas ("lume", "volume",
+   "oi, Luma", "oi, tudo bem", "liga a luz") → ambiente (opcional). Positivos e negativas são
+   obrigatórios para habilitar o envio. Pausa/cancelar descarta só os clipes não salvos.
 5. **Revisão da sessão:** lista dos 10 (ou 11) clipes com duração/nível, botão para ouvir cada um,
-   regravar individual, e **Enviar contribuição**. Opção **Enviar só no Wi-Fi** (padrão ligado);
-   com ela desligada e rede móvel, confirmar "Enviar usando dados móveis?".
-6. **Envio (primeiro plano apenas):** gera `batch_id`/`session_id` no aparelho, monta o ZIP e faz
-   `POST` HTTPS único; barra de progresso; cancelar durante o envio aborta e mantém o rascunho.
-   Sem repetição automática em background; em erro de rede, "Tentar de novo" manual. Sucesso:
-   guardar localmente o recibo (`batch_id` + `delete_token`) e apagar os WAVs/rascunho locais;
-   mostrar "Contribuição enviada" com data/hora, `batch_id` completo (copiável) e opção **Apagar
-   contribuição enviada**.
-   Falha definitiva (4xx): mostrar motivo curto e permitir corrigir/regravar.
+   **Regravar** individual (apaga e grava só aquele clipe; os demais e o ambiente continuam e o app
+   volta direto à revisão final ao usar o novo clipe; para o ambiente, idem) e **Apagar** o ambiente
+   opcional; e **Enviar contribuição**. Opção **Enviar só no Wi-Fi** (padrão ligado); com ela
+   desligada e rede móvel, confirmar "Enviar usando dados móveis?".
+6. **Envio (primeiro plano apenas):** gera no aparelho `batch_id`/`session_id` (UUID v4) e um
+   `delete_token` opaco (≥ 128 bits) **antes** da primeira tentativa; monta o ZIP e faz `POST`
+   HTTPS único; barra de progresso; cancelar durante o envio aborta o job (OkHttp incluso) e
+   mantém o rascunho. Sem reenvio oculto (`retryOnConnectionFailure=false`) nem repetição em
+   background; em erro/timeout, o retry manual **reutiliza os mesmos `batch_id`, `session_id`,
+   `delete_token`, ZIP e hash** (se o conteúdo dos clipes mudar, novos IDs são gerados). O token
+   vai no header `X-Delete-Token`; o backend #104 aceita/ecoa e responde `200` em retry idempotente
+   do mesmo lote/hash/token (o app aceita `200` ou `201` como sucesso). Sucesso: guardar localmente
+   o recibo (`batch_id` + `delete_token` + data) e apagar os WAVs/rascunho locais; mostrar
+   "Contribuição enviada" com data/hora, `batch_id` completo (copiável) e opção **Apagar
+   contribuição enviada**. Falha definitiva (4xx): mostrar motivo curto e permitir corrigir/regravar
+   (clipes continuam na revisão; um novo lote será gerado só se o conteúdo mudar).
 7. **Remover contribuições:** lista local dos recibos (sem PII) com `batch_id` completo,
    **Copiar código** e **Apagar contribuição** → `DELETE` com o token; se o lote já entrou em
    snapshot, explicar que não é mais possível apagá-lo do modelo/dataset publicado (seção 8).
    Alternativa sem app: e-mail de privacidade com o `batch_id` (não é PII, mas identifica o lote).
-8. **Desligar opt-in:** para de oferecer a sessão; não apaga recibos de lotes já enviados; apaga
-   rascunhos locais. Sem nova gravação até ligar/consentir de novo.
+8. **Desligar opt-in:** para de oferecer a sessão; cancela **qualquer envio em andamento**
+   (`contributionUploadJob` é cancelado, callbacks/progresso tardios são ignorados por geração e
+   fase) e apaga rascunhos locais; não apaga recibos de lotes já enviados. Sem nova gravação até
+   ligar/consentir de novo.
 9. **Acessibilidade:** a rejeição local é anunciada como região viva assertiva + heading; o
    medidor de nível tem rótulo ("Nível do microfone: N%"); a revisão do clipe, a revisão final e o
    envio têm headings; o progresso de envio é rotulado; o código do lote é copiável (clipe marcado
@@ -358,9 +369,13 @@ Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete datas
 - `install_id`/`session_id`/`batch_id` são UUID v4 **aleatórios**; `install_id` é persistente no
   aparelho e serve só para limite de abuso/rate limit e para dividir os conjuntos
   treino/validação/teste (splits), fica só no aparelho/servidor e nunca vai ao Sentry.
-- `device.model`/`android_api` são técnicos (como no Sentry); **não** entram serial, `ANDROID_ID`,
-  IMEI, operadora, localização, IP, nome, e-mail, conta, contatos, textos digitados, histórico,
-  URL do servidor LLM, API key ou qualquer conteúdo das Configurações. `accepted_at` é UTC.
+- `device.model`/`android_api` são técnicos (como no Sentry); `device.model` é sanitizado no app
+  (`ContributionDeviceInfo.sanitizeModel`: só `[A-Za-z0-9 ._+-]`, até 63 chars, espaços colapsados,
+  fallback `unknown`; ex.: `moto g(7) play` → `moto g7 play`) para caber na regex do servidor;
+  **não** entram serial, `ANDROID_ID`, IMEI, operadora, localização, IP, nome, e-mail, conta,
+  contatos, textos digitados, histórico, URL do servidor LLM, API key ou qualquer conteúdo das
+  Configurações. `accepted_at` é UTC. `wake_model.sha256` vem de `MicroWakeWordModel.SHA256` (sem
+  duplicar o hash em `ContributionPolicy`, evitando drift quando o v6e for empacotado).
 - `clips` tem exatamente os 10 IDs canônicos obrigatórios na ordem da tabela do §6
   (`p1_near`, `p2_near`, `p3_near`, `p4_meter`, `p5_meter`, `n1_lume`, `n2_volume`, `n3_luma`,
   `n4_tudobem`, `n5_ligaluz`), com `kind`/`phrase_id`/`condition`/`file` exatamente como naquela
@@ -397,21 +412,27 @@ Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete datas
   `n3_oiluma` e `n4_oitudobem` devem ser migrados no servidor para `p4_meter`/`p5_meter`
   (`condition: "one_meter"`), `n3_luma` e `n4_tudobem`; qualquer lote com IDs fora da tabela do
   §6 é `BAD_MANIFEST`.
-- O app **não** embute chave de API nem segredo; um código de convite do piloto (opcional, só
-  antiabuso, rotacionável no servidor e não secreto) pode ir em header `X-Pilot-Invite`.
+- O app **não** embute chave de API nem segredo; o convite opcional do piloto (só antiabuso,
+  rotacionável no servidor e não secreto) vai no header `X-Pilot-Invite` quando configurado no
+  build por `VOICE_CONTRIBUTION_INVITE` (`-PvoiceContributionInvite=...` ou env), **vazio/desligado
+  por padrão**.
 - No app, a URL base do endpoint é configurável no build por `-PvoiceContributionUrl=...` ou
-  variável `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`, vazio = recurso
-  indisponível); é injetável em testes/previews por `TestHooks.contributionUploader`/backend fake.
-  O `ContributionUploader` rejeita `http://` em release (ADR 0014), não segue redirects e não loga
-  corpo/cabeçalhos.
+  variável `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`, vazio = linha/página
+  ocultas); é injetável em testes/previews por `TestHooks.contributionUploader`/backend fake.
+  O `ContributionUploader` rejeita `http://` em release (ADR 0014), não segue redirects, não loga
+  corpo/cabeçalhos, tem `retryOnConnectionFailure=false` (sem reenvio oculto) e envia
+  `X-Delete-Token` (token gerado no app) no POST; retry manual reusa o mesmo lote/ZIP/hash/token e
+  aceita `200` ou `201` como sucesso.
 
 ### Endpoint (contrato; implementação fora desta fase)
 
 - `POST /v1/voice-contributions` (HTTPS, `Content-Type: application/zip`, corpo = ZIP, ≤ 8 MB,
-  timeouts 10 s conexão / 30 s total): responde `201 {"batch_id": "...", "delete_token": "..."}`
-  (token aleatório ≥ 128 bits, só o hash fica no servidor) ou `4xx {"error": "código curto"}`
-  (`TOO_LARGE`, `BAD_ZIP`, `BAD_MANIFEST`, `BAD_AUDIO`, `DUPLICATE`, `RATE_LIMITED`,
-  `CONSENT_VERSION`, `INVITE_REQUIRED`, `UNAVAILABLE`).
+  timeouts 10 s conexão / 30 s total; headers opcionais `X-Delete-Token` (token opaco ≥ 128 bits
+  gerado no app; reusado no retry) e `X-Pilot-Invite`): responde `201` (ou `200` em retry
+  idempotente do mesmo lote/hash/token, ecoando `batch_id`/`delete_token`)
+  `{"batch_id": "...", "delete_token": "..."}` (só o hash do token fica no servidor) ou
+  `4xx {"error": "código curto"}` (`TOO_LARGE`, `BAD_ZIP`, `BAD_MANIFEST`, `BAD_AUDIO`,
+  `DUPLICATE`, `RATE_LIMITED`, `CONSENT_VERSION`, `INVITE_REQUIRED`, `UNAVAILABLE`).
 - `DELETE /v1/voice-contributions/{batch_id}` com `Authorization: Bearer <delete_token>`: apaga o
   lote (áudio e manifesto) se ainda não estiver em snapshot; `204`; `409 SNAPSHOTTED` depois.
 - `GET /healthz` (sem detalhes internos). **Sem** endpoint de leitura/listagem pública, sem
@@ -751,6 +772,17 @@ app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação
   heading na rejeição, medidor rotulado, headings de revisão/envio); PR C incluído (política v1.3
   + `.html`, play-store/README, DATA_SOURCES, matriz Data Safety). Prints/previews: hub (Sobre +
   selos), rejeição, erro e enviando, Creme/Maré, em `docs/design/crowdsourcing/prints/`.
+- **Ajustes da revisão automática (P1–P3):** auto-stop para antes do limite e trunca o PCM em
+  `maxDurationMs * 16` amostras (teste de auto-stop frases/ambiente); cancelar/revogar durante o
+  envio cancela `contributionUploadJob` e ignora callbacks tardios (geração/fase); **Regravar** na
+  revisão volta direto a `REVIEW_ALL` quando os demais já existem; `device.model` sanitizado em
+  `[A-Za-z0-9 ._+-]{0,63}` (fallback `unknown`, testado com modelos reais); negação de
+  `RECORD_AUDIO` mostra feedback com **Abrir ajustes**; retry manual reusa os mesmos
+  `batch_id`/`session_id`/`delete_token` (token gerado no app em `X-Delete-Token`, 200/201 de
+  sucesso, `retryOnConnectionFailure=false`); `wake_model.sha256` usa `MicroWakeWordModel.SHA256`;
+  convite opcional por `VOICE_CONTRIBUTION_INVITE` → `X-Pilot-Invite` (vazio por padrão); testes
+  novos de auto-stop, regravar individual, permissão negada, revogação durante envio e contrato
+  cruzado (`ContributionContractTest`).
 - Testes desta revisão: `mise run check` e `mise run design-check` verdes; `VoiceContributionDeviceTest`
   (U-21 fluxo com rejeição/recibo copiável/exclusão e U-22 endpoint vazio ocultando linha/página)
   no emulador API 37; A32 ficou com a tela bloqueada na execução anterior — rodar no A32 e validar

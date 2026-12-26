@@ -16,7 +16,6 @@ object ContributionPolicy {
     const val CAPTURE_PATH = "kws_fanout"
 
     const val WAKE_MODEL_NAME = "oi_lume_v3"
-    const val WAKE_MODEL_SHA256 = "d54134d4b0667eb02ce2842b981059c737439cde251ae07d56b6a9bc71336706"
 
     const val MAX_ZIP_BYTES = 8 * 1024 * 1024
     const val MAX_UNCOMPRESSED_BYTES = 40 * 1024 * 1024
@@ -162,7 +161,43 @@ data class ContributionReceipt(
 data class ContributionDeviceInfo(
     val model: String,
     val androidApi: Int,
-)
+) {
+    companion object {
+        const val MODEL_MAX_LENGTH = 63
+        private val ALLOWED = Regex("[A-Za-z0-9 ._+-]{0,$MODEL_MAX_LENGTH}")
+
+        /**
+         * Sanitiza o modelo do aparelho para o contrato do servidor
+         * (`[A-Za-z0-9 ._+-]{0,63}`): remove caracteres fora do conjunto ASCII (parênteses,
+         * acentos, emoji…), colapsa espaços, trunca em 63 e cai em `unknown` se vazio.
+         */
+        fun sanitizeModel(raw: String?): String {
+            if (raw.isNullOrBlank()) return "unknown"
+            val out = StringBuilder()
+            var lastSpace = false
+            for (ch in raw.trim()) {
+                val allowed = ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == ' ' || ch == '.' || ch == '_' || ch == '+' || ch == '-'
+                if (!allowed) continue
+                if (ch == ' ' && lastSpace) continue
+                out.append(ch)
+                lastSpace = ch == ' '
+            }
+            val clean = out.toString().trim().take(MODEL_MAX_LENGTH).trim()
+            return clean.ifEmpty { "unknown" }
+        }
+
+        fun isValidModel(model: String): Boolean = ALLOWED.matches(model)
+    }
+}
+
+/** Token opaco gerado no aparelho (≥ 128 bits) para exclusão/idempotência do lote. */
+object ContributionTokens {
+    fun newDeleteToken(): String {
+        val bytes = ByteArray(16)
+        java.security.SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+}
 
 /** Versão do app no manifesto. */
 data class ContributionAppInfo(
@@ -174,14 +209,21 @@ data class ContributionAppInfo(
 data class ContributionBatch(
     val batchId: String,
     val zip: ByteArray,
+    /** Token gerado no app e enviado em `X-Delete-Token`; reutilizado em retry idempotente. */
+    val deleteToken: String = "",
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ContributionBatch) return false
-        return batchId == other.batchId && zip.contentEquals(other.zip)
+        return batchId == other.batchId && zip.contentEquals(other.zip) && deleteToken == other.deleteToken
     }
 
-    override fun hashCode(): Int = 31 * batchId.hashCode() + zip.contentHashCode()
+    override fun hashCode(): Int {
+        var result = batchId.hashCode()
+        result = 31 * result + zip.contentHashCode()
+        result = 31 * result + deleteToken.hashCode()
+        return result
+    }
 }
 
 enum class UploadFailureKind {

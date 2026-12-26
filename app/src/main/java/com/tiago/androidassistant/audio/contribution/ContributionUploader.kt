@@ -37,6 +37,7 @@ class ContributionUploader(
     baseUrl: String,
     private val cleartextPolicy: CleartextPolicy = CleartextPolicy.HttpsOnly,
     private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val inviteCode: String = "",
 ) {
     private val base = baseUrl.trim()
 
@@ -51,6 +52,10 @@ class ContributionUploader(
             .url(url)
             .post(ProgressRequestBody(batch.zip, onProgress))
             .header("Accept", "application/json")
+            .apply {
+                if (batch.deleteToken.isNotBlank()) header("X-Delete-Token", batch.deleteToken)
+                if (inviteCode.isNotBlank()) header("X-Pilot-Invite", inviteCode)
+            }
             .build()
         return try {
             execute(request) { response ->
@@ -58,10 +63,12 @@ class ContributionUploader(
                 val body = response.peekBody(MAX_RESPONSE_BYTES).string()
                 if (status == 201 || status == 200) {
                     val ack = parseAck(body)
-                    if (ack == null) {
+                    val id = ack?.first ?: batch.batchId
+                    val token = ack?.second ?: batch.deleteToken
+                    if (id.isBlank() || token.isBlank()) {
                         ContributionUploadResult.Failure(UploadFailureKind.PROTOCOL, status)
                     } else {
-                        ContributionUploadResult.Success(ack.first, ack.second)
+                        ContributionUploadResult.Success(id, token)
                     }
                 } else {
                     uploadFailure(status, errorCode(body))
@@ -141,6 +148,7 @@ class ContributionUploader(
     }
 
     private fun parseAck(body: String): Pair<String, String>? = runCatching {
+        if (body.isBlank()) return@runCatching null
         val obj = json.parseToJsonElement(body).jsonObject
         val id = obj["batch_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val token = obj["delete_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -193,6 +201,8 @@ class ContributionUploader(
             .callTimeout(30, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
+            // Sem reenvio oculto: retry manual e idempotente (mesmo batch/hash/token).
+            .retryOnConnectionFailure(false)
             .build()
     }
 }

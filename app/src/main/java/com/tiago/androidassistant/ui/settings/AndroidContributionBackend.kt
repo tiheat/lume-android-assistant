@@ -56,7 +56,7 @@ internal class AndroidContributionBackend(context: Context) : ContributionBacken
     override suspend fun removeReceipt(batchId: String) = prefs.removeReceipt(batchId)
 
     override fun deviceInfo(): ContributionDeviceInfo = ContributionDeviceInfo(
-        model = Build.MODEL?.takeIf { it.isNotBlank() } ?: "unknown",
+        model = ContributionDeviceInfo.sanitizeModel(Build.MODEL),
         androidApi = Build.VERSION.SDK_INT,
     )
 

@@ -75,6 +75,10 @@ android {
         val voiceContributionUrl = providers.gradleProperty("voiceContributionUrl").orNull?.trim()?.takeIf { it.isNotEmpty() }
             ?: System.getenv("VOICE_CONTRIBUTION_URL")?.trim().orEmpty()
         buildConfigField("String", "VOICE_CONTRIBUTION_URL", buildConfigString(voiceContributionUrl))
+        // Convite opcional do piloto (não secreto, rotacionável no servidor): vazio = sem header.
+        val voiceContributionInvite = providers.gradleProperty("voiceContributionInvite").orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv("VOICE_CONTRIBUTION_INVITE")?.trim().orEmpty()
+        buildConfigField("String", "VOICE_CONTRIBUTION_INVITE", buildConfigString(voiceContributionInvite))
     }
 
     buildTypes {

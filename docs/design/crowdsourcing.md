@@ -36,7 +36,9 @@ baseline novo no guardrail.
    `strings_contribution.xml` (`contribution_consent_body`), espelhado no ADR 0035 §5.
 3. **Pronto (consentimento aceito).** Switch **Enviar só no Wi-Fi** (padrão ligado), cartão de
    introdução com **Começar sessão**. Selo *Pronto* no hub.
-4. **Sessão guiada (11 passos, ~30–45 s).**
+4. **Sessão guiada (11 passos, ~30–45 s).** Se o pedido de `RECORD_AUDIO` for negado (ou a
+   permissão faltar), a página mostra feedback de erro com ação **Abrir ajustes** (não fica
+   silenciosa).
    - 3× “oi, Lume” perto (~30 cm) → 2× “oi, Lume” a ~1 m → 5 negativas (“lume”, “volume”,
      “oi, Luma”, “oi, tudo bem”, “liga a luz”) → ambiente/TV de 3 s **opcional** (pode pular).
      IDs canônicos do manifesto (ADR 0035 §6/§7): `p1_near`, `p2_near`, `p3_near` (`near`),
@@ -44,7 +46,13 @@ baseline novo no guardrail.
      `n5_ligaluz` (`near`) e `ambient` (campo `ambient`, opcional).
    - Cada clipe: instrução (heading), aviso “só a sua voz (18+)”, medidor de nível rotulado
      (`contentDescription` “Nível do microfone: N%”), **Gravar** / **Parar** (auto-stop 5 s frases,
-     3,5 s ambiente), validação local imediata.
+     3,5 s ambiente; o timer para antes do limite e o PCM é truncado em `maxDurationMs * 16`
+     amostras, então nunca vira `TOO_LONG` por arredondamento de tick), validação local imediata.
+   - **Apagar cada clipe, incluindo o ambiente:** no clipe pendente, **Gravar de novo** descarta/
+     apaga o clipe atual e volta a gravar o mesmo passo (obrigatório); **Pular** (ou **Apagar** na
+     revisão final) descarta o ambiente opcional. Na revisão final, **Regravar** apaga e refaz só
+     aquele clipe (os demais e o ambiente continuam; ao usar o novo clipe o app volta direto à
+     revisão final, sem obrigar a regravar os seguintes).
    - Validação local (energia/clipping/VAD, quadros de 20 ms, sem rede): duração (0,3–5 s frases;
      2,5–3,5 s ambiente), silêncio/muito baixo (pico ≤ −60 ou RMS ≤ −60 = silêncio; pico < −40 ou
      RMS < −50 = baixo), clipping (`|s| >= 32112`, razão ≥ 1%), fala ausente (< 200 ms) e fala
@@ -53,25 +61,33 @@ baseline novo no guardrail.
      passo para **Gravar** de novo. O servidor recalcula métricas, VAD e hash exatamente com o
      mesmo algoritmo de `ContributionAnalyzer.kt` (ADR 0035 §7).
 5. **Revisão do clipe.** Título com heading **Ouça antes de usar**; **Ouvir**/Parar (reprodução
-   local do PCM), **Usar**, **Gravar de novo** (descarta e repete o mesmo passo) e **Pular** no
-   ambiente. Captura pelo mesmo `AudioCapture` (`AudioRecord` 16 kHz mono, fonte
+   local do PCM), **Usar**, **Gravar de novo** (descarta/apaga e repete o mesmo passo) e **Pular**
+   no ambiente. Captura pelo mesmo `AudioCapture` (`AudioRecord` 16 kHz mono, fonte
    `VOICE_RECOGNITION`) da wake word; microfone só com a tela aberta, sem serviço em primeiro plano
    novo.
 6. **Revisão final.** Título com heading **Revisão da contribuição**; lista dos 10 clipes
-   obrigatórios (+ ambiente, se gravado), com **Ouvir**, **Regravar** (volta ao passo) e **Apagar**
-   só no ambiente opcional; se o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar
-   contribuição** só habilita com os 10 obrigatórios e o ambiente resolvido (gravado ou pulado).
-   **Descartar sessão** pede confirmação; durante a gravação, **Cancelar sessão** também.
-7. **Envio (primeiro plano apenas).** Cartão com heading **Enviando contribuição…**, barra de
-   progresso rotulada (“Enviando contribuição: N%”) e **Cancelar envio** (aborta e preserva o
-   rascunho). Um ZIP (`manifest.json` + `clips/*.wav` PCM16 16 kHz mono; ≤ 8 MB) por contribuição,
-   `POST HTTPS` sem conta/chave, Wi-Fi-only por opção (sem Wi-Fi com a opção ligada: bloqueia com
-   aviso; desligada: diálogo “Enviar usando dados móveis?”). Erro de rede/servidor mantém a revisão
-   com mensagem na área de resultado; sucesso mostra “Contribuição enviada.”, limpa os clipes e
-   guarda o recibo. O manifesto usa apenas enums, UUIDs aleatórios, versão/modelo, aparelho/API e
-   métricas dos clipes (sem nome, e-mail, conta, localização, IDs de hardware, IP ou texto livre).
-   Nada de áudio em log ou Sentry; o IP é usado só para segurança/limite de abuso e fica fora do
-   lote.
+   obrigatórios (+ ambiente, se gravado), com **Ouvir**, **Regravar** (apaga e volta só ao passo
+   daquele clipe; ao usar, retorna direto a esta revisão) e **Apagar** só no ambiente opcional; se
+   o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar contribuição** só habilita com os 10
+   obrigatórios e o ambiente resolvido (gravado ou pulado). **Descartar sessão** pede confirmação;
+   durante a gravação, **Cancelar sessão** também.
+7. **Envio (primeiro plano apenas).** Antes da primeira tentativa o app gera e guarda no rascunho
+   `batch_id`, `session_id` (UUID v4) e um `delete_token` opaco (≥ 128 bits, hex) e os reutiliza
+   no retry manual (mesmo lote/ZIP/hash/token; se um clipe for apagado/regravado, novos IDs são
+   gerados). Cartão com heading **Enviando contribuição…**, barra de progresso rotulada
+   (“Enviando contribuição: N%”) e **Cancelar envio** (aborta o job/OkHttp e preserva o rascunho).
+   Revogar o opt-in/descartar durante o envio também cancela o job e ignora progresso/respostas
+   tardias (proteção por sequência/fase). Um ZIP (`manifest.json` + `clips/*.wav` PCM16 16 kHz mono;
+   ≤ 8 MB) por contribuição, `POST HTTPS` sem conta/chave com `X-Delete-Token` (e `X-Pilot-Invite`
+   quando `VOICE_CONTRIBUTION_INVITE` estiver configurado; vazio/desligado por padrão), sem
+   `retryOnConnectionFailure` (nenhum reenvio oculto), aceitando **200 ou 201** como sucesso e
+   guardando o recibo. Wi-Fi-only por opção (sem Wi-Fi com a opção ligada: bloqueia com aviso;
+   desligada: diálogo “Enviar usando dados móveis?”). Erro de rede/timeout/servidor mantém a
+   revisão com mensagem na área de resultado; retry manual reusa o mesmo lote. O manifesto usa
+   apenas enums, UUIDs aleatórios, versão/modelo (`MicroWakeWordModel.SHA256`), aparelho/API
+   (modelo sanitizado em `[A-Za-z0-9 ._+-]{0,63}`, fallback `unknown`) e métricas dos clipes (sem
+   nome, e-mail, conta, localização, IDs de hardware, IP ou texto livre). Nada de áudio em log ou
+   Sentry; o IP é usado só para segurança/limite de abuso e fica fora do lote.
 8. **Contribuições enviadas.** Lista de recibos locais: data/hora (`submittedAt`), **`batch_id`
    completo** (“Código do lote: <uuid>”) e ações **Copiar código** (clipboard marcado sensível;
    confirma em Android < 13) e **Apagar contribuição** → diálogo **Apagar esta contribuição?** →
@@ -103,10 +119,13 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   `-PvoiceContributionUrl=...` ou `VOICE_CONTRIBUTION_URL`; vazio = linha/página ocultas. Injetável
   em testes/previews (`TestHooks.contributionUploader` / `ContributionBackend` fake).
 - Testes: `ContributionScriptTest`, `ContributionAnalyzerTest`, `ContributionManifestTest`,
-  `ContributionZipTest`, `ContributionUploaderTest`, `ContributionPreferencesTest`,
-  `VoiceContributionViewModelTest` (inclui endpoint vazio) e `VoiceContributionDeviceTest`
-  (U-21 fluxo com rejeição/recibo copiável/exclusão; U-22 endpoint vazio ocultando linha/página;
-  `@Full`).
+  `ContributionZipTest`, `ContributionUploaderTest` (200/201, `X-Delete-Token`, convite, timeout,
+  sem retry oculto), `ContributionContractTest` (contrato cruzado com o backend #104: modelo
+  sanitizado, manifesto/ZIP/WAV/hash/VAD), `ContributionPreferencesTest`,
+  `VoiceContributionViewModelTest` (inclui endpoint vazio, auto-stop/truncamento, regravar
+  individual, negação de microfone, revogação durante envio, retry com mesmos IDs/token) e
+  `VoiceContributionDeviceTest` (U-21 fluxo com rejeição/recibo copiável/exclusão; U-22 endpoint
+  vazio ocultando linha/página; `@Full`).
 - Privacidade/Play: política v1.3 (`docs/legal/privacy-policy.md` + `.html` regenerado), matriz de
   Data Safety e passo manual do Play Console em `docs/play-store/README.md` e ADR 0035 §13. O
   backend (PR #104) terá limpeza automática (incoming 24 h, rejected 7 dias, approved/snapshot

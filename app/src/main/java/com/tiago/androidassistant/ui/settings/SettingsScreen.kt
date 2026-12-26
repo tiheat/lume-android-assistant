@@ -233,7 +233,7 @@ fun SettingsContent(
     val previewText = stringResource(R.string.settings_voice_preview_text)
     val openConnectionLabel = stringResource(R.string.settings_open_connection)
     val contributionMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.startContributionRecording()
+        viewModel.onContributionMicPermissionResult(granted)
     }
     val feedbackLabels = LumeFeedbackLabels(
         details = stringResource(R.string.settings_feedback_details),

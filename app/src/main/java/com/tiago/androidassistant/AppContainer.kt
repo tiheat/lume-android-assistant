@@ -116,7 +116,11 @@ class AppContainer(context: Context) {
         get() = TestHooks.contributionUploader ?: defaultContributionUploader
 
     private val defaultContributionUploader by lazy {
-        ContributionUploader(baseUrl = BuildConfig.VOICE_CONTRIBUTION_URL, cleartextPolicy = cleartextPolicy)
+        ContributionUploader(
+            baseUrl = BuildConfig.VOICE_CONTRIBUTION_URL,
+            cleartextPolicy = cleartextPolicy,
+            inviteCode = BuildConfig.VOICE_CONTRIBUTION_INVITE,
+        )
     }
 
     val modelStore: ModelStore by lazy { ModelStore.create(appContext) }

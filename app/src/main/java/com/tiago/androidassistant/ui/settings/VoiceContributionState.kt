@@ -41,6 +41,9 @@ class ContributionFormState {
     var ambientSkipped by mutableStateOf(false)
     var playingId by mutableStateOf<String?>(null)
     var uploadProgress by mutableStateOf(0f)
+    var pendingBatchId by mutableStateOf<String?>(null)
+    var pendingSessionId by mutableStateOf<String?>(null)
+    var pendingDeleteToken by mutableStateOf<String?>(null)
     var confirmDeleteReceipt by mutableStateOf<ContributionReceipt?>(null)
     var confirmMobileUpload by mutableStateOf(false)
     var confirmCancelSession by mutableStateOf(false)
@@ -76,6 +79,14 @@ class ContributionFormState {
         uploadProgress = 0f
         confirmMobileUpload = false
         confirmCancelSession = false
+        clearPendingUploadIdentity()
+    }
+
+    /** Muda o conteúdo do lote: a próxima tentativa gera novos IDs/token (retry só reusa se igual). */
+    fun clearPendingUploadIdentity() {
+        pendingBatchId = null
+        pendingSessionId = null
+        pendingDeleteToken = null
     }
 
     fun startSession() {
