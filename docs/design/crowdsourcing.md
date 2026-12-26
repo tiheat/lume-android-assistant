@@ -26,12 +26,18 @@ ou baseline novo no guardrail.
 4. **Sessão guiada (11 passos, ~30–45 s).**
    - 3× “oi, lume” perto (~30 cm) → 2× “oi, lume” a ~1 m → 5 negativas (“lume”, “volume”,
      “oi, Luma”, “oi, tudo bem”, “liga a luz”) → ambiente/TV de 3 s **opcional** (pode pular).
+     IDs canônicos do manifesto (ADR 0035 §6/§7): `p1_near`, `p2_near`, `p3_near` (`near`),
+     `p4_meter`, `p5_meter` (`one_meter`), `n1_lume`, `n2_volume`, `n3_luma`, `n4_tudobem`,
+     `n5_ligaluz` (`near`) e `ambient` (campo `ambient`, opcional).
    - Cada clipe: instrução, aviso “só a sua voz (18+)”, medidor de nível, **Gravar** / **Parar**
      (auto-stop em 5 s para frases e 3,5 s para ambiente), validação local imediata.
    - Validação local (energia/clipping/VAD por quadros de 20 ms, sem rede): duração
      (0,3–5 s frases; 2,5–3,5 s ambiente), silêncio/muito baixo (pico < −40 dBFS ou RMS < −50),
      clipping ≥ 1% de amostras, fala ausente/curta (< 200 ms) e fala predominante no ambiente.
-     Rejeição mostra o motivo e mantém o passo para **Gravar** de novo.
+     Rejeição mostra o motivo e mantém o passo para **Gravar** de novo. O servidor recalcula
+     métricas, VAD e hash exatamente com o mesmo algoritmo de `ContributionAnalyzer.kt` (ADR 0035
+     §7: quadros de 20 ms, piso de 10%, clipping `>= 32112`, fala `db > -40` e ambiente com
+     `vad*100 > duração*80`).
 5. **Revisão do clipe.** **Ouvir**/Parar (reprodução local do PCM), **Usar**, **Gravar de novo**
    (descarta e repete o mesmo passo) e **Pular** no ambiente. Captura pelo mesmo `AudioCapture`
    (`AudioRecord` 16 kHz mono, fonte `VOICE_RECOGNITION`) da wake word; microfone só com a tela

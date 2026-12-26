@@ -240,6 +240,29 @@ privado) o texto já sai fechado nesses dois pontos.
 
 - IDs de frase fixos no manifesto (`oi_lume`, `lume`, `volume`, `oi_luma`, `oi_tudo_bem`,
   `liga_a_luz`, `ambient`); nada de texto livre do usuário.
+- **IDs e condições canônicos** (contrato fechado com o backend; é o que
+  [`ContributionModels.kt`](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionModels.kt)
+  emite e o que os testes conferem):
+
+| Ordem | `id` | `kind` | `phrase_id` | `condition` | Arquivo no ZIP | Opcional |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `p1_near` | `positive` | `oi_lume` | `near` | `clips/p1_near.wav` | não |
+| 2 | `p2_near` | `positive` | `oi_lume` | `near` | `clips/p2_near.wav` | não |
+| 3 | `p3_near` | `positive` | `oi_lume` | `near` | `clips/p3_near.wav` | não |
+| 4 | `p4_meter` | `positive` | `oi_lume` | `one_meter` | `clips/p4_meter.wav` | não |
+| 5 | `p5_meter` | `positive` | `oi_lume` | `one_meter` | `clips/p5_meter.wav` | não |
+| 6 | `n1_lume` | `negative` | `lume` | `near` | `clips/n1_lume.wav` | não |
+| 7 | `n2_volume` | `negative` | `volume` | `near` | `clips/n2_volume.wav` | não |
+| 8 | `n3_luma` | `negative` | `oi_luma` | `near` | `clips/n3_luma.wav` | não |
+| 9 | `n4_tudobem` | `negative` | `oi_tudo_bem` | `near` | `clips/n4_tudobem.wav` | não |
+| 10 | `n5_ligaluz` | `negative` | `liga_a_luz` | `near` | `clips/n5_ligaluz.wav` | não |
+| 11 | `ambient` | `ambient` | `ambient` | `ambient` | `clips/ambient.wav` | sim (campo `ambient`; `null` se pulado) |
+
+  **IDs/condições antigos do backend não são aceitos** no canônico: `p4_1m`/`p5_1m` (condição
+  `1m`), `n3_oiluma` e `n4_oitudobem` devem ser alinhados pelo servidor para `p4_meter`/`p5_meter`
+  (`condition: "one_meter"`), `n3_luma` e `n4_tudobem`; `ambient` continua fora de `clips`.
+- Os 10 primeiros vão em `clips` **nesta ordem**; o 11º (`ambient`) é opcional e ocupa o campo
+  `ambient` (objeto do clipe ou `null`), nunca `clips`.
 - A negativa "oi, tudo bem" e "liga a luz" são frases comuns; "lume", "volume" e "oi, Luma" são os
   pares mínimos que mais disparam hoje (ADR 0027). A ordem evita viés de repetição.
 - Total: ~15–20 s de fala + 3 s opcionais; com instruções e revisão, ~30–45 s.
@@ -294,7 +317,7 @@ privado) o texto já sai fechado nesses dois pontos.
       "rms_dbfs": -24.1,
       "clipped_ratio": 0.0,
       "vad_speech_ms": 760,
-      "sha256": "<sha256 do wav>"
+      "sha256": "<sha256 dos bytes PCM16 little-endian do clipe>"
     }
   ],
   "ambient": null
@@ -306,9 +329,42 @@ privado) o texto já sai fechado nesses dois pontos.
 - `device.model`/`android_api` são técnicos (como no Sentry); **não** entram serial, `ANDROID_ID`,
   IMEI, operadora, localização, IP, nome, e-mail, conta, contatos, textos digitados, histórico,
   URL do servidor LLM, API key ou qualquer conteúdo das Configurações. `accepted_at` é UTC.
-- `clips` tem exatamente os 10 IDs obrigatórios do roteiro (`p1_near`..`n5_ligaluz`), em ordem; o
-  ambiente opcional vai no campo `ambient` (objeto do clipe ou `null`), como no exemplo acima;
-  `capture.path` fixo `kws_fanout`; nada de campo livre.
+- `clips` tem exatamente os 10 IDs canônicos obrigatórios na ordem da tabela do §6
+  (`p1_near`, `p2_near`, `p3_near`, `p4_meter`, `p5_meter`, `n1_lume`, `n2_volume`, `n3_luma`,
+  `n4_tudobem`, `n5_ligaluz`), com `kind`/`phrase_id`/`condition`/`file` exatamente como naquela
+  tabela; o ambiente opcional vai no campo `ambient` (objeto do clipe `ambient`/`ambient`/`ambient`
+  ou `null`), como no exemplo acima; `capture.path` fixo `kws_fanout`; nada de campo livre.
+- **Métricas, VAD e hash canônicos (servidor = `ContributionAnalyzer.kt`):** o servidor recalcula
+  cada campo a partir do PCM16 do WAV usando exatamente o mesmo algoritmo de
+  [`ContributionAnalyzer.kt`](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionAnalyzer.kt)
+  (e não confia nos valores do manifesto):
+  - `duration_ms = (n_amostras * 1000) / 16000` (divisão inteira; WAV 16 kHz mono PCM16);
+  - `peak_dbfs`/`rms_dbfs`: `20*log10(linear)` com piso `-120,0` quando `linear <= 1e-6`
+    (`peak = max|s|/32768`; `rms = sqrt(mean((s/32768)^2))`), arredondados a 1 casa decimal
+    (`round(v*10)/10`);
+  - `clipped_ratio`: amostras com `|s| >= 32112` (= `0.98*32767`) divididas pelo total,
+    arredondado a 4 casas (`round(v*10000)/10000`); rejeita `CLIPPED` se `>= 0,01`;
+  - `sha256`: SHA-256 dos **bytes PCM16 little-endian crus** do clipe (2 bytes por amostra), não do
+    arquivo WAV;
+  - **VAD por energia (`vad_speech_ms`)**: quadros de **20 ms** (`320` amostras; `q = n/320`, 0 se
+    `q < 1`); dBFS RMS de cada quadro (piso `-120`); `floor = sorted_db[(q * 0.1).toInt()]`;
+    `threshold = min(max(floor + 8.0, -55.0), peak_frame_db - 10.0)` limitado a no mínimo `-70.0`;
+    quadro é fala se `db >= threshold && db > -40.0`; `vad_speech_ms = quadros_de_fala * 20`;
+  - **Rejeições locais/servidor (mesmos limiares de `ContributionScript`):** `min/max` de duração
+    por tipo (frase `300..5000 ms`; ambiente `2500..3500 ms`); em frase, `SILENT` se
+    `peak_dbfs <= -60` ou `rms_dbfs <= -60`, senão `TOO_QUIET` se `peak_dbfs < -40` ou
+    `rms_dbfs < -50`, e `NO_SPEECH` se `vad_speech_ms < 200`; em ambiente, `SILENT` se
+    `rms_dbfs <= -60` e `SPEECH_IN_AMBIENT` se `vad_speech_ms * 100 > duration_ms * 80`
+    (fala predominante). Ordem das rejeições: `TOO_SHORT`, `TOO_LONG`, `CLIPPED` e depois as do
+    tipo.
+  - O servidor compara os valores recalculados com o manifesto (esperado idêntico após o
+    arredondamento; diferença de implementação em ponto flutuante aceita até ±0,1 dB em
+    `peak/rms`, ±0,0001 em `clipped_ratio` e VAD exato em múltiplos de 20 ms) e aplica as mesmas
+    rejeições antes da quarentena.
+- **IDs/condições antigos do backend não são aceitos**: `p4_1m`/`p5_1m`/condição `1m`,
+  `n3_oiluma` e `n4_oitudobem` devem ser migrados no servidor para `p4_meter`/`p5_meter`
+  (`condition: "one_meter"`), `n3_luma` e `n4_tudobem`; qualquer lote com IDs fora da tabela do
+  §6 é `BAD_MANIFEST`.
 - O app **não** embute chave de API nem segredo; um código de convite do piloto (opcional, só
   antiabuso, rotacionável no servidor e não secreto) pode ir em header `X-Pilot-Invite`.
 - No app, a URL base do endpoint é configurável no build por `-PvoiceContributionUrl=...` ou
@@ -337,16 +393,16 @@ privado) o texto já sai fechado nesses dois pontos.
 
 Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
 
-| Checagem | Regra inicial (ajustar no A32/emulador com dados de calibração) | Motivo exibido |
+| Checagem | Regra implementada (constantes em `ContributionAnalyzer.kt`/`ContributionScript`) | Motivo exibido |
 | --- | --- | --- |
-| Duração | frases 0,3–5,0 s; ambiente 2,5–3,5 s | "Muito curto" / "Muito longo" |
-| Silêncio digital/nível | pico ≥ −40 dBFS e RMS ≥ −50 dBFS para fala; ambiente rejeita só silêncio digital (< −60 dBFS RMS) | "Sem som — verifique o microfone" / "Muito baixo" |
-| Clipping | razão de amostras com `|x| ≥ 0,98` do fundo de escala < 1% e pico > −1 dBFS não conta como clipping sozinho | "Distorcido (muito alto)" |
-| Fala (VAD) | frases: ≥ 200 ms e ≤ 4,8 s de fala pelo VAD local (Silero já embarcado ou energia como reserva); ambiente: aceita fala de fundo? não — avisar "tem gente falando?" se VAD detectar fala predominante | "Não detectei fala" / "Fale mais perto" |
-| Cauda | 100 ms de silêncio após a fala (ou auto-stop por VAD com pré-roll de 300 ms) | — |
-| Nível muito alto perto do mic | pico > 0 dBFS já coberto por clipping; avisar se RMS > −6 dBFS | "Afaste um pouco o celular" |
+| Duração | frases 0,3–5,0 s; ambiente 2,5–3,5 s (`duration_ms = n*1000/16000`) | "Muito curto" / "Muito longo" |
+| Silêncio/nível | frases: `SILENT` se pico ≤ −60 dBFS ou RMS ≤ −60 dBFS; senão `TOO_QUIET` se pico < −40 dBFS ou RMS < −50 dBFS. Ambiente: `SILENT` se RMS ≤ −60 dBFS | "Sem som — verifique o microfone" / "Muito baixo" |
+| Clipping | amostras com `|s| >= 32112` (`0.98*32767`); rejeita se razão ≥ 1% (arredondada a 4 casas) | "Distorcido (muito alto)" |
+| Fala (VAD por energia) | quadros de 20 ms (320 amostras), piso = percentil 10%, `threshold = min(max(floor+8,-55), peak_frame-10)` com mínimo −70 dB; fala se `db >= threshold && db > -40`; frases: `NO_SPEECH` se < 200 ms; ambiente: `SPEECH_IN_AMBIENT` se `vad_ms*100 > duração_ms*80` | "Não detectei fala" / "Tem alguém falando?" |
+| Auto-stop | frases 5,0 s; ambiente 3,5 s (sem corte/cauda automática; o usuário revisa e regrava) | — |
 
-- Limiares são constantes num único objeto (`ContributionThresholds`) testável na JVM; nunca
+- O VAD é o mesmo algoritmo de energia documentado no §7 (não usa Silero nem rede); limiares
+  ficam nas constantes de `ContributionScript`/`ContributionAnalyzer`, testáveis na JVM; nunca
   bloqueiam o usuário sem oferecer **Gravar de novo**.
 - O clipe só sai da tela se passar; o usuário ainda pode ouvir/regravar/apagar.
 - Nada de transcrição/ASR no aparelho nesta fase (privacidade e custo); a checagem de frase fica
@@ -363,11 +419,16 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
    - ZIP sem senha, sem symlinks, sem caminhos absolutos/`..`, ≤ 12 entradas, ≤ 40 MB
      descompactado, razão de compressão ≤ 50:1 (anti zip bomb), exatamente `manifest.json` +
      `clips/*.wav` esperados;
-   - `manifest.json` valida schema/versão/enums/limites (sem campos extras), `batch_id` e hashes
-     coerentes; versão de consentimento e licença aceitas;
-   - cada WAV: cabeçalho RIFF/WAVE PCM, 16 kHz, mono, 16 bits, duração dentro dos limites,
-     SHA-256 confere com o manifesto; recalcula `peak_dbfs`, `rms_dbfs`, `clipped_ratio`, duração e
-     VAD no servidor e confere tolerância (ex.: ±1 dB / ±100 ms);
+   - `manifest.json` valida schema/versão/enums/limites (sem campos extras) e **exatamente os IDs,
+     `kind`, `phrase_id`, `condition` e arquivos canônicos do §6** (inclusive ordem de `clips`;
+     IDs antigos = `BAD_MANIFEST`); `batch_id` e hashes coerentes; versão de consentimento e
+     licença aceitas;
+   - cada WAV: cabeçalho RIFF/WAVE PCM, 16 kHz, mono, 16 bits, duração dentro dos limites;
+     recalcula `duration_ms`, `peak_dbfs`, `rms_dbfs`, `clipped_ratio`, `vad_speech_ms` e `sha256`
+     dos bytes PCM16 LE com o **mesmo algoritmo de `ContributionAnalyzer.kt` (§7)** e aplica as
+     mesmas rejeições do §8; compara com o manifesto (esperado igual após o arredondamento;
+     tolerância só de ponto flutuante: ±0,1 dB em pico/RMS, ±0,0001 em clipping e VAD exato em
+     múltiplos de 20 ms);
    - **dedupe:** SHA-256 do ZIP e de cada WAV contra índice SQLite (`batches`, `clips`); duplicado
      vira `rejected:duplicate` (apaga corpo ou mantém só hash);
    - se aprovado na estrutura: estado `quarantine` (aguardando checagem de conteúdo/moderação).
@@ -504,17 +565,19 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
 - `audio/contribution/` (pacote novo; sem rede/UI):
   - `ContributionScript.kt`: roteiro fixo (IDs, frases, condições, ordem, limites);
   - `ContributionManifest.kt`: modelo + JSON canônico sem PII, validação de enums/limites;
-  - `ContributionValidator.kt`: nível, clipping, duração, VAD (usa `audio/vad`/Silero ou energia),
-    `ContributionThresholds`; `ContributionWav.kt` (PCM16→WAV 16 kHz mono, sem chunks extras);
+  - `ContributionAnalyzer.kt`: nível, clipping, duração, VAD por energia e limiares (constantes
+    em `ContributionScript`/`ContributionAnalyzer`, sem Silero); `ContributionWav.kt`
+    (PCM16→WAV 16 kHz mono, sem chunks extras);
   - `ContributionZip.kt`: escreve/valida ZIP (manifest + clips, limites);
   - `ContributionUploader.kt`: OkHttp HTTPS (reusa padrão de clientes; sem chave de API; sem
     redirects para outro host; Wi-Fi-only via `ConnectivityManager` injetável; timeouts; sem log de
     corpo; `DELETE` com token); `ContributionReceipt.kt`;
-  - `ContributionController.kt`/`VoiceContributionViewModel.kt`: estado da sessão, gravação pelo
-    `AudioCapture` (mesmo `AudioRecord`/fan-out, sem novo serviço), revisão, envio e exclusão;
+  - `VoiceContributionState.kt`/`SettingsViewModel.kt` + `AndroidContributionBackend.kt`: estado
+    da sessão, gravação pelo `AudioCapture` (mesmo `AudioRecord`/fan-out, sem novo serviço),
+    revisão, envio e exclusão;
   - testes JVM (fakes/MockWebServer): `ContributionScriptTest`, `ContributionManifestTest`
-    (sem PII, contrato/enums), `ContributionValidatorTest` (limites/clipping/VAD),
-    `ContributionWavTest`, `ContributionZipTest` (limites/zip inválido), `ContributionUploaderTest`
+    (sem PII, contrato/enums), `ContributionAnalyzerTest` (limites/clipping/VAD),
+    `ContributionZipTest` (WAV/limites/zip inválido), `ContributionUploaderTest`
     (sucesso/erros/409/409/rate limit/Wi-Fi-only/DELETE), `VoiceContributionViewModelTest`
     (opt-in/consentimento/versão/regravar/enviar/excluir).
 - UI em `ui/settings/`: `VoiceContributionPage.kt` (consentimento, sessão, revisão, envio,
