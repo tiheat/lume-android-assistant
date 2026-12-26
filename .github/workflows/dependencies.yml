@@ -40,8 +40,13 @@ jobs:
         with:
           packages: platform-tools platforms;android-37.0 build-tools;37.0.0
 
+      # Só o que vai no APK publicado. As ferramentas de build (AGP, lint) têm vulnerabilidades que
+      # não entram no app e só se corrigem atualizando o AGP; o plugin não separa escopo, então
+      # enviá-las faria a review bloquear todo PR por elas (ADR 0033).
       - name: Resolve e envia as dependências
         uses: gradle/actions/dependency-submission@v6
+        with:
+          dependency-graph-include-configurations: "releaseRuntimeClasspath"
 
   review:
     name: Dependency review

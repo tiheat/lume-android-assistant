@@ -24,7 +24,12 @@ updates estavam desligados e o dependency graph não continha o Gradle. O GitHub
 2. **Grafo do Gradle por workflow próprio** (`dependencies.yml`, `gradle/actions/dependency-submission`)
    em vez do "Automatic dependency submission" do GitHub: assim ele roda com o JDK e o Gradle do
    `mise.toml` e com o Android SDK do CI, e envia também as dependências transitivas. Roda em push na
-   `main` e em PR que não vem de fork.
+   `main` e em PR que não vem de fork. **Escopo: só `releaseRuntimeClasspath`**, o que vai no APK
+   publicado (decisão do usuário, 26/12/2026). O plugin do Gradle não separa escopo, então com o grafo
+   completo a review bloqueava todo PR por ferramentas de build (Guava 28 de lint check do androidTest,
+   jose4j, jdom2, httpclient do lint/AGP), que não entram no app e só se corrigem atualizando o AGP,
+   o que os version updates já propõem. Alternativas descartadas: grafo completo com review só
+   avisando, e forçar a versão de cada ferramenta caso a caso.
 3. **Dependency review em PR**, no mesmo workflow: falha se o PR adicionar dependência com
    vulnerabilidade `high` ou `critical`.
 4. **Version updates do Dependabot** (`dependabot.yml`): Gradle e GitHub Actions, toda semana, com
@@ -37,7 +42,7 @@ updates estavam desligados e o dependency graph não continha o Gradle. O GitHub
    os scripts shell de `.github/scripts`) e consome Code Security AI credits na conta pessoal.
    Ligar o de PR depois de definir um budget (`pendente`, decisão do usuário).
 
-7. **Bouncy Castle forçado no classpath de build.** A primeira dependency review achou o
+7. **Bouncy Castle forçado no classpath de build** (antes de restringir o escopo). A primeira dependency review achou o
    `bcprov-jdk18on` 1.80.2 (uma critical e duas high: GHSA-9pwp-9qqc-pr26, GHSA-qp49-qgx5-5m26,
    GHSA-cggx-vw4r-j93f, corrigidas no 1.85). Ele vem do AGP 9.5.3, que é a última versão estável,
    e só entra no build, não no APK: no classpath do buildscript (assinatura) e no do Android lint
@@ -45,7 +50,8 @@ updates estavam desligados e o dependency graph não continha o Gradle. O GitHub
    `app/build.gradle.kts` forçam `bcprov`, `bcpkix` e `bcutil` na versão `bouncycastle` do catálogo
    (1.87) até o AGP atualizar. Com isso, `mise run
    check` e `RELEASE_DEBUG_SIGNING=true RELEASE_ARTIFACT=both mise run release` passaram, e o
-   `apksigner verify` (v2) e o `jarsigner -verify` do AAB conferiram.
+   `apksigner verify` (v2) e o `jarsigner -verify` do AAB conferiram. Fica mesmo fora do grafo, por
+   ser uma critical na assinatura. Ao atualizar o AGP, conferir se ele já traz >= 1.85 e remover o pino.
 8. **Alerta já existente:** o Dependabot achou o `datasets` (pip, medium) em
    `tools/wakeword/requirements.txt`, ferramenta de treino da wake word, fora do app. Fica para
    um PR próprio (`pendente`).
