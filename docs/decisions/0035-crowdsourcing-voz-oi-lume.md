@@ -4,7 +4,8 @@
   `openchamber/crowdsourcing-75`: página opt-in em Configurações › Sobre ("Ajude a melhorar o
   “oi, Lume”"), oculta quando `VOICE_CONTRIBUTION_URL` está vazio; consentimento versionado com
   manifesto enumerado, retenção explícita e link da política; sessão guiada, validação local
-  (nível/clipping/duração/VAD), ZIP + manifesto sem PII, upload HTTPS sem conta/IP fora do lote
+  (nível/clipping/duração/VAD), ZIP + manifesto técnico pseudonimizado (sem dados pessoais diretos:
+  nome, e-mail, conta, localização, IP), upload HTTPS sem conta/IP fora do lote
   configurável, Wi-Fi-only, recibos com `batch_id` completo/cópia e exclusão pelo app; acessibilidade
   (rejeição em região viva/heading, medidor rotulado, headings de revisão/envio); docs/legal v1.3 +
   `.html`, `docs/play-store/README.md` e `tools/wakeword/DATA_SOURCES.md` atualizados. Testes JVM,
@@ -61,7 +62,8 @@ mas piorou/estagnou os falsos aceites e não generaliza para vozes nunca vistas;
 (**v6e**) precisa de positivos e negativos reais de **mais vozes, aparelhos e sessões**.
 
 Este ADR entrega a especificação executável do **piloto opt-in de crowdsourcing** (Fase 1 da #75):
-fluxo no app, consentimento, dados pedidos, validação local e no servidor, manifesto sem PII,
+fluxo no app, consentimento, dados pedidos, validação local e no servidor, manifesto técnico
+pseudonimizado (sem dados pessoais diretos: nome, e-mail, conta, localização, IP),
 formato de lote, armazenamento/exclusão, splits, plano v6e, orçamento zero, abuso e critérios de
 aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 
@@ -93,7 +95,7 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 | **Servidor próprio no HA atrás do NPM** | **R$ 0, sem cartão** (infra existente; disco ~< 1 GB no piloto) | HTTPS já resolvido pelo wildcard; dados ficam sob controle do desenvolvedor (já é o controlador da política); sem terceiro novo; Python stdlib basta; exclusão por lote controlada; sem Blaze | Precisa de um serviço/container novo + host no NPM (mudança de infra fora desta fase); alcance externo exige Tailscale ou túnel gratuito; precisa endurecer limites/rate limit (endpoint sem conta); disco do HA está em 88% | **Recomendado**, com endpoint sem conta só de upload/health/delete por recibo |
 | **Firebase Storage + Auth anônimo + App Check (Blaze)** | Exige **conta de faturamento/cartão** (Blaze); cota gratuita de 5 GB/5.000 uploads/mês em `us-central1`, `us-west1` ou `us-east1`, depois cobra | Escala, regras prontas, App Check (Play Integrity) | Contraria o requisito de orçamento zero sem cartão; adiciona Google como subprocessador e declaração de compartilhamento/Data Safety; mais uma conta/projeto para manter; não resolve moderação/validação (Admin SDK/Cloud Functions também exigem Blaze) | **Descartado para o piloto** salvo decisão explícita do usuário |
 | Cloudflare R2 / Workers / HF | Free tier pode exigir cartão/R2; HF é só depois | Boa escala | Cartão/limites e terceiro novo; não é necessário para 5–10 testadores | Adiar para depois do piloto, se houver dataset público |
-| **Cloudflare Tunnel** (ingresso para o servidor próprio) | Free, sem cartão; requer a conta Cloudflare do usuário e autorização para criar túnel/DNS | Dá uma URL HTTPS pública para testadores sem Tailscale, sem abrir porta no roteador | Mais um componente e conta a configurar; tráfego passa pela Cloudflare (metadados; o payload continua TLS ponta a ponta até o Cloudflare, depois para o túnel) | **Alternativa de ingresso** se os testadores não estiverem no Tailscale |
+| **Cloudflare Tunnel** (ingresso para o servidor próprio) | Free, sem cartão; requer a conta Cloudflare do usuário e autorização para criar túnel/DNS | Dá uma URL HTTPS pública para testadores sem Tailscale, sem abrir porta no roteador | Mais um componente e conta a configurar; a Cloudflare pode processar metadados de conexão e atuar como proxy reverso/TLS (o TLS pode terminar na Cloudflare, que pode acessar o tráfego); se escolhido, atualizar política/Data Safety e avaliar TLS ponta a ponta ou Tailscale | **Alternativa de ingresso** se os testadores não estiverem no Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o conteúdo |
 
 ### O que falta para receber uploads (fora desta fase; só leitura agora)
 
@@ -128,7 +130,7 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
    na tela (sem serviço em primeiro plano novo).
 4. **Validação local** de nível, clipping, duração e VAD antes de aceitar cada clipe; motivo legível
    e "Gravar de novo".
-5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto **sem PII**, envio **sem
+5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto técnico **pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP)**, envio **sem
    conta** por HTTPS (o IP é usado só para segurança/limite de abuso, fora do lote), Wi-Fi-only por
    opção (padrão ligado; desligar pede confirmação de dados móveis), upload só em primeiro plano.
 6. **Backend próprio atrás do NPM** (zero billing) com validação no servidor, hash/dedupe,
@@ -227,7 +229,8 @@ com conta/Sentry/serial/Android ID, usado para rate limit/limite de abuso e spli
 >
 > **O que será enviado:** um arquivo compactado (ZIP) com os 10 clipes obrigatórios (5 “oi, Lume” e
 > 5 frases parecidas) e, se você quiser, 1 clipe de ambiente de 3 segundos; junto vai um manifesto
-> técnico **sem dados pessoais**: `batch_id`, `session_id` e `install_id` (UUIDs aleatórios; o
+> técnico **pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP)**:
+> `batch_id`, `session_id` e `install_id` (UUIDs aleatórios; o
 > `install_id` fica persistente no aparelho e é usado para limite de abuso e divisão em conjuntos
 > de treino/teste), versão do app, nome/hash do modelo da wake word, modelo do aparelho e versão da
 > API Android, versão e data/hora do consentimento aceito, e métricas/hashes de cada clipe
@@ -243,17 +246,23 @@ com conta/Sentry/serial/Android ID, usado para rate limit/limite de abuso e spli
 > nem no manifesto.
 >
 > **Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume, ficam em
-> área privada e passam por validação automática e revisão antes de entrar em um conjunto de
-> dados. O áudio bruto não é publicado. Lotes rejeitados são apagados em até 7 dias. Lotes
-> aceitos ficam até o snapshot + 90 dias após o fim do piloto; depois o áudio é removido. Ficam
-> apenas tombstones por 2 anos com `batch_id`, hashes e datas (sem áudio e sem dados do aparelho). Os lotes aceitos recebem a licença **CC0 1.0** (domínio público), caso haja
-> publicação futura de dataset ou modelo; o código do app continua Apache-2.0. Hoje o áudio bruto
-> não é publicado e uma publicação futura só ocorrerá depois de resolvidas as pendências de
-> licença das fontes já usadas no treino.
+> área privada e passam por validação automática, quarentena e revisão antes de entrar em um
+> conjunto de dados. O áudio bruto não é publicado. Lotes rejeitados são apagados em até 7 dias;
+> itens em quarentena sem moderação concluída em até 30 dias; recepção incompleta em até 24 horas.
+> Todo o áudio (inclusive quarentena, lotes aceitos e snapshots) é removido em até 90 dias após o
+> fim do piloto; o snapshot é congelado nos metadados/índices e não guarda áudio além disso. Depois
+> do cleanup ficam por até 2 anos (tombstones por 2 anos da exclusão) o manifesto sanitizado, o
+> índice de snapshot pseudonimizado (HMAC, sem install_id/session_id cru, aparelho ou data do
+> consentimento), tombstones com batch_id/hashes/datas e hashes de dedupe, e então são removidos;
+> backups privados seguem a mesma retenção (áudio só até 90 dias pós-piloto; metadados até 2 anos).
+> Os lotes aceitos recebem a licença **CC0 1.0** (domínio público), caso haja publicação futura de
+> dataset ou modelo; o código do app continua Apache-2.0. Hoje o áudio bruto não é publicado e uma
+> publicação futura só ocorrerá depois de resolvidas as pendências de licença das fontes já usadas
+> no treino.
 >
 > **Seus direitos:** você pode apagar uma contribuição pelo próprio app (ou pedir por e-mail com o
 > código do lote) **enquanto ela não tiver entrado em um snapshot do dataset** (o snapshot é
-> versionado e imutável). Ao apagar, o lote sai do servidor e `install_id`, `session_id`, modelo do
+> versionado e imutável nos metadados/índices). Ao apagar, o lote sai do servidor e `install_id`, `session_id`, modelo do
 > aparelho e API são anonimizados, mantendo apenas `batch_id`, hash do token, hashes e datas.
 > Depois do snapshot ou de publicação/treino, não é possível “desaprender” uma voz específica de
 > um dataset ou modelo já publicados. Você pode revogar o consentimento e desligar a opção a
@@ -442,8 +451,10 @@ Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete datas
   piloto (ex.: 200 contribuições) com `503` explicativo. O envio não exige conta/login; o IP é
   processado transitoriamente só para segurança/limite de abuso e fica **fora do lote/manifesto**;
   o registro de acesso do NPM fica desativado ou com retenção curta, e o backend não persiste IP
-  nos metadados; se o ingresso usar Cloudflare Tunnel, a Cloudflare só processa metadados de
-  conexão como ingresso (condicional, declarado na política/Data Safety).
+  nos metadados. A Cloudflare pode processar metadados de conexão e atuar como proxy reverso/TLS;
+  se o túnel for escolhido, a política e o Data Safety serão atualizados e será avaliado TLS ponta
+  a ponta ou Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare
+  não recebe o conteúdo.
 - TLS termina no NPM (wildcard existente); o serviço só escuta na rede interna dos containers.
 
 ## 8. Validação local (no aparelho)
@@ -500,10 +511,17 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
    git, `chmod` restrito): `incoming/`, `quarantine/`, `approved/`, `rejected/`, `deleted/` (só
    tombstones com `batch_id`/hash/horário, sem áudio), `snapshots/<versão>/`, `index.sqlite`
    (metadados, hashes, estado, motivo, `snapshot_id`). Limpeza automática implementada no backend
-   (PR #104): `incoming/` incompleto/órfão **24 h**; `rejected/` **7 dias**; áudio de
-   `approved/`/snapshots **90 dias após o fim do piloto** (configurável); tombstones **2 anos**.
-   Não há mais retenção além desses prazos, salvo decisão explícita de dataset público (que muda a
-   política/Data Safety).
+   (PR #104): `incoming/` incompleto/órfão **24 h**; `rejected/` **7 dias**; quarentena sem moderação
+   concluída **30 dias**; **todo áudio** (inclusive quarentena, `approved/` e snapshots) **90 dias
+   após o fim do piloto** (configurável), pois o snapshot é congelado nos metadados/índices e não
+   guarda áudio além de 90 dias. Após o cleanup pós-piloto ficam por até **2 anos** o manifesto
+   sanitizado (`manifests/<batch_id>.json`, sem `install_id`/`session_id`/`device`/`accepted_at`),
+   os índices de snapshot (`contributor_id` pseudônimo HMAC, `session_key` HMAC do `session_id`, sem
+   `install_id`/`session_id` cru, `device` nem `accepted_at`), tombstones (**2 anos da exclusão**,
+   sem áudio) e hashes de dedupe, e então são removidos pelo cleanup; backups privados seguem a
+   mesma retenção (áudio não além de 90 dias pós-piloto; metadados até 2 anos), com
+   expurgo/rotação após o cleanup. Não há mais retenção além desses prazos, salvo decisão
+   explícita de dataset público (que muda a política/Data Safety).
 6. **Operação administrativa:** `tools/voice-pilot/` no repo (código, sem dados): `server.py`
    (endpoint HTTP interno atrás do NPM), `validate.py` (regras acima), `ingest.py` (drena
    `incoming/`/`quarantine/`, roda validação/ASR opcional, gera fila de moderação), `snapshot.py`
@@ -526,15 +544,29 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
   pedidos por e-mail usam o `batch_id` completo (sem PII).
 - **Snapshot:** `snapshot.py` congela um conjunto versionado (`snapshot-v1-AAAAAMMDD`) com
   `approved/` + índice (`sha256`, `batch_id`, `install_id` pseudônimo, `session_id`, `device`,
-  `clips`) e **splits**; a partir daí é imutável; correções viram snapshot novo e o antigo é
-  preservado para reprodutibilidade. Exclusão posterior só afeta snapshots futuros.
+  `clips`) e **splits**; a partir daí é imutável nos metadados/índices; correções viram snapshot
+  novo e o antigo é preservado para reprodutibilidade. Exclusão posterior só afeta snapshots
+  futuros. Após o cleanup pós-piloto, `snapshots/*/index.json` contém só `contributor_id`
+  pseudônimo (HMAC), `session_key` (HMAC do `session_id`), `batch_id`, `split`, `received_at`,
+  `app`/`wake_model`, `capture`, `clips`/`ambient` (métricas/hashes) e `consent.version`/`license` —
+  **sem** `install_id`/`session_id` cru, `device` ou `accepted_at`.
 - **Retenção (explícita na política v1.3 e implementada no backend/PR #104):** `incoming/`
-  órfão **24 h**; `rejected/` **7 dias**; `approved/` e áudio de snapshots **snapshot + 90 dias
-  após o fim do piloto** (configurável), depois o áudio é removido; tombstones **2 anos** sem áudio
-  e sem `install_id`/`session_id`/modelo/API. Snapshot: imutável; exclusão posterior só afeta
-  snapshots futuros. Se o áudio bruto virar público (cartão 2) ou o ingresso usar Cloudflare
-  Tunnel (cartão 3), a retenção, a política e o Data Safety mudam junto — **condicional, cartões
-  ainda pendentes**.
+  órfão **24 h**; `rejected/` **7 dias**; quarentena sem moderação concluída **30 dias**; **todo
+  áudio** (inclusive quarentena, lotes aceitos e snapshots) **90 dias após o fim do piloto**
+  (configurável), quando é removido — o snapshot é congelado no momento e a imutabilidade é dos
+  metadados/índices, não guarda áudio além de 90 dias. Após o cleanup pós-piloto: o manifesto
+  sanitizado (`manifests/<batch_id>.json`, sem `install_id`/`session_id`/`device`/`accepted_at`;
+  mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes e
+  `consent.version`/`license`), os índices de snapshot pseudonimizados (HMAC), os tombstones
+  (**2 anos da exclusão**, sem áudio nem `install_id`/`session_id`/modelo/API) e os hashes de
+  dedupe ficam até **2 anos após o fim do piloto** e depois são removidos pelo cleanup; backups
+  privados têm a mesma retenção (áudio não fica além de 90 dias pós-piloto; metadados até 2 anos),
+  com expurgo/rotação após o cleanup. Exclusão posterior ao snapshot só afeta snapshots futuros. Se
+  o áudio bruto virar público (cartão 2) ou o ingresso usar Cloudflare Tunnel (cartão 3), a
+  retenção, a política e o Data Safety mudam junto — **condicional, cartões ainda pendentes**; se o
+  túnel for escolhido, a Cloudflare pode processar metadados de conexão e atuar como proxy
+  reverso/TLS, e será avaliado TLS ponta a ponta ou Tailscale (enquanto o áudio bruto for privado e o
+  ingresso não usar túnel, a Cloudflare não recebe o conteúdo).
 
 ## 11. Splits, dataset e plano v6e
 
@@ -628,7 +660,7 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
   `ContributionPreferencesTest`/`SettingsRepositoryTest`.
 - `audio/contribution/` (pacote novo; sem rede/UI):
   - `ContributionScript.kt`: roteiro fixo (IDs, frases, condições, ordem, limites);
-  - `ContributionManifest.kt`: modelo + JSON canônico sem PII, validação de enums/limites;
+  - `ContributionManifest.kt`: modelo + JSON canônico pseudonimizado (sem dados pessoais diretos), validação de enums/limites;
   - `ContributionAnalyzer.kt`: nível, clipping, duração, VAD por energia e limiares (constantes
     em `ContributionScript`/`ContributionAnalyzer`, sem Silero); `ContributionWav.kt`
     (PCM16→WAV 16 kHz mono, sem chunks extras);
@@ -683,19 +715,30 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
   Lume”)** com dados/manifesto enumerados, finalidade, base legal (consentimento + legítimo
   interesse de segurança/rate limit), licença CC0 condicional a publicação futura (sem prometer
   dataset/modelo abertos enquanto `libritts_r`/`lessac`/RIR não resolvidos), retenção explícita
-  (rejeitados 7 d; aprovados/snapshot 90 d pós-piloto; tombstones 2 anos; incoming 24 h), exclusão
-  antes do snapshot com anonimização de `install_id`/`session_id`/`device_model`/`android_api`
-  (PR #104), pós-snapshot sem exclusão/“desaprendizado”, Sentry/logs sem áudio, IP/proxy sem
-  acesso ao lote e condicional de Cloudflare Tunnel; referências de seção renumeradas (direitos
-  §11, crianças §12, alterações §14).
+  (incoming 24 h; rejeitados 7 d; quarentena sem moderação 30 d; **todo áudio** inclusive quarentena/
+  aceitos/snapshots 90 d pós-piloto; snapshot congelado nos metadados/índices; manifestos
+  sanitizados, índices de snapshot HMAC, tombstones e hashes de dedupe até 2 anos pós-piloto;
+  tombstones 2 anos da exclusão; backups com a mesma retenção), exclusão antes do snapshot com
+  anonimização de `install_id`/`session_id`/`device_model`/`android_api` (PR #104), pós-snapshot sem
+  exclusão/“desaprendizado”, Sentry/logs sem áudio, IP/proxy sem acesso ao lote. **Cloudflare
+  (condicional):** pode processar metadados de conexão e atuar como proxy reverso/TLS; se o túnel
+  for escolhido, política/Data Safety atualizados e avaliado TLS ponta a ponta ou Tailscale;
+  enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o
+  conteúdo. Referências de seção renumeradas (direitos §11, crianças §12, alterações §14).
 - **Feito:** `docs/play-store/README.md` com análise da ficha/screenshots (só anunciar se o build
   distribuído tiver endpoint configurado; sem prometer dataset/modelo abertos), **matriz de Data
   Safety** (Audio files → Voice or sound recordings opcional/consentido, não compartilhado com áudio
-  privado — muda se dataset público —, App functionality, em trânsito, exclusão até snapshot;
-  Device or other IDs → `install_id` UUID aleatório persistente + modelo/API/versão do app,
-  opcional, App functionality/segurança; sem background; IP/metadados fora do lote; NPM sem access
-  log ou retenção curta; Cloudflare condicional) e passo manual do Play Console (publicar URL da
-  política v1.3 e revisar Data safety).
+  privado — muda se dataset público —, App functionality, em trânsito, exclusão até snapshot,
+  rejeitados 7 d, quarentena sem moderação 30 d, todo áudio ≤ 90 d pós-piloto; Device or other IDs →
+  `install_id` UUID aleatório persistente + dados técnicos do manifesto pseudonimizado (sem dados
+  pessoais diretos: nome, e-mail, conta, localização, IP), opcional, App functionality/segurança;
+  sem background; IP/metadados fora do lote; NPM sem access log ou retenção curta; após o cleanup
+  ficam manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe até 2 anos pós-piloto,
+  tombstones 2 anos da exclusão, backups com a mesma retenção; Cloudflare condicional: pode
+  processar metadados de conexão e atuar como proxy reverso/TLS; se túnel escolhido, política/Data
+  Safety atualizados e avaliado TLS ponta a ponta ou Tailscale; enquanto o áudio bruto for privado e
+  o ingresso não usar túnel, a Cloudflare não recebe o conteúdo) e passo manual do Play Console
+  (publicar URL da política v1.3 e revisar Data safety).
 - **Feito:** `tools/wakeword/DATA_SOURCES.md` com a seção condicional do piloto (consentimento,
   CC0/áudio privado, splits, retenção, anonimização/limpeza do PR #104, dados fora do git); ADR
   0027/0035/índice e `docs/design/crowdsourcing.md` atualizados; `docs/e2e-roteiro-device.md` com
@@ -709,15 +752,18 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
 
 | Categoria Play | Dado | Coletado? | Compartilhado? | Finalidade | Observações |
 | --- | --- | --- | --- | --- | --- |
-| Audio files → Voice or sound recordings | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional 3 s; WAV 16 kHz mono) | Sim, opcional/consentido (opt-in off; só ao tocar Enviar; sem background) | Não com áudio privado (default); **Sim se dataset público** (condicional) | App functionality (melhorar a wake word “oi, Lume”) | Em trânsito (HTTPS); sem áudio no Sentry/logs; exclusão até o snapshot; rejeitados 7 d; aprovados/snapshot 90 d pós-piloto |
-| Device or other IDs | `install_id` UUID v4 aleatório persistente + dados técnicos do manifesto (modelo, API Android, versão do app/modelo) | Sim, opcional/consentido (só no lote enviado) | Não com áudio privado; **Sim se dataset público** (condicional) | App functionality + Security/fraud prevention (rate limit e splits) | Não é conta/publicidade/ID de hardware; anonimizado no DELETE (PR #104); tombstones sem ele |
+| Audio files → Voice or sound recordings | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional 3 s; WAV 16 kHz mono) | Sim, opcional/consentido (opt-in off; só ao tocar Enviar; sem background) | Não com áudio privado (default); **Sim se dataset público** (condicional) | App functionality (melhorar a wake word “oi, Lume”) | Em trânsito (HTTPS); sem áudio no Sentry/logs; exclusão até o snapshot; rejeitados 7 d; quarentena sem moderação 30 d; **todo áudio** (inclusive quarentena/aprovados/snapshots) 90 d pós-piloto; snapshot imutável nos metadados/índices e sem áudio além de 90 d |
+| Device or other IDs | `install_id` UUID v4 aleatório persistente + dados técnicos do manifesto pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP) (modelo sanitizado, API Android, versão do app/modelo) | Sim, opcional/consentido (só no lote enviado) | Não com áudio privado; **Sim se dataset público** (condicional) | App functionality + Security/fraud prevention (rate limit e splits) | Não é conta/publicidade/ID de hardware; anonimizado no DELETE (PR #104); tombstones sem ele. Após o cleanup: manifesto sanitizado, índices HMAC sem IDs crus/device/`accepted_at`, tombstones/hashes de dedupe até 2 anos pós-piloto (tombstones 2 anos da exclusão); backups com a mesma retenção |
 | Relatórios técnicos de erro (existente) | Dados técnicos/Sentry | Sim em release, sem áudio/conteúdo | Não | App functionality/Diagnostics | Sentry não recebe áudio da contribuição nem armazena IP |
 
 Notas: IP/metadados de conexão processados transitoriamente só para segurança/limite, fora do
-lote; NPM sem access log ou retenção curta; **Cloudflare Tunnel condicional**: se escolhido,
-declarar Cloudflare como provedor de ingresso/terceiro (metadados de conexão) na política e no Data
-Safety. Sem coleta em segundo plano. Criptografia em trânsito = Sim; exclusão = Sim (apagar pelo
-app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação pós-snapshot).
+lote; NPM sem access log ou retenção curta; **Cloudflare (condicional):** pode processar metadados
+de conexão e atuar como proxy reverso/TLS; se o túnel for escolhido, declarar Cloudflare como
+provedor de ingresso/terceiro, atualizar política/Data Safety e avaliar TLS ponta a ponta ou
+Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o
+conteúdo. Sem coleta em segundo plano. Criptografia em trânsito = Sim; exclusão = Sim (apagar pelo
+app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação pós-snapshot e que o
+áudio é removido em até 90 dias após o fim do piloto).
 
 **Fronteira do lead Lume (aprovação antes do merge):**
 
@@ -736,8 +782,11 @@ app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação
 > (CC0, áudio bruto privado, backend próprio atrás do NPM), mas licença/áudio bruto/backend não
 > estão fechados como definitivos. Se o áudio bruto virar público (cartão 2) ou o ingresso usar
 > Cloudflare Tunnel (cartão 3), a política, o consentimento, `DATA_SOURCES.md` e a matriz de Data
-> Safety acima precisam ser atualizados antes do merge/publicação; nenhuma promessa de
-> dataset/modelo abertos deve ser publicada enquanto `libritts_r`/`lessac`/RIR não forem resolvidos.
+> Safety acima precisam ser atualizados antes do merge/publicação (no túnel, a Cloudflare pode
+> processar metadados de conexão e atuar como proxy reverso/TLS; será avaliado TLS ponta a ponta ou
+> Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe
+> o conteúdo); nenhuma promessa de dataset/modelo abertos deve ser publicada enquanto
+> `libritts_r`/`lessac`/RIR não forem resolvidos.
 
 1. **Licença dos lotes aceitos:** `CC0-1.0` (recomendado — mais simples para publicação futura +
    modelo Apache-2.0) × `CC-BY-4.0` (atribuição obrigatória; precisa de registro de autoria sem
@@ -749,15 +798,19 @@ app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação
 3. **Backend:** servidor próprio atrás do NPM (recomendado, R$ 0) × Firebase Blaze (exige cartão).
    Se próprio: ingresso externo por **Tailscale** (mais fechado, exige instalar/compartilhar nó) ×
    **Cloudflare Tunnel** gratuito (URL pública para testadores; exige autorizar na conta
-   Cloudflare e declarar Cloudflare como ingresso/terceiro que processa metadados de conexão) ×
-   piloto só de conhecidos na LAN/Tailscale.
+   Cloudflare e declarar Cloudflare como ingresso/terceiro que pode processar metadados de conexão e
+   atuar como proxy reverso/TLS; se escolhido, atualizar política/Data Safety e avaliar TLS ponta a
+   ponta ou Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare
+   não recebe o conteúdo) × piloto só de conhecidos na LAN/Tailscale.
 4. **Moderação:** lead/owner revisa todos os lotes do piloto (recomendado) × amostragem; quem
    revisa, prazo (ex.: semanal) e destino dos rejeitados.
 5. **Recrutamento/testadores e convite:** quem recruta os 5–10, se `X-Pilot-Invite` é exigido e
    como é distribuído; se o ambiente opcional de 3 s entra no v1 (recomendado sim).
-6. **Retenção e snapshots:** aprovar prazos recomendados (rejeitados 7 dias; aprovados até
-   snapshot + 90 dias pós-piloto; tombstones 2 anos) e o tamanho mínimo do held-out (ex.: ≥ 2
-   contribuidores inteiros).
+6. **Retenção e snapshots:** aprovar prazos recomendados (incoming 24 h; rejeitados 7 dias;
+   quarentena sem moderação 30 dias; **todo áudio** inclusive quarentena/aceitos/snapshots até 90
+   dias pós-piloto; snapshot congelado nos metadados/índices; manifestos sanitizados, índices HMAC,
+   tombstones e hashes de dedupe até 2 anos pós-piloto; tombstones 2 anos da exclusão; backups com a
+   mesma retenção) e o tamanho mínimo do held-out (ex.: ≥ 2 contribuidores inteiros).
 
 ## 15. Pendências (`verificar`)
 
@@ -766,12 +819,19 @@ app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação
   atual/final do consentimento está em `strings_contribution.xml` e a política v1.3 no mesmo PR
   #103; não fechar como definitivo enquanto os cartões estiverem abertos.
 - **Revisão do lead Lume aplicada (PR #103):** página movida para o grupo **Sobre** e oculta com
-  `VOICE_CONTRIBUTION_URL` vazio (sem "indisponível"); consentimento com manifesto enumerado,
-  "sem conta"/IP fora do lote, retenção explícita, CC0 condicional a publicação futura e link "Ler
-  a política de privacidade"; recibo mostra/copia `batch_id` completo; acessibilidade (liveRegion/
-  heading na rejeição, medidor rotulado, headings de revisão/envio); PR C incluído (política v1.3
-  + `.html`, play-store/README, DATA_SOURCES, matriz Data Safety). Prints/previews: hub (Sobre +
-  selos), rejeição, erro e enviando, Creme/Maré, em `docs/design/crowdsourcing/prints/`.
+  `VOICE_CONTRIBUTION_URL` vazio (sem "indisponível"); consentimento com manifesto técnico
+  pseudonimizado (sem dados pessoais diretos: nome, e-mail, conta, localização, IP) enumerado,
+  "sem conta"/IP fora do lote, retenção explícita (incoming 24 h; rejeitados 7 d; quarentena 30 d;
+  todo áudio 90 d pós-piloto; manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe até 2
+  anos pós-piloto; tombstones 2 anos da exclusão; backups com a mesma retenção), CC0 condicional a
+  publicação futura e link "Ler a política de privacidade"; recibo mostra/copia `batch_id`
+  completo; acessibilidade (liveRegion/heading na rejeição, medidor rotulado, headings de
+  revisão/envio); PR C incluído (política v1.3 + `.html`, play-store/README, DATA_SOURCES, matriz
+  Data Safety; Cloudflare condicional verdadeira: pode processar metadados de conexão e atuar como
+  proxy reverso/TLS; se túnel escolhido, política/Data Safety atualizados e avaliado TLS ponta a
+  ponta ou Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare
+  não recebe o conteúdo). Prints/previews: hub (Sobre + selos), rejeição, erro e enviando,
+  Creme/Maré, em `docs/design/crowdsourcing/prints/`.
 - **Ajustes da revisão automática (P1–P3):** auto-stop para antes do limite e trunca o PCM em
   `maxDurationMs * 16` amostras (teste de auto-stop frases/ambiente); cancelar/revogar durante o
   envio cancela `contributionUploadJob` e ignora callbacks tardios (geração/fase); **Regravar** na
@@ -793,9 +853,13 @@ app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação
 - Backend/ingestão (PR #104, outro owner): endpoint HTTPS real, limites/rate limit, validação de
   zip/áudio/manifesto, quarentena/moderação/snapshot, exclusão por lote com anonimização de
   `install_id`/`session_id`/`device_model`/`android_api` no DELETE (mantendo `batch_id`, token
-  hash, hashes e timestamps) e limpeza automática (incoming 24 h, rejected 7 d, approved/snapshot
-  áudio 90 d pós-piloto configurável, tombstones 2 anos); deploy no HA/NPM e ingresso externo
-  (Tailscale × Cloudflare Tunnel) — não alterado neste PR.
+  hash, hashes e timestamps) e limpeza automática (incoming 24 h, rejected 7 d, quarentena sem
+  moderação 30 d, **todo áudio** inclusive quarentena/aprovados/snapshots 90 d pós-piloto
+  configurável; após o cleanup, manifesto sanitizado sem `install_id`/`session_id`/`device`/
+  `accepted_at`, índices de snapshot com `contributor_id`/`session_key` HMAC e sem IDs crus/device/
+  `accepted_at`, tombstones e hashes de dedupe até 2 anos pós-piloto, tombstones 2 anos da exclusão;
+  backups privados com a mesma retenção e expurgo/rotação após o cleanup); deploy no HA/NPM e
+  ingresso externo (Tailscale × Cloudflare Tunnel condicional) — não alterado neste PR.
 - Play Console (manual): publicar `docs/legal/privacy-policy.html` v1.3 no GitHub Pages, colar a
   URL da política em Configurar → Política do app/ficha e preencher/confirmar Data Safety com a
   matriz do §13 (passo a passo em `docs/play-store/README.md`); revisão de privacidade do lead.

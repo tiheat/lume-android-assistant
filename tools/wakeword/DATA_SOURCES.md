@@ -67,20 +67,30 @@ tem lotes reais coletados nem dados no repositório**. O que for coletado seguir
   **Não prometer dataset/modelo abertos agora:** a base de treino do v3 ainda tem pendências de
   licença (`libritts_r`/`lessac` restrito a pesquisa; RIR do MIT só por fontes secundárias) a
   resolver antes de qualquer distribuição pública/comercial.
-- **Manifesto sem PII:** ZIP com 10 clipes obrigatórios + ambiente opcional (WAV PCM16 16 kHz mono)
+- **Manifesto técnico pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta,
+  localização, IP):** ZIP com 10 clipes obrigatórios + ambiente opcional (WAV PCM16 16 kHz mono)
   e `manifest.json` com UUIDs aleatórios `batch_id`/`session_id`/`install_id` (`install_id`
   persistente no aparelho, usado para rate limit e splits), versão do app/modelo, modelo do aparelho
-  e API Android, consentimento (versão/data) e métricas/hashes; sem nome/e-mail/conta/localização/IP/
-  IDs de hardware. O servidor recalcula métricas/VAD/hash conforme `ContributionAnalyzer.kt`.
+  (sanitizado) e API Android, consentimento (versão/data) e métricas/hashes; sem nome/e-mail/conta/
+  localização/IP/IDs de hardware. O servidor recalcula métricas/VAD/hash conforme
+  `ContributionAnalyzer.kt`.
 - **Splits (v6e):** por contribuidor (`install_id`) + aparelho + sessão, com held-out de
   contribuidores/sessões congelado no snapshot; nunca dividir clipes da mesma contribuição entre
   treino/validação/teste. Snapshot imutável gerado só de lotes aprovados, fora do git (ex.:
   `$WW_DATA/crowd/` e cópia privada no servidor), com proveniência (hashes/contagens), sem áudio no
   repositório/PR/issue.
 - **Retenção e exclusão (servidor, PR #104):** recepção incompleta 24 h; rejeitados apagados em até
-  7 dias; aprovados/áudio de snapshots removidos após snapshot + 90 dias do fim do piloto
-  (configurável); tombstones por 2 anos só com `batch_id`, hash do token, hashes e datas, sem áudio
-  nem `install_id`/`session_id`/modelo/API. `DELETE` pelo app (com token do recibo) antes do snapshot
+  7 dias; quarentena sem moderação concluída apagada em até 30 dias; **todo áudio** (inclusive
+  quarentena, aprovados e snapshots) removido em até 90 dias após o fim do piloto (configurável); o
+  snapshot é congelado nos metadados/índices, sem guardar áudio além de 90 dias. Após o cleanup,
+  `manifests/<batch_id>.json` é o manifesto sanitizado (sem `install_id`/`session_id`/`device`/
+  `accepted_at`; mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes
+  e `consent.version`/`license`); `snapshots/*/index.json` tem `contributor_id` pseudônimo (HMAC),
+  `session_key` (HMAC do `session_id`), `batch_id`, `split`, `received_at`, `app`/`wake_model`/
+  `capture`, `clips`/`ambient` (métricas/hashes) e `consent.version`/`license`, sem IDs crus/device/
+  `accepted_at`; manifestos sanitizados, índices, tombstones e hashes de dedupe ficam até 2 anos
+  após o fim do piloto (tombstones por 2 anos da exclusão) e são removidos pelo cleanup; backups
+  privados têm a mesma retenção. `DELETE` pelo app (com token do recibo) antes do snapshot
   anonimiza `install_id`/`session_id`/`device_model`/`android_api` mantendo `batch_id`, token hash,
   hashes e timestamps; depois do snapshot não há exclusão/“desaprendizado”. IP fica fora do lote e
   dos metadados (processado só para segurança/rate limit; proxy sem access log ou retenção curta).

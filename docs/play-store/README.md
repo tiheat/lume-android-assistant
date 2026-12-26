@@ -62,7 +62,10 @@ regenerado). A linha e a página só aparecem em builds com `VOICE_CONTRIBUTION_
 sem endpoint o recurso fica oculto. O backend/ingestão (PR #104) e os cartões do usuário
 (licença/áudio bruto/backend) ainda estão pendentes — **as declarações abaixo são condicionais e
 devem ser revistas antes de publicar se os defaults mudarem** (ex.: áudio bruto público ou túnel
-Cloudflare).
+Cloudflare, caso em que a Cloudflare pode processar metadados de conexão e atuar como proxy
+reverso/TLS; se o túnel for escolhido, atualizar esta matriz/política e avaliar TLS ponta a ponta ou
+Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o
+conteúdo).
 
 ### Textos e screenshots da Play Store
 
@@ -80,18 +83,20 @@ Cloudflare).
 
 | Categoria na Play | Dado | Coletado? | Compartilhado? | Finalidade | Observações |
 | --- | --- | --- | --- | --- | --- |
-| **Audio files → Voice or sound recordings** | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional de 3 s; WAV 16 kHz mono) | **Sim, opcional e consentido** (opt-in desligado por padrão; só envia ao tocar em Enviar contribuição, tela aberta, sem background) | **Não** com áudio bruto privado (default). **Muda para Sim** se o usuário escolher dataset público (cartão pendente; atualizar política/consentimento/Data Safety antes) | **App functionality** (melhorar a wake word “oi, Lume” e reduzir falsos disparos) | Em trânsito (HTTPS); o áudio não vai ao Sentry nem a logs; exclusão possível pelo app até o snapshot; depois do snapshot não é possível “desaprender”; rejeitados apagados em 7 dias, aprovados/áudio de snapshot até snapshot+90 dias após o fim do piloto |
-| **Device or other IDs** | `install_id` (UUID v4 aleatório persistente no aparelho) + dados técnicos do manifesto (modelo do aparelho, API Android, versão do app/modelo) | **Sim, opcional e consentido** (somente no manifesto da contribuição enviada) | **Não** com áudio privado (mesma condição de dataset público acima) | **App functionality** e **Security/fraud prevention** (limite de abuso/rate limit e divisão de conjuntos treino/validação/teste) | `install_id` não é conta, publicidade nem ID de hardware; vira anonimizado no DELETE (backend #104) e tombstones ficam sem ele |
+| **Audio files → Voice or sound recordings** | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional de 3 s; WAV 16 kHz mono) | **Sim, opcional e consentido** (opt-in desligado por padrão; só envia ao tocar em Enviar contribuição, tela aberta, sem background) | **Não** com áudio bruto privado (default). **Muda para Sim** se o usuário escolher dataset público (cartão pendente; atualizar política/consentimento/Data Safety antes) | **App functionality** (melhorar a wake word “oi, Lume” e reduzir falsos disparos) | Em trânsito (HTTPS); o áudio não vai ao Sentry nem a logs; exclusão possível pelo app até o snapshot; depois do snapshot não é possível “desaprender”; rejeitados apagados em até 7 dias, quarentena sem moderação em até 30 dias, **todo áudio** (inclusive quarentena/aprovados/snapshots) removido em até 90 dias após o fim do piloto; o snapshot é congelado nos metadados/índices e não guarda áudio além de 90 dias |
+| **Device or other IDs** | `install_id` (UUID v4 aleatório persistente no aparelho) + dados técnicos do manifesto pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP) (modelo do aparelho sanitizado, API Android, versão do app/modelo) | **Sim, opcional e consentido** (somente no manifesto da contribuição enviada) | **Não** com áudio privado (mesma condição de dataset público acima) | **App functionality** e **Security/fraud prevention** (limite de abuso/rate limit e divisão de conjuntos treino/validação/teste) | `install_id` não é conta, publicidade nem ID de hardware; vira anonimizado no DELETE (backend #104) e tombstones ficam sem ele. Após o cleanup pós-piloto ficam por até 2 anos o manifesto sanitizado (sem `install_id`/`session_id`/`device`/`accepted_at`), índices de snapshot com `contributor_id`/`session_key` HMAC (sem IDs crus/device/`accepted_at`), tombstones e hashes de dedupe (tombstones 2 anos da exclusão); backups privados têm a mesma retenção (áudio ≤ 90 dias pós-piloto; metadados até 2 anos) |
 | Relatórios técnicos de erro (já existente) | Dados técnicos do app/aparelho, relatórios de erro/Sentry | Sim, builds de release, sem áudio/conteúdo | Não | App functionality / Diagnostics | Sem áudio, incluindo o áudio da contribuição; Sentry não armazena IP |
 
 Notas para o formulário: **criptografia em trânsito = Sim**; **exclusão de dados = Sim** (pelo app
-até o snapshot, ou por e-mail com o `batch_id`; explicar a limitação pós-snapshot); **sem coleta em
-segundo plano**. O IP é processado transitoriamente para segurança/limite de abuso e fica fora do
-lote/manifesto; o Nginx Proxy Manager fica sem access log (ou retenção curta) e o backend não
-persiste IP nos metadados. **Se o ingresso externo usar Cloudflare Tunnel**, declarar a Cloudflare
-como provedor de ingresso/terceiro que processa metadados de conexão (atualizar política e este
-quadro; cartão de backend pendente). Se o `install_id` for reclassificado como escopo
-“anônimo/pseudônimo”, manter a descrição de UUID aleatório persistente.
+até o snapshot, ou por e-mail com o `batch_id`; explicar a limitação pós-snapshot; áudio removido em
+até 90 dias após o fim do piloto); **sem coleta em segundo plano**. O IP é processado
+transitoriamente para segurança/limite de abuso e fica fora do lote/manifesto; o Nginx Proxy Manager
+fica sem access log (ou retenção curta) e o backend não persiste IP nos metadados. **Cloudflare
+(condicional):** a Cloudflare pode processar metadados de conexão e atuar como proxy reverso/TLS;
+se o túnel for escolhido, declarar a Cloudflare como provedor de ingresso/terceiro, atualizar a
+política/este quadro e avaliar TLS ponta a ponta ou Tailscale; enquanto o áudio bruto for privado e o
+ingresso não usar túnel, a Cloudflare não recebe o conteúdo. Se o `install_id` for reclassificado
+como escopo “anônimo/pseudônimo”, manter a descrição de UUID aleatório persistente.
 
 ### Passo manual pendente no Play Console (registrar no PR/release)
 
@@ -102,13 +107,18 @@ quadro; cartão de backend pendente). Se o `install_id` for reclassificado como 
    loja.
 2. **Data safety:** App content → Data safety → revisar e salvar com a matriz acima (Audio files →
    Voice or sound recordings: opcional, não compartilhado com áudio privado, App functionality,
-   em trânsito, exclusão até snapshot; Device or other IDs: `install_id` + dados técnicos opcional,
-   App functionality/segurança; sem background). Revisar a seção de exclusão de dados com o texto
+   em trânsito, exclusão até snapshot e áudio removido em até 90 dias após o fim do piloto; Device or
+   other IDs: `install_id` + dados técnicos pseudonimizados opcional, App functionality/segurança;
+   sem background; metadados sanitizados/índices HMAC/tombstones/hashes de dedupe até 2 anos após o
+   fim do piloto, tombstones 2 anos da exclusão). Revisar a seção de exclusão de dados com o texto
    "apagar pelo app antes do snapshot ou solicitar por e-mail; após snapshot/públicação não é
    possível remover de modelo/dataset já publicados".
 3. **Cartões pendentes:** se o usuário escolher áudio bruto público, trocar "não compartilhado" por
    "compartilhado" com o destino/link e atualizar a política antes de publicar; se escolher
-   Cloudflare Tunnel, declarar Cloudflare; registrar a decisão no ADR 0035 e no PR.
+   Cloudflare Tunnel, declarar Cloudflare como proxy reverso/TLS (pode processar metadados de
+   conexão), atualizar política/Data Safety e avaliar TLS ponta a ponta ou Tailscale; enquanto o
+   áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o conteúdo; registrar
+   a decisão no ADR 0035 e no PR.
 4. **Screenshots/descrição:** só atualizar a ficha se o piloto aparecer no build distribuído; nunca
    anunciar dataset/modelo abertos enquanto as pendências de licença (`libritts_r`/`lessac`/RIR) não
    estiverem resolvidas.

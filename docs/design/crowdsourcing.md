@@ -28,11 +28,15 @@ baseline novo no guardrail.
    (desabilitado até marcar). O texto enumera: 10 clipes obrigatórios + ambiente opcional; UUIDs
    aleatórios `batch_id`/`session_id`/`install_id` (`install_id` persistente no aparelho, usado
    para limite de abuso e splits); versão do app, wake model/hash, modelo do aparelho/API Android,
-   consentimento (versão/data) e métricas/hashes. Diz **sem conta** (não "anônimo" absoluto): HTTPS,
-   IP usado só para segurança/limite e fora do lote; retenção explícita (rejeitados ≤ 7 dias;
-   aprovados/áudio de snapshot até snapshot+90 dias após o fim do piloto; tombstones 2 anos;
-   pós-snapshot sem exclusão); CC0 **caso haja publicação futura** (sem prometer dataset/modelo
-   abertos enquanto `libritts_r`/`lessac`/RIR não resolvidos). Texto final em
+   consentimento (versão/data) e métricas/hashes; chama o manifesto de **pseudonimizado, sem dados
+   pessoais diretos (nome, e-mail, conta, localização, IP)**. Diz **sem conta** (não "anônimo"
+   absoluto): HTTPS, IP usado só para segurança/limite e fora do lote; retenção explícita
+   (rejeitados ≤ 7 dias; quarentena sem moderação ≤ 30 dias; recepção incompleta ≤ 24 h; **todo
+   áudio** incluso snapshots ≤ 90 dias após o fim do piloto; snapshots imutáveis nos metadados/
+   índices; manifestos sanitizados, índices HMAC, tombstones e hashes de dedupe ≤ 2 anos pós-piloto,
+   tombstones 2 anos da exclusão; backups com a mesma retenção; pós-snapshot sem exclusão); CC0
+   **caso haja publicação futura** (sem prometer dataset/modelo abertos enquanto
+   `libritts_r`/`lessac`/RIR não resolvidos). Texto final em
    `strings_contribution.xml` (`contribution_consent_body`), espelhado no ADR 0035 §5.
 3. **Pronto (consentimento aceito).** Switch **Enviar só no Wi-Fi** (padrão ligado), cartão de
    introdução com **Começar sessão**. Selo *Pronto* no hub.
@@ -128,10 +132,16 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   vazio ocultando linha/página; `@Full`).
 - Privacidade/Play: política v1.3 (`docs/legal/privacy-policy.md` + `.html` regenerado), matriz de
   Data Safety e passo manual do Play Console em `docs/play-store/README.md` e ADR 0035 §13. O
-  backend (PR #104) terá limpeza automática (incoming 24 h, rejected 7 dias, approved/snapshot
-  áudio 90 dias pós-piloto configurável, tombstones 2 anos) e anonimização no DELETE. Defaults
-  atuais: áudio privado, CC0, backend próprio atrás do NPM — condicionais aos cartões pendentes
-  (áudio público/Cloudflare mudam Data Safety/política).
+  backend (PR #104) terá limpeza automática (incoming 24 h, rejected 7 dias, quarentena sem
+  moderação 30 dias, **todo áudio** inclusive quarentena/aprovados/snapshots 90 dias pós-piloto
+  configurável; após o cleanup ficam manifesto sanitizado, índices de snapshot HMAC, tombstones e
+  hashes de dedupe até 2 anos pós-piloto, tombstones 2 anos da exclusão, backups com a mesma
+  retenção) e anonimização no DELETE. Defaults atuais: áudio privado, CC0, backend próprio atrás do
+  NPM — condicionais aos cartões pendentes. **Cloudflare (condicional):** a Cloudflare pode
+  processar metadados de conexão e atuar como proxy reverso/TLS; se o túnel for escolhido, a
+  política e o Data Safety serão atualizados e será avaliado TLS ponta a ponta ou Tailscale;
+  enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o
+  conteúdo (áudio público também muda Data Safety/política).
 
 ## Previews e prints
 
@@ -160,7 +170,8 @@ em [`crowdsourcing/prints/`](crowdsourcing/prints/).
 
 - Backend/ingestão (PR #104) e deploy no HA/NPM; decisão de ingresso externo (Tailscale ×
   Cloudflare Tunnel) e cartões de licença/áudio/consentimento do usuário (condicionais em ADR 0035
-  §14; se áudio público ou Cloudflare, atualizar política/consentimento/Data Safety).
+  §14; se o túnel Cloudflare for escolhido, atualizar política/Data Safety e avaliar TLS ponta a
+  ponta ou Tailscale; se áudio público, atualizar política/consentimento/Data Safety).
 - Play Console manual: publicar a política v1.3 no GitHub Pages, salvar URL e Data Safety com a
   matriz de `docs/play-store/README.md`.
 - Validação em aparelho (A32) dos limiares locais, do microfone real e do fluxo completo; no
