@@ -90,27 +90,59 @@ container fora do repo):
 | `LUME_VOICE_INVITE` | vazio (desligado) | se definido, exige `X-Pilot-Invite` igual (comparação em tempo constante); não logar |
 | `LUME_VOICE_GLOBAL_CAP` | `200` | teto de lotes ativos (não excluídos) no SQLite; acima disso `503 UNAVAILABLE` |
 | `LUME_VOICE_INSTALL_DAY_LIMIT` | `10` | envios aceitos por `install_id` em 24 h (janela em memória) |
-| `LUME_VOICE_IP_HOUR_LIMIT` / `LUME_VOICE_IP_DAY_LIMIT` | `20` / `100` | envios aceitos por IP em 1 h / 24 h (memória, sem persistir IP) |
+| `LUME_VOICE_IP_HOUR_LIMIT` / `LUME_VOICE_IP_DAY_LIMIT` | `20` / `100` | envios aceitos por IP efetivo em 1 h / 24 h (memória, sem persistir IP) |
+| `LUME_VOICE_TRUSTED_PROXIES` | vazio (não confiar) | IPs/CIDRs do NPM/proxy separados por vírgula/espaço; só nesses sockets o `X-Forwarded-For` é lido (cliente real = primeiro IP não confiável da direita; forjados à esquerda ignorados) |
+| `LUME_VOICE_TRUST_PROXY` | `0` | atalho `1/true` para confiar em qualquer socket como proxy (só usar com o serviço inalcançável fora do proxy; prefira `LUME_VOICE_TRUSTED_PROXIES`) |
+
+Sem proxy confiável configurado, `X-Forwarded-For` é **ignorado** e o rate limit usa o IP do
+socket (atrás do NPM todos compartilham o IP do container do proxy). Para separar testadores
+reais no NPM, configure no host do backend:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+# e no serviço: LUME_VOICE_TRUSTED_PROXIES=<IP-do-container-NPM> ou <CIDR-da-rede-docker>
+```
+
+O `RateLimiter` mantém só janelas em memória, sem IP em disco; chaves (>24 h) são expiradas e
+varridas periodicamente (`sweep_interval`/`sweep()`), evitando crescimento indefinido.
 
 No app, a URL base desse endpoint é configurável no build por
 `-PvoiceContributionUrl=https://voz.exemplo.interno` ou pela variável de ambiente
 `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`; vazia = recurso de contribuição
-desligado). O app acrescenta `/v1/voice-contributions` à base e usa HTTPS em release; o
-`X-Pilot-Invite` é opcional (só é exigido se `LUME_VOICE_INVITE` estiver definido no servidor).
+desligado). O app acrescenta `/v1/voice-contributions` à base e usa HTTPS em release. O convite
+opcional do piloto é configurado no build por `-PvoiceContributionInvite=...` ou
+`VOICE_CONTRIBUTION_INVITE` (`BuildConfig.VOICE_CONTRIBUTION_INVITE`; o owner do app adiciona esse
+build config e o app envia `X-Pilot-Invite` só quando não vazio). No servidor o convite continua
+**desligado por padrão**: só é exigido se `LUME_VOICE_INVITE` estiver definido; nesse caso o
+header precisa bater (ausente/errado → `403 INVITE_REQUIRED`), e sem `LUME_VOICE_INVITE` qualquer
+header de convite é ignorado.
 
 Contrato:
 
 - `GET /healthz` → `200 {"status":"ok"}`; sem detalhes internos.
 - `POST /v1/voice-contributions` — corpo ZIP bruto, `Content-Type: application/zip`,
-  `Content-Length` obrigatório e ≤ **8 MiB** (sem `Transfer-Encoding: chunked`).
-  Fluxo: convite (se configurado) → rate limit prévio por IP → leitura limitada ao
-  `Content-Length` → leitura segura/limitada do manifesto (para `install_id`/`batch_id`) →
-  dedupe → reserva de rate limit → escrita atômica em `incoming/<uuid>.zip.part` (fsync) →
-  transação SQLite + `rename` para `quarantine/<uuid>.zip` → `201`.
-  Resposta `201 {"batch_id":"<batch_id do manifesto>","delete_token":"<token aleatório>"}`.
-  Erros são JSON curto `{"error":"CODIGO"}`: `400 BAD_ZIP|BAD_MANIFEST|BAD_AUDIO|CONSENT_VERSION`,
+  `Content-Length` obrigatório e ≤ **8 MiB** (sem `Transfer-Encoding: chunked`), header opcional
+  `X-Delete-Token` (`32`–`128` chars `[A-Za-z0-9_-]`; se ausente/inválido: gera como hoje ou
+  `400 BAD_REQUEST`).
+  Fluxo: convite (se configurado) → validação de `X-Delete-Token` → leitura limitada ao
+  `Content-Length` → validação estrutural síncrona do ZIP/manifesto (limites/entradas/sem
+  traversal/symlink/zip bomb, schema/enums/UUIDs/consentimento e sintaxe dos hashes; **não**
+  decodifica WAV nem recalcula áudio) → retentativa idempotente → dedupe → reserva de rate limit
+  pelo IP efetivo → escrita atômica em `incoming/<uuid>.zip.part` (fsync) → transação SQLite +
+  `rename` para `quarantine/<uuid>.zip` → `201`.
+  Resposta `201 {"batch_id":"<batch_id do manifesto>","delete_token":"<eco do X-Delete-Token ou token aleatório>"}`.
+  `delete_token_hash` guarda só o SHA-256 (do header ou do token gerado). O `201` é só o recibo de
+  recebimento em quarentena; a validação de áudio/hashes dos WAVs (cabeçalho, SHA-256 contra o
+  manifesto, duração/níveis/VAD/clipping) acontece no `ingest.py` e rejeita o lote com
+  `state=rejected` e reason `bad_audio:*`/`bad_zip:*`/`bad_manifest:*` (não há resposta HTTP
+  `BAD_AUDIO` no POST; o motivo fica na fila/estado assíncrono). Erros síncronos são JSON curto
+  `{"error":"CODIGO"}`: `400 BAD_ZIP|BAD_MANIFEST|BAD_REQUEST|CONSENT_VERSION`,
   `403 INVITE_REQUIRED`, `409 DUPLICATE`, `411 LENGTH_REQUIRED`, `413 TOO_LARGE`,
   `415 UNSUPPORTED_MEDIA_TYPE`, `429 RATE_LIMITED`, `503 UNAVAILABLE`.
+  **Idempotência:** retentativa do MESMO `batch_id` + ZIP + clipes com `X-Delete-Token` cujo
+  SHA-256 bate com o `delete_token_hash` gravado devolve `200 {"batch_id","delete_token":<header>}`
+  sem novo arquivo, sem consumir rate limit (perda de resposta do app); token ausente ou divergente
+  em duplicata devolve `409 DUPLICATE`.
 - `DELETE /v1/voice-contributions/{batch_id}` com `Authorization: Bearer <delete_token>`:
   `204` apaga o ZIP/tombstone; `409 {"error":"SNAPSHOTTED"}` após snapshot; `403 FORBIDDEN` token
   inválido; `404 NOT_FOUND`. Idempotente com o mesmo token enquanto não houver snapshot.
@@ -126,11 +158,15 @@ Exemplos (substitua host/token; nada real no git):
 curl -fsS https://voz.exemplo.interno/healthz
 
 # POST do ZIP gerado pelo app (batch.zip é privado; não versionar)
+# X-Delete-Token é opcional: o app pode gerar o token e perdê-lo só na resposta (retry 200);
+# sem ele o servidor gera um token aleatório como antes (curl).
 curl -fsS -X POST https://voz.exemplo.interno/v1/voice-contributions \
   -H 'Content-Type: application/zip' \
   -H 'X-Pilot-Invite: <convite-se-distribuido>' \
+  -H 'X-Delete-Token: <token-aleatorio-32-a-128-chars-A-Za-z0-9_->' \
   --data-binary @batch.zip
-# {"batch_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479","delete_token":"..."}
+# 201 {"batch_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479","delete_token":"<eco do header ou gerado>"}
+# retry do mesmo ZIP/header após perda da resposta: 200 com o mesmo {"batch_id","delete_token"}
 
 # Exclusão antes do snapshot
 curl -fsS -X DELETE https://voz.exemplo.interno/v1/voice-contributions/f47ac10b-58cc-4372-a567-0e02b2c3d479 \
@@ -328,10 +364,12 @@ python3 -m unittest discover -s tools/voice-pilot/tests -v
 ```
 
 Cobrem schema fechado/limites/zip bomb/symlink/traversal, qualidade e tolerâncias de áudio,
-HTTP (limites, rate limit, convite, sem CORS/Server, token só em hash, sem IP), exclusão/tombstone
-com anonimização, dedupe, ASR opcional sem transcrição, fila/moderação, snapshots imutáveis com
-splits/held-out e a rotina `cleanup.py` (incoming/rejected/tombstones e purga pós-piloto de
-áudio preservando metadados/manifestos/hashes).
+HTTP (limites, rate limit, convite opcional/header forjado, proxy confiável e XFF forjado, sem
+CORS/Server, token só em hash, `X-Delete-Token` + retry idempotente 200/409, sem IP em disco),
+limpeza/expiração de chaves do `RateLimiter`, exclusão/tombstone com anonimização, dedupe, ASR
+opcional sem transcrição, fila/moderação, snapshots imutáveis com splits/held-out e a rotina
+`cleanup.py` (incoming/rejected/tombstones e purga pós-piloto de áudio preservando
+metadados/manifestos/hashes).
 
 ## Deploy e checklist de privacidade (fora deste PR)
 
@@ -347,18 +385,27 @@ Checklist de privacidade/operação:
 
 - [ ] **NPM:** desligar access log do host do backend ou configurar retenção curta (os logs do NPM
   podem conter IP/URL; não persistir IP no nosso serviço). Sem listagem, sem Authelia, só rotas de
-  upload/delete/health, TLS wildcard e timeouts 10 s/30 s.
+  upload/delete/health, TLS wildcard e timeouts 10 s/30 s. Para rate limit por cliente real,
+  encaminhar `X-Forwarded-For $proxy_add_x_forwarded_for` e configurar
+  `LUME_VOICE_TRUSTED_PROXIES` com o IP/CIDR do NPM; sem isso o header é ignorado (usa o IP do
+  proxy). Nunca usar `LUME_VOICE_TRUST_PROXY=1` com o serviço acessível fora do proxy.
+- [ ] **App:** o owner do PR A adiciona o build config opcional `VOICE_CONTRIBUTION_INVITE`
+  (`-PvoiceContributionInvite`/env) para enviar `X-Pilot-Invite`; o servidor só exige se
+  `LUME_VOICE_INVITE` estiver definido (padrão desligado). O app também pode enviar
+  `X-Delete-Token` (32–128 chars) para retry idempotente `200`; sem o header continua compatível.
+- [ ] **Retenção ativa (obrigatória no deploy):** o serviço não agenda limpeza sozinho; instalar o
+  cron ou systemd timer diário acima com `LUME_VOICE_PILOT_ENDED_AT` e monitorar o JSON de saída;
+  tombstones expiram em 2 anos; `rejected/` em 7 dias; `incoming/` em 24 h; `quarantine/` pendente
+  segue moderação manual.
 - [ ] **Ingresso externo:** Tailscale é o preferido (menos exposição). Se for Cloudflare Tunnel,
   registrar Cloudflare como ingresso/terceiro de rede e revisar seus logs/analytics (metadados de
   conexão/IP; o payload continua TLS ponta a ponta até o NPM). Nunca ativar billing/cartão.
 - [ ] **Logs do servidor:** `server.py` só registra `MÉTODO rota-template status` (sem IP,
-  headers, corpo, áudio, token, convite ou query); `cleanup.py` só imprime contagens; ASR local não
-  grava transcrição. Conferir `docker logs`/journald com rotação curta e sem acesso amplo.
+  headers, corpo, áudio, token, convite, `X-Forwarded-For` ou query); `cleanup.py` só imprime
+  contagens; ASR local não grava transcrição. Conferir `docker logs`/journald com rotação curta e
+  sem acesso amplo.
 - [ ] **Dados/snapshots:** `$LUME_VOICE_DATA` 0700/0600, backup privado criptografado, snapshots e
   manifests fora do git/PR/issues/Sentry. Após o fim do piloto + 90 dias, `cleanup.py` apaga áudio
   de `approved/` e `snapshots/.../batches/` e mantém apenas índices, manifestos (`manifests/`),
   hashes e metadados imutáveis dos snapshots (`snapshot.json`/`index.json`/`splits.json`/
   `SHA256SUMS`); o modelo privado é mantido privado (não publicar sem decisão explícita).
-- [ ] **Retenção ativa:** configurar cron/systemd timer diário com
-  `LUME_VOICE_PILOT_ENDED_AT` e monitorar o JSON de saída; tombstones expiram em 2 anos;
-  `rejected/` em 7 dias; `incoming/` em 24 h; `quarantine/` pendente segue moderação manual.

@@ -207,6 +207,44 @@ def find_duplicate(
     return None
 
 
+def idempotent_retry_matches(
+    conn: sqlite3.Connection,
+    manifest: dict[str, Any],
+    zip_sha256: str,
+    delete_token_hash: str,
+) -> bool:
+    """True se já existe o MESMO batch_id + ZIP + clipes e o token confere.
+
+    A retentativa idempotente do app (perda de resposta) reenvia o mesmo ZIP e o
+    mesmo `X-Delete-Token`; nesse caso o servidor devolve 200 sem novo trabalho.
+    """
+    if not delete_token_hash:
+        return False
+    row = conn.execute(
+        "SELECT * FROM batches WHERE batch_id=?", (manifest["batch_id"],)
+    ).fetchone()
+    if row is None:
+        return False
+    if row["zip_sha256"] != zip_sha256:
+        return False
+    stored = row["delete_token_hash"] or ""
+    if not stored or not hmac.compare_digest(stored, delete_token_hash):
+        return False
+    expected_ids = [c["id"] for c in manifest["clips"]]
+    if manifest.get("ambient") is not None:
+        expected_ids.append(manifest["ambient"]["id"])
+    clip_rows = conn.execute(
+        "SELECT clip_id, sha256 FROM clips WHERE batch_id=? ORDER BY rowid",
+        (row["batch_id"],),
+    ).fetchall()
+    if clip_rows:
+        if [r["clip_id"] for r in clip_rows] != expected_ids:
+            return False
+        # O hash do ZIP já garante os mesmos bytes; o SHA do clipe no índice é
+        # canônico (PCM), enquanto o manifesto legado pode ter o hash do WAV inteiro.
+    return True
+
+
 def _write_private_atomic(directory: Path, name: str, data: bytes) -> Path:
     """Escrita atômica de arquivo pequeno (tombstone etc.), modo 0600."""
     final = directory / name

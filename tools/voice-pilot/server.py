@@ -12,6 +12,7 @@ import collections
 import contextlib
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -33,7 +34,10 @@ ROUTE_CONTRIBUTIONS = "/v1/voice-contributions"
 ROUTE_HEALTH = "/healthz"
 _UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _DIGITS = re.compile(r"^[0-9]+$")
+_DELETE_TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _MAX_HEADER_TOKEN = 512
+_IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+_IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 logger = logging.getLogger("lume_voice_pilot")
 
@@ -46,6 +50,35 @@ class ServerConfig:
     install_day_limit: int = 10
     ip_hour_limit: int = 20
     ip_day_limit: int = 100
+    trusted_proxies: tuple[_IPNetwork, ...] = ()
+    trust_all_proxies: bool = False
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = raw.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} inválido")
+
+
+def parse_trusted_proxies(raw: str | None) -> tuple[_IPNetwork, ...]:
+    """Lista de IPs/CIDRs separados por vírgula/espaço (vazia = não confiar)."""
+    if not raw or not raw.strip():
+        return ()
+    networks: list[_IPNetwork] = []
+    for item in re.split(r"[,\s]+", raw.strip()):
+        if not item:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(item, strict=False))
+        except ValueError as exc:
+            raise ValueError("LUME_VOICE_TRUSTED_PROXIES inválido") from exc
+    return tuple(networks)
 
 
 def _env_int(name: str, default: int, lo: int, hi: int) -> int:
@@ -72,11 +105,17 @@ def config_from_env(data_dir: str | os.PathLike[str] | None = None) -> ServerCon
         install_day_limit=_env_int("LUME_VOICE_INSTALL_DAY_LIMIT", 10, 1, 10_000),
         ip_hour_limit=_env_int("LUME_VOICE_IP_HOUR_LIMIT", 20, 1, 10_000),
         ip_day_limit=_env_int("LUME_VOICE_IP_DAY_LIMIT", 100, 1, 100_000),
+        trusted_proxies=parse_trusted_proxies(os.environ.get("LUME_VOICE_TRUSTED_PROXIES")),
+        trust_all_proxies=_env_bool("LUME_VOICE_TRUST_PROXY", False),
     )
 
 
 class RateLimiter:
-    """Janelas deslizantes em memória; nenhum IP/install_id vai para disco."""
+    """Janelas deslizantes em memória; nenhum IP/install_id vai para disco.
+
+    Chaves (IP/install_id) expiram após 24 h e são varridas periodicamente e
+    explicitamente via `sweep()`, evitando crescimento indefinido do processo.
+    """
 
     def __init__(
         self,
@@ -85,11 +124,14 @@ class RateLimiter:
         ip_hour_limit: int,
         ip_day_limit: int,
         clock: Callable[[], float] | None = None,
+        sweep_interval: float = 300.0,
     ):
         self.install_day_limit = install_day_limit
         self.ip_hour_limit = ip_hour_limit
         self.ip_day_limit = ip_day_limit
         self._clock = clock or time.monotonic
+        self._sweep_interval = sweep_interval
+        self._last_sweep: float | None = None
         self._lock = threading.Lock()
         self._install: dict[str, collections.deque[float]] = {}
         self._ip: dict[str, collections.deque[float]] = {}
@@ -98,6 +140,32 @@ class RateLimiter:
     def _prune(queue: collections.deque[float], cutoff: float) -> None:
         while queue and queue[0] <= cutoff:
             queue.popleft()
+
+    def _sweep_locked(self, now: float) -> int:
+        cutoff = now - 86_400.0
+        removed = 0
+        for mapping in (self._install, self._ip):
+            for key in list(mapping.keys()):
+                queue = mapping[key]
+                self._prune(queue, cutoff)
+                if not queue:
+                    mapping.pop(key, None)
+                    removed += 1
+        self._last_sweep = now
+        return removed
+
+    def _maybe_sweep_locked(self, now: float) -> None:
+        if self._last_sweep is None:
+            self._last_sweep = now
+            return
+        if now - self._last_sweep >= self._sweep_interval:
+            self._sweep_locked(now)
+
+    def sweep(self, now: float | None = None) -> int:
+        """Remove chaves/janelas expiradas (>24 h); retorna nº de chaves removidas."""
+        with self._lock:
+            current = self._clock() if now is None else now
+            return self._sweep_locked(current)
 
     def _ip_blocked(self, ip: str, now: float) -> bool:
         q = self._ip.get(ip)
@@ -115,12 +183,15 @@ class RateLimiter:
 
     def ip_allowed(self, ip: str) -> bool:
         with self._lock:
-            return not self._ip_blocked(ip, self._clock())
+            now = self._clock()
+            self._maybe_sweep_locked(now)
+            return not self._ip_blocked(ip, now)
 
     def reserve(self, install_id: str, ip: str) -> bool:
         """Reserva uma contribuição (chamar só depois de validar o manifesto)."""
         with self._lock:
             now = self._clock()
+            self._maybe_sweep_locked(now)
             install_q = self._install.setdefault(install_id, collections.deque())
             self._prune(install_q, now - 86_400.0)
             if len(install_q) >= self.install_day_limit or self._ip_blocked(ip, now):
@@ -129,19 +200,6 @@ class RateLimiter:
                 return False
             install_q.append(now)
             self._ip.setdefault(ip, collections.deque()).append(now)
-            # Limpeza conservadora para memória de processo de longa duração.
-            if len(self._ip) > 4096:
-                cutoff_day = now - 86_400.0
-                for key in list(self._ip.keys()):
-                    q = self._ip[key]
-                    self._prune(q, cutoff_day)
-                    if not q:
-                        self._ip.pop(key, None)
-                for key in list(self._install.keys()):
-                    q = self._install[key]
-                    self._prune(q, cutoff_day)
-                    if not q:
-                        self._install.pop(key, None)
             return True
 
 
@@ -259,12 +317,84 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
 
     def _invite_ok(self) -> bool:
         expected = self.server.config.invite  # type: ignore[attr-defined]
-        if expected is None:
+        if expected is None or expected == "":
             return True
         provided = self.headers.get("X-Pilot-Invite")
         if not isinstance(provided, str) or len(provided) > _MAX_HEADER_TOKEN:
             return False
         return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+    @staticmethod
+    def _normalize_ip(raw: str | None) -> _IPAddress | None:
+        if not isinstance(raw, str):
+            return None
+        value = raw.strip()
+        if not value:
+            return None
+        if value.startswith("[") and value.endswith("]"):
+            value = value[1:-1]
+        value = value.split("%", 1)[0]
+        try:
+            ip = ipaddress.ip_address(value)
+        except ValueError:
+            return None
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return ip
+
+    def _is_configured_proxy(self, ip: _IPAddress) -> bool:
+        config: ServerConfig = self.server.config  # type: ignore[attr-defined]
+        for network in config.trusted_proxies:
+            if network.version == ip.version and ip in network:
+                return True
+        return False
+
+    def _trusts_socket_peer(self, ip: _IPAddress) -> bool:
+        config: ServerConfig = self.server.config  # type: ignore[attr-defined]
+        return config.trust_all_proxies or self._is_configured_proxy(ip)
+
+    def _effective_client_ip(self) -> str:
+        """IP do cliente para rate limit; só confia em X-Forwarded-For de proxy confiável.
+
+        A cadeia XFF é lida da direita para a esquerda ignorando proxies confiáveis
+        configurados: o primeiro IP não confiável é o cliente real; entradas forjadas
+        à esquerda não influenciam o limite. Com `LUME_VOICE_TRUST_PROXY=1` (sem lista)
+        o proxy confiável é o socket e vale o último IP da cadeia (o cliente anexado
+        pelo proxy), nunca um valor forjado à esquerda. Sem proxy confiável, o header
+        é ignorado e vale o IP do socket.
+        """
+        socket_raw = self.client_address[0]
+        socket_ip = self._normalize_ip(socket_raw)
+        if socket_ip is None:
+            return str(socket_raw)
+        if not self._trusts_socket_peer(socket_ip):
+            return socket_ip.compressed
+        values = self.headers.get_all("X-Forwarded-For") or []
+        parts = [part.strip() for value in values for part in value.split(",") if part.strip()]
+        if not parts:
+            return socket_ip.compressed
+        parsed: list[_IPAddress] = []
+        for part in parts:
+            ip = self._normalize_ip(part)
+            if ip is None:
+                return socket_ip.compressed
+            parsed.append(ip)
+        for ip in reversed(parsed):
+            if not self._is_configured_proxy(ip):
+                return ip.compressed
+        return parsed[0].compressed
+
+    def _provided_delete_token(self) -> tuple[str | None, bool]:
+        """Retorna (token, valido). Header opcional X-Delete-Token (32–128 chars)."""
+        values = self.headers.get_all("X-Delete-Token") or []
+        if not values:
+            return None, True
+        if len(values) != 1:
+            return None, False
+        token = values[0]
+        if not isinstance(token, str) or _DELETE_TOKEN.fullmatch(token) is None:
+            return None, False
+        return token, True
 
     def _validation_error(self, exc: validate.ValidationError) -> int:
         if exc.code == "TOO_LARGE":
@@ -294,11 +424,9 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
         content_length = int(raw_length)
         if content_length > storage.MAX_ZIP_BYTES:
             return self._error(413, "TOO_LARGE")
-
-        ip = self.client_address[0]
-        limiter: RateLimiter = self.server.limiter  # type: ignore[attr-defined]
-        if not limiter.ip_allowed(ip):
-            return self._error(429, "RATE_LIMITED")
+        provided_token, token_header_ok = self._provided_delete_token()
+        if not token_header_ok:
+            return self._error(400, "BAD_REQUEST")
 
         data = self._read_body(content_length)
         if len(data) != content_length:
@@ -308,30 +436,51 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
         except validate.ValidationError as exc:
             return self._validation_error(exc)
         zip_sha = hashlib.sha256(data).hexdigest()
-
+        provided_hash = storage.token_hash(provided_token) if provided_token is not None else None
         config: ServerConfig = self.server.config  # type: ignore[attr-defined]
+
+        # Retentativa idempotente do app (mesmo batch_id/ZIP/clipes + token que
+        # confere): devolve 200 sem reservar rate limit nem gravar novo arquivo.
         conn = storage.connect(config.data_dir)
         try:
+            if provided_token is not None and provided_hash is not None and storage.idempotent_retry_matches(
+                conn, manifest, zip_sha, provided_hash
+            ):
+                return self._send_json(
+                    200, {"batch_id": manifest["batch_id"], "delete_token": provided_token}
+                )
             duplicate = storage.find_duplicate(conn, manifest["batch_id"], zip_sha, manifest)
         finally:
             conn.close()
         if duplicate is not None:
             return self._error(409, "DUPLICATE")
 
+        ip = self._effective_client_ip()
+        limiter: RateLimiter = self.server.limiter  # type: ignore[attr-defined]
         if not limiter.reserve(manifest["install_id"], ip):
             return self._error(429, "RATE_LIMITED")
 
-        token = storage.new_delete_token()
+        token = provided_token if provided_token is not None else storage.new_delete_token()
+        token_hash = provided_hash if provided_hash is not None else storage.token_hash(token)
         try:
             storage.receive_batch(
                 config.data_dir,
                 manifest,
                 zip_sha,
                 data,
-                storage.token_hash(token),
+                token_hash,
                 global_cap=config.global_cap,
             )
         except storage.StorageError as exc:
+            if exc.code == "DUPLICATE" and provided_token is not None and provided_hash is not None:
+                conn2 = storage.connect(config.data_dir)
+                try:
+                    if storage.idempotent_retry_matches(conn2, manifest, zip_sha, provided_hash):
+                        return self._send_json(
+                            200, {"batch_id": manifest["batch_id"], "delete_token": provided_token}
+                        )
+                finally:
+                    conn2.close()
             return self._error(exc.http_status, exc.code)
         return self._send_json(
             201,
