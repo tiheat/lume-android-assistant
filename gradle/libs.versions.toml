@@ -29,8 +29,14 @@ sentryGradle = "6.30.0"
 # Piloto de voz Firebase (ADR 0035): Auth anônimo, App Check/Play Integrity (release) e
 # Functions callables; o ZIP sobe por PUT OkHttp na URL V4 assinada (sem SDK de Storage).
 firebaseBom = "35.3.0"
+# Bouncy Castle só no classpath de build (vem do AGP 9.5.3 com 1.80.2, vulnerável: GHSA-9pwp-9qqc-pr26 e outras).
+# Forçado em build.gradle.kts até o AGP trazer >= 1.85 (ADR 0033).
+bouncycastle = "1.87"
 
 [libraries]
+bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-bcutil = { group = "org.bouncycastle", name = "bcutil-jdk18on", version.ref = "bouncycastle" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
