@@ -17,7 +17,8 @@ Mac é `~/.cache/lume-voice-pilot`; no servidor, use `/share/lume-voice-pilot`.
 | `validate.py` | Validação fechada de ZIP, `manifest.json`, WAV PCM16 16 kHz mono, hashes, níveis/duração/VAD e tolerâncias |
 | `ingest.py` | Quarentena → validação estrutural/dedupe → fila de moderação; ASR local opcional; `approve`/`reject` com motivo |
 | `snapshot.py` | Snapshot imutável/versionado com splits por contribuidor inteiro e held-out `val`+`test` ≥ 2 contribuidores |
-| `storage.py` | Layout `$LUME_VOICE_DATA`, SQLite sem IP, escrita atômica, tombstone e exclusão por token (só hash) |
+| `cleanup.py` | Retenção automatizada: incoming >24h, rejected >7d, tombstones >2 anos e áudio approved/snapshot >90d após o fim do piloto |
+| `storage.py` | Layout `$LUME_VOICE_DATA`, SQLite sem IP, escrita atômica, tombstone, anonimização no delete e exclusão por token (só hash) |
 | `tests/` | `unittest` com WAVs sintéticos gerados em teste (nenhuma voz real/privada) |
 
 ## Layout privado (`$LUME_VOICE_DATA`)
@@ -29,8 +30,10 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
 ├── approved/                      # moderado aprovado: <storage_uuid>.zip
 ├── rejected/                      # rejeitado (estrutura/moderação): <storage_uuid>.zip (retenção curta)
 ├── deleted/                       # tombstones JSON: <batch_id>.json (sem áudio, sem token)
+├── manifests/                     # manifestos originais preservados após limpeza de áudio: <batch_id>.json
 ├── snapshots/<snapshot_id>/       # imutável (chmod 0555/0444): snapshot.json, index.json,
 │                                  # splits.json, SHA256SUMS, batches/<batch_id>.zip
+│                                  # (após 90d pós-piloto: batches/*.zip removidos; metadados ficam)
 ├── index.sqlite                   # metadados técnicos, hashes, estados, moderação, ASR flags
 └── split.key                      # 32 bytes aleatórios (0600) para HMAC do contributor_id
 ```
@@ -43,16 +46,32 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
   rate limit do processo.
 - `delete_token` tem 256 bits aleatórios, aparece **uma única vez** na resposta `201` e só fica
   gravado como SHA-256. Token, corpo, áudio, transcrição e cabeçalhos não vão para logs.
-- **Retenção recomendada (operacional, fora do git):** `incoming/` órfão > 24 h é removido pelo
-  `ingest.py run`; `rejected/` apaga o `.zip` após 7 dias; `approved/` fica até o snapshot + 90
-  dias após o fim do piloto (o snapshot já tem cópia própria); `deleted/` (tombstones) por 2 anos.
-  Exemplo para o arquivo de rejeitados após 7 dias (remove só o áudio, preserva o banco/dedupe):
-  `find "$LUME_VOICE_DATA/rejected" -name '*.zip' -mtime +7 -delete`. Faça backup privado do
-  diretório (incluindo `split.key`) fora do git; copie snapshots para mídia/local privado.
+- **Retenção efetiva (`cleanup.py`, rodar diariamente):**
+  - `incoming/` órfão (`.part`/arquivo com mtime > 24 h) é removido; `ingest.py run` também limpa.
+  - `rejected/` remove o `.zip` após 7 dias (mtime ou `updated_at` do lote); a linha em `batches`
+    e os metadados/hashes em `clips`/`deleted_clip_hashes` permanecem para auditoria/dedupe.
+  - tombstones com mais de 2 anos (730 dias, por `deleted_at`/mtime) expiram: remove
+    `deleted/<batch_id>.json`, `deleted_clip_hashes`, `clips` e a linha `deleted` de `batches`.
+  - após `fim do piloto + 90 dias` (`--pilot-ended-at` ou `LUME_VOICE_PILOT_ENDED_AT`): remove os
+    ZIPs de `approved/` e de `snapshots/<versão>/batches/` (áudio), mas preserva a linha/`clips` do
+    banco, os metadados imutáveis do snapshot (`snapshot.json`, `index.json`, `splits.json`,
+    `SHA256SUMS`, permissões 0444/0555) e copia o manifesto original para
+    `manifests/<batch_id>.json` (0600). O `SHA256SUMS` continua com os hashes originais; após a
+    purga, a ausência dos `batches/*.zip` referenciados é esperada. Sem a data do fim do piloto,
+    `approved`/snapshots não são tocados. Gere o snapshot antes desse prazo: lote `approved` sem
+    snapshot cujo áudio já foi apagado não pode virar snapshot depois (o snapshot preserva o áudio
+    até a limpeza dos 90d).
+  - `quarantine/` não é apagada automaticamente por esta rotina (fila de moderação manual).
+  - Faça backup privado do diretório (incluindo `split.key`) fora do git; copie snapshots/manifestos
+    para mídia/local privado. O modelo treinado é privado e mantido separado.
 - Exclusão por lote (`DELETE`) remove o ZIP (áudio + manifesto) de qualquer diretório de estado,
-  apaga o corpo de duplicatas e grava tombstone em `deleted/<batch_id>.json` com `batch_id`,
-  `zip_sha256`, hashes dos clipes e horários. Depois que o lote entra em um snapshot, o `DELETE`
-  responde `409 SNAPSHOTTED` (não há "desaprendizado" de snapshot/modelo já treinado).
+  apaga o corpo de duplicatas, grava tombstone em `deleted/<batch_id>.json` com `batch_id`,
+  `zip_sha256`, hashes dos clipes e horários, e **anonimiza/limpa** na linha de `batches`:
+  `install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`. Permanecem
+  `batch_id`, `delete_token_hash`, `zip_sha256`/hashes dos clipes, `received_at`/`deleted_at` e
+  estado `deleted` (dedupe/bloqueio de reenvio até o tombstone expirar em 2 anos). Depois que o
+  lote entra em um snapshot, o `DELETE` responde `409 SNAPSHOTTED` (não há "desaprendizado" de
+  snapshot/modelo já treinado).
 
 ## HTTP interno (`server.py`)
 
@@ -214,7 +233,7 @@ IDs/ordem/enums fixos (o app precisa usar exatamente estes nomes; `ambient` é o
   (`bad_zip:...`, `bad_manifest:...`, `bad_audio:...`, `duplicate_clip`). Duplicatas têm o corpo
   apagado imediatamente (só hashes ficam no índice).
 
-## Operação (`ingest.py` e `snapshot.py`)
+## Operação (`ingest.py`, `snapshot.py` e `cleanup.py`)
 
 ```bash
 export LUME_VOICE_DATA="$HOME/.cache/lume-voice-pilot"
@@ -229,6 +248,44 @@ python3 -I tools/voice-pilot/ingest.py reject <batch_id> --reason moderation_thi
 
 # 3) congelar snapshot imutável (padrão snapshot-v1-AAAAMMDD; recusa sobrescrever)
 python3 -I tools/voice-pilot/snapshot.py --version snapshot-v1-20261226
+
+# 4) retenção diária (pilot-ended-at também pode vir de LUME_VOICE_PILOT_ENDED_AT)
+python3 -I tools/voice-pilot/cleanup.py --pilot-ended-at 2026-12-31
+```
+
+`cleanup.py` imprime um JSON só com contagens (`incoming_removed`, `rejected_removed`,
+`tombstones_removed`, `deleted_batches_expired`, `tombstone_hashes_removed`, `manifests_saved`,
+`approved_audio_removed`, `snapshot_audio_removed`, `post_pilot_purged`, datas de corte), sem
+IP, token, áudio ou nomes de arquivo. `--now` existe apenas para auditoria/testes. Sem
+`--pilot-ended-at`/`LUME_VOICE_PILOT_ENDED_AT` a fase pós-piloto é ignorada com segurança; com
+data inválida o comando sai com erro sem apagar nada.
+
+Agendamento diário (usuário do serviço, fora do repo):
+
+```cron
+# crontab -e  (03:17 UTC; log só de contagens, sem áudio/IP)
+17 3 * * * LUME_VOICE_DATA=/share/lume-voice-pilot LUME_VOICE_PILOT_ENDED_AT=2026-12-31 /usr/bin/python3 -I /opt/lume-voice-pilot/tools/voice-pilot/cleanup.py >> /var/log/lume-voice-cleanup.log 2>&1
+```
+
+```ini
+# /etc/systemd/system/lume-voice-cleanup.service
+[Unit]
+Description=Limpeza/retencao do piloto de voz oi, lume
+[Service]
+Type=oneshot
+User=lume
+EnvironmentFile=/etc/lume-voice-pilot.env   # LUME_VOICE_DATA e LUME_VOICE_PILOT_ENDED_AT
+ExecStart=/usr/bin/python3 -I /opt/lume-voice-pilot/tools/voice-pilot/cleanup.py
+
+# /etc/systemd/system/lume-voice-cleanup.timer
+[Unit]
+Description=Timer diario da limpeza do piloto de voz
+[Timer]
+OnCalendar=*-*-* 03:17:00 UTC
+Persistent=true
+RandomizedDelaySec=15m
+[Install]
+WantedBy=timers.target
 ```
 
 - `run` drena `batches` em `quarantine` com `validated=0`: valida estrutura/hashes/métricas,
@@ -271,14 +328,37 @@ python3 -m unittest discover -s tools/voice-pilot/tests -v
 ```
 
 Cobrem schema fechado/limites/zip bomb/symlink/traversal, qualidade e tolerâncias de áudio,
-HTTP (limites, rate limit, convite, sem CORS/Server, token só em hash, sem IP), exclusão/tombstone,
-dedupe, ASR opcional sem transcrição, fila/moderação e snapshots imutáveis com splits/held-out.
+HTTP (limites, rate limit, convite, sem CORS/Server, token só em hash, sem IP), exclusão/tombstone
+com anonimização, dedupe, ASR opcional sem transcrição, fila/moderação, snapshots imutáveis com
+splits/held-out e a rotina `cleanup.py` (incoming/rejected/tombstones e purga pós-piloto de
+áudio preservando metadados/manifestos/hashes).
 
-## Deploy (fora deste PR)
+## Deploy e checklist de privacidade (fora deste PR)
 
 Só o código/README está aqui. O deploy fica para PR separado no `ha-addons`/infra: container ou
 add-on Python stdlib com volume em `/share/lume-voice-pilot` (fora do git), `EnvironmentFile`
-`0600` com `LUME_VOICE_DATA`/limites/convite, bind na rede interna dos containers, host novo no
-NPM com TLS wildcard (sem Authelia, sem listagem, timeouts 10 s/30 s) e ingresso externo por
-Tailscale/Cloudflare Tunnel/LAN conforme decisão do lead — **sem billing**. Backup privado de
-`$LUME_VOICE_DATA` + `split.key`; nunca copiar áudio para o repo, Sentry, PR, issue ou log.
+`0600` com `LUME_VOICE_DATA`/limites/convite/`LUME_VOICE_PILOT_ENDED_AT`, bind na rede interna
+dos containers, host novo no NPM com TLS wildcard (sem Authelia, sem listagem, timeouts 10 s/30 s)
+e ingresso externo por Tailscale/Cloudflare Tunnel/LAN conforme decisão do lead — **sem billing**.
+Backup privado de `$LUME_VOICE_DATA` + `split.key`; nunca copiar áudio para o repo, Sentry, PR,
+issue ou log. Modelo treinado (`v6e`) é privado e mantido fora do repo.
+
+Checklist de privacidade/operação:
+
+- [ ] **NPM:** desligar access log do host do backend ou configurar retenção curta (os logs do NPM
+  podem conter IP/URL; não persistir IP no nosso serviço). Sem listagem, sem Authelia, só rotas de
+  upload/delete/health, TLS wildcard e timeouts 10 s/30 s.
+- [ ] **Ingresso externo:** Tailscale é o preferido (menos exposição). Se for Cloudflare Tunnel,
+  registrar Cloudflare como ingresso/terceiro de rede e revisar seus logs/analytics (metadados de
+  conexão/IP; o payload continua TLS ponta a ponta até o NPM). Nunca ativar billing/cartão.
+- [ ] **Logs do servidor:** `server.py` só registra `MÉTODO rota-template status` (sem IP,
+  headers, corpo, áudio, token, convite ou query); `cleanup.py` só imprime contagens; ASR local não
+  grava transcrição. Conferir `docker logs`/journald com rotação curta e sem acesso amplo.
+- [ ] **Dados/snapshots:** `$LUME_VOICE_DATA` 0700/0600, backup privado criptografado, snapshots e
+  manifests fora do git/PR/issues/Sentry. Após o fim do piloto + 90 dias, `cleanup.py` apaga áudio
+  de `approved/` e `snapshots/.../batches/` e mantém apenas índices, manifestos (`manifests/`),
+  hashes e metadados imutáveis dos snapshots (`snapshot.json`/`index.json`/`splits.json`/
+  `SHA256SUMS`); o modelo privado é mantido privado (não publicar sem decisão explícita).
+- [ ] **Retenção ativa:** configurar cron/systemd timer diário com
+  `LUME_VOICE_PILOT_ENDED_AT` e monitorar o JSON de saída; tombstones expiram em 2 anos;
+  `rejected/` em 7 dias; `incoming/` em 24 h; `quarantine/` pendente segue moderação manual.

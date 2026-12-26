@@ -293,7 +293,21 @@ class ServerTests(unittest.TestCase):
         try:
             row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (batch_id,)).fetchone()
             self.assertEqual(row["state"], "deleted")
+            self.assertEqual(row["reason"], "deleted_by_owner")
             self.assertIsNone(row["snapshot_id"])
+            # Anonimização/limpeza dos dados pessoais/identificadores da linha
+            self.assertEqual(row["install_id"], "")
+            self.assertEqual(row["session_id"], "")
+            self.assertIsNone(row["device_model"])
+            self.assertIsNone(row["android_api"])
+            # Metadados técnicos/hashes/token/timestamps permanecem para tombstone/dedupe
+            self.assertEqual(row["batch_id"], batch_id)
+            self.assertEqual(row["zip_sha256"], hashlib.sha256(data).hexdigest())
+            self.assertEqual(row["zip_size"], len(data))
+            self.assertEqual(row["delete_token_hash"], storage.token_hash(token))
+            self.assertIsNotNone(row["received_at"])
+            self.assertIsNotNone(row["deleted_at"])
+            self.assertEqual(row["updated_at"], row["deleted_at"])
         finally:
             conn.close()
 

@@ -30,7 +30,7 @@ MAX_MANIFEST_BYTES = 64 * 1024
 MAX_ENTRIES = 12
 MAX_COMPRESSION_RATIO = 50.0
 
-STATE_DIRS = ("incoming", "quarantine", "approved", "rejected", "deleted", "snapshots")
+STATE_DIRS = ("incoming", "quarantine", "approved", "rejected", "deleted", "snapshots", "manifests")
 
 
 class StorageError(Exception):
@@ -308,8 +308,15 @@ def receive_batch(
         conn.close()
 
 
-def delete_batch(data_dir: Path, batch_id: str, token: str) -> str:
-    """Exclusão por lote com token. Retorna `ok`, `not_found`, `forbidden` ou `snapshotted`."""
+def delete_batch(
+    data_dir: Path, batch_id: str, token: str, *, now: str | datetime | None = None
+) -> str:
+    """Exclusão por lote com token. Retorna `ok`, `not_found`, `forbidden` ou `snapshotted`.
+
+    Além de apagar o ZIP (áudio/manifesto), anonimiza install/sessão/aparelho na
+    linha de `batches`; mantém batch_id, hash do token, hashes, timestamps e estado
+    `deleted`/tombstone para dedupe e bloqueio de reenvio.
+    """
     conn = connect(data_dir)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -330,7 +337,10 @@ def delete_batch(data_dir: Path, batch_id: str, token: str) -> str:
             return "ok"
 
         storage_id = row["storage_id"]
-        deleted_at = now_iso()
+        if isinstance(now, str):
+            deleted_at = now
+        else:
+            deleted_at = now_iso(now)
         clip_rows = conn.execute(
             "SELECT sha256 FROM clips WHERE batch_id=? ORDER BY rowid", (batch_id,)
         ).fetchall()
@@ -377,7 +387,8 @@ def delete_batch(data_dir: Path, batch_id: str, token: str) -> str:
             conn.execute(
                 """
                 UPDATE batches
-                SET state='deleted', reason='deleted_by_owner', updated_at=?, deleted_at=?
+                SET state='deleted', reason='deleted_by_owner', updated_at=?, deleted_at=?,
+                    install_id='', session_id='', device_model=NULL, android_api=NULL
                 WHERE batch_id=?
                 """,
                 (deleted_at, deleted_at, batch_id),
