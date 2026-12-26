@@ -164,12 +164,15 @@ data class ContributionDeviceInfo(
 ) {
     companion object {
         const val MODEL_MAX_LENGTH = 63
-        private val ALLOWED = Regex("[A-Za-z0-9 ._+-]{0,$MODEL_MAX_LENGTH}")
+        private val ALLOWED = Regex("[A-Za-z0-9][A-Za-z0-9 ._+-]{0,$MODEL_MAX_LENGTH}")
+        private fun isLeadingPunct(ch: Char): Boolean =
+            ch == ' ' || ch == '.' || ch == '_' || ch == '+' || ch == '-'
 
         /**
          * Sanitiza o modelo do aparelho para o contrato do servidor
-         * (`[A-Za-z0-9 ._+-]{0,63}`): remove caracteres fora do conjunto ASCII (parênteses,
-         * acentos, emoji…), colapsa espaços, trunca em 63 e cai em `unknown` se vazio.
+         * (`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$`): remove caracteres fora do conjunto ASCII
+         * (parênteses, acentos, emoji…), colapsa espaços, remove pontuação inicial (o primeiro
+         * caractere precisa ser alfanumérico), trunca em 63 e cai em `unknown` se vazio.
          */
         fun sanitizeModel(raw: String?): String {
             if (raw.isNullOrBlank()) return "unknown"
@@ -183,6 +186,8 @@ data class ContributionDeviceInfo(
                 lastSpace = ch == ' '
             }
             val clean = out.toString().trim().take(MODEL_MAX_LENGTH).trim()
+                .trimStart(::isLeadingPunct)
+                .trim()
             return clean.ifEmpty { "unknown" }
         }
 

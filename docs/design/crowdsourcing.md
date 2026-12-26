@@ -89,7 +89,7 @@ baseline novo no guardrail.
    desligada: diálogo “Enviar usando dados móveis?”). Erro de rede/timeout/servidor mantém a
    revisão com mensagem na área de resultado; retry manual reusa o mesmo lote. O manifesto usa
    apenas enums, UUIDs aleatórios, versão/modelo (`MicroWakeWordModel.SHA256`), aparelho/API
-   (modelo sanitizado em `[A-Za-z0-9 ._+-]{0,63}`, fallback `unknown`) e métricas dos clipes (sem
+   (modelo sanitizado para `^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$`, sem pontuação inicial, fallback `unknown`) e métricas dos clipes (sem
    nome, e-mail, conta, localização, IDs de hardware, IP ou texto livre). Nada de áudio em log ou
    Sentry; o IP é usado só para segurança/limite de abuso e fica fora do lote.
 8. **Contribuições enviadas.** Lista de recibos locais: data/hora (`submittedAt`), **`batch_id`

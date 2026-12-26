@@ -379,7 +379,8 @@ Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete datas
   aparelho e serve só para limite de abuso/rate limit e para dividir os conjuntos
   treino/validação/teste (splits), fica só no aparelho/servidor e nunca vai ao Sentry.
 - `device.model`/`android_api` são técnicos (como no Sentry); `device.model` é sanitizado no app
-  (`ContributionDeviceInfo.sanitizeModel`: só `[A-Za-z0-9 ._+-]`, até 63 chars, espaços colapsados,
+  (`ContributionDeviceInfo.sanitizeModel`: `^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$`, primeiro caractere
+  alfanumérico (pontuação inicial removida), até 63 chars, espaços colapsados,
   fallback `unknown`; ex.: `moto g(7) play` → `moto g7 play`) para caber na regex do servidor;
   **não** entram serial, `ANDROID_ID`, IMEI, operadora, localização, IP, nome, e-mail, conta,
   contatos, textos digitados, histórico, URL do servidor LLM, API key ou qualquer conteúdo das
@@ -836,7 +837,7 @@ app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação
   `maxDurationMs * 16` amostras (teste de auto-stop frases/ambiente); cancelar/revogar durante o
   envio cancela `contributionUploadJob` e ignora callbacks tardios (geração/fase); **Regravar** na
   revisão volta direto a `REVIEW_ALL` quando os demais já existem; `device.model` sanitizado em
-  `[A-Za-z0-9 ._+-]{0,63}` (fallback `unknown`, testado com modelos reais); negação de
+  `^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$` (sem pontuação inicial, fallback `unknown`, testado com modelos reais e `.foo`/`_x`/`+a`/`-`); negação de
   `RECORD_AUDIO` mostra feedback com **Abrir ajustes**; retry manual reusa os mesmos
   `batch_id`/`session_id`/`delete_token` (token gerado no app em `X-Delete-Token`, 200/201 de
   sucesso, `retryOnConnectionFailure=false`); `wake_model.sha256` usa `MicroWakeWordModel.SHA256`;
