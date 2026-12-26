@@ -1,9 +1,9 @@
 # Backend/ingestão do piloto de voz "oi, lume" (ADR 0035 — PR B)
 
 Ferramentas locais, só **Python 3 stdlib**, para receber, validar, moderar e congelar
-contribuições de voz do piloto opt-in da wake word "oi, lume". A especificação é o
-[ADR 0035](../../docs/decisions/0035-crowdsourcing-voz-oi-lume.md) (§§7–11, 13). Este diretório
-não altera o app, o Home Assistant nem o NPM e não expõe nenhum endpoint: é código + README.
+contribuições de voz do piloto opt-in da wake word "oi, lume". A especificação é o [ADR 0035 — PR #103](https://github.com/tiheat/lume-android-assistant/pull/103)
+(`docs/decisions/0035-crowdsourcing-voz-oi-lume.md`, §§7–11, 13). Este diretório não altera o app,
+o Home Assistant nem o NPM e não expõe nenhum endpoint: é código + README.
 
 **Nada de áudio, transcrição, token ou dado de testador entra no git.** Todo dado vivo fica em
 `$LUME_VOICE_DATA`, fora do repositório (o código recusa um caminho dentro do repo). O padrão no
@@ -56,7 +56,7 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
   | áudio de `approved/` + `snapshots/<versão>/batches/` | > 90 dias após `pilot_ended_at` | remove ZIP/áudio; salva manifest sanitizado em `manifests/<batch_id>.json`; anonimiza no SQLite as linhas `approved` (`install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`), mantendo `batch_id`, hashes, timestamps, `consent_version`/`consent_license`, `snapshot_id` e estado; metadados imutáveis do snapshot (`snapshot.json`, `index.json`, `splits.json`, `SHA256SUMS`) ficam intactos |
   | qualquer áudio ainda em `quarantine/` | > 90 dias após `pilot_ended_at` | remove o ZIP e marca `rejected`/`quarantine_expired` (mantém registro/hashes) |
   | manifestos sanitizados, diretórios de snapshot (metadados/índices), tabelas `snapshots` e hashes de `approved`/`rejected`/`quarantine` | > 2 anos após `pilot_ended_at` | remove `manifests/*`, remove os diretórios em `snapshots/`, limpa `snapshots`, `clips` e `batches` não `deleted` (tombstones expiram pelo prazo próprio de 2 anos desde a exclusão) |
-  | tombstones (`deleted/*.json`) | > 2 anos desde a exclusão | remove JSON, `deleted_clip_hashes`, `clips` e a linha `deleted` de `batches` |
+  | tombstones (`deleted/*.json`) | > 2 anos desde a exclusão | remove JSON, `deleted_clip_hashes` e a linha `deleted` de `batches` (as linhas de `clips` já saíram no próprio `DELETE`) |
   | backups privados | mesmos prazos | backups/rotação seguem a mesma retenção: áudio expurgado/rotacionado em até 90 dias após o fim do piloto e metadados em até 2 anos; não manter áudio além disso |
 
   A limpeza de 90 dias usa `--pilot-ended-at` ou `LUME_VOICE_PILOT_ENDED_AT` (data
@@ -83,11 +83,12 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
 - Exclusão por lote (`DELETE`) remove o ZIP (áudio + manifesto) de qualquer diretório de estado,
   apaga o corpo de duplicatas, grava tombstone em `deleted/<batch_id>.json` com `batch_id`,
   `zip_sha256`, hashes dos clipes e horários, e **anonimiza/limpa** na linha de `batches`:
-  `install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`. Permanecem
-  `batch_id`, `delete_token_hash`, `zip_sha256`/hashes dos clipes, `received_at`/`deleted_at` e
-  estado `deleted` (dedupe/bloqueio de reenvio até o tombstone expirar em 2 anos). Depois que o
-  lote entra em um snapshot, o `DELETE` responde `409 SNAPSHOTTED` (não há "desaprendizado" de
-  snapshot/modelo já treinado).
+  `install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`; as linhas de `clips`
+  do lote são removidas após copiar os SHAs para `deleted_clip_hashes`. Permanecem
+  `batch_id`, `delete_token_hash`, `zip_sha256`/hashes em `deleted_clip_hashes`,
+  `received_at`/`deleted_at` e estado `deleted` (dedupe/bloqueio de reenvio até o tombstone
+  expirar em 2 anos). Depois que o lote entra em um snapshot, o `DELETE` responde
+  `409 SNAPSHOTTED` (não há "desaprendizado" de snapshot/modelo já treinado).
 
 ## HTTP interno (`server.py`)
 
@@ -104,7 +105,7 @@ container fora do repo):
 | `LUME_VOICE_DATA` | `~/.cache/lume-voice-pilot` | diretório privado acima |
 | `LUME_VOICE_HOST` / `LUME_VOICE_PORT` | `127.0.0.1` / `8080` | bind interno (atrás do NPM; não expor direto) |
 | `LUME_VOICE_INVITE` | vazio (desligado) | se definido, exige `X-Pilot-Invite` igual (comparação em tempo constante); não logar |
-| `LUME_VOICE_GLOBAL_CAP` | `200` | teto de lotes ativos (não excluídos) no SQLite; acima disso `503 UNAVAILABLE` |
+| `LUME_VOICE_GLOBAL_CAP` | `200` | teto de lotes ativos (`state IN ('quarantine','approved')`); `rejected`/`deleted` não contam; acima disso `503 UNAVAILABLE` |
 | `LUME_VOICE_INSTALL_DAY_LIMIT` | `10` | envios aceitos por `install_id` em 24 h (janela em memória) |
 | `LUME_VOICE_IP_HOUR_LIMIT` / `LUME_VOICE_IP_DAY_LIMIT` | `20` / `100` | envios aceitos por IP efetivo em 1 h / 24 h (memória, sem persistir IP) |
 | `LUME_VOICE_TRUSTED_PROXIES` | vazio (não confiar) | IPs/CIDRs do NPM/proxy separados por vírgula/espaço; só nesses sockets o `X-Forwarded-For` é lido (cliente real = primeiro IP não confiável da direita; forjados à esquerda ignorados) |
@@ -120,15 +121,19 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
 O `RateLimiter` mantém só janelas em memória, sem IP em disco; chaves (>24 h) são expiradas e
-varridas periodicamente (`sweep_interval`/`sweep()`), evitando crescimento indefinido.
+varridas periodicamente (`sweep_interval`/`sweep()`), evitando crescimento indefinido. Sem
+`X-Delete-Token` (requisição nova), o IP é pré-checado antes de ler/parsear o corpo de até 8 MB;
+com `X-Delete-Token` a checagem ocorre após o manifesto para permitir retry idempotente sem
+consumir cota. Se `receive_batch` falhar (`DUPLICATE`/teto global/erro), a reserva feita é
+liberada (`RateLimiter.release`).
 
 No app, a URL base desse endpoint é configurável no build por
 `-PvoiceContributionUrl=https://voz.exemplo.interno` ou pela variável de ambiente
 `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`; vazia = recurso de contribuição
 desligado). O app acrescenta `/v1/voice-contributions` à base e usa HTTPS em release. O convite
 opcional do piloto é configurado no build por `-PvoiceContributionInvite=...` ou
-`VOICE_CONTRIBUTION_INVITE` (`BuildConfig.VOICE_CONTRIBUTION_INVITE`; o owner do app adiciona esse
-build config e o app envia `X-Pilot-Invite` só quando não vazio). No servidor o convite continua
+`VOICE_CONTRIBUTION_INVITE` (`BuildConfig.VOICE_CONTRIBUTION_INVITE`; já implementado no app em
+b4b1ae6; o app envia `X-Pilot-Invite` só quando não vazio). No servidor o convite continua
 **desligado por padrão**: só é exigido se `LUME_VOICE_INVITE` estiver definido; nesse caso o
 header precisa bater (ausente/errado → `403 INVITE_REQUIRED`), e sem `LUME_VOICE_INVITE` qualquer
 header de convite é ignorado.
@@ -137,9 +142,10 @@ Contrato:
 
 - `GET /healthz` → `200 {"status":"ok"}`; sem detalhes internos.
 - `POST /v1/voice-contributions` — corpo ZIP bruto, `Content-Type: application/zip`,
-  `Content-Length` obrigatório e ≤ **8 MiB** (sem `Transfer-Encoding: chunked`), header opcional
-  `X-Delete-Token` (`32`–`128` chars `[A-Za-z0-9_-]`; se ausente/inválido: gera como hoje ou
-  `400 BAD_REQUEST`).
+  `Content-Length` obrigatório e ≤ **8 MiB** (sem `Transfer-Encoding: chunked`). Header opcional
+  `X-Delete-Token` (`32`–`128` chars `[A-Za-z0-9_-]`): **ausente → o servidor gera um token
+  aleatório**; **presente válido → usa/ecoa o valor do header**; **presente inválido → `400
+  BAD_REQUEST`** (não gera token nesse caso).
   Fluxo: convite (se configurado) → validação de `X-Delete-Token` → leitura limitada ao
   `Content-Length` → validação estrutural síncrona do ZIP/manifesto (limites/entradas/sem
   traversal/symlink/zip bomb, schema/enums/UUIDs/consentimento e sintaxe dos hashes; **não**
@@ -157,8 +163,9 @@ Contrato:
   `415 UNSUPPORTED_MEDIA_TYPE`, `429 RATE_LIMITED`, `503 UNAVAILABLE`.
   **Idempotência:** retentativa do MESMO `batch_id` + ZIP + clipes com `X-Delete-Token` cujo
   SHA-256 bate com o `delete_token_hash` gravado devolve `200 {"batch_id","delete_token":<header>}`
-  sem novo arquivo, sem consumir rate limit (perda de resposta do app); token ausente ou divergente
-  em duplicata devolve `409 DUPLICATE`.
+  sem novo arquivo nem consumo de rate limit, **somente** enquanto o lote está em
+  `quarantine` ou `approved` (perda de resposta do app). Retry de lote `rejected` ou `deleted`,
+  ou token ausente/divergente, devolve `409 DUPLICATE`.
 - `DELETE /v1/voice-contributions/{batch_id}` com `Authorization: Bearer <delete_token>`:
   `204` apaga o ZIP/tombstone; `409 {"error":"SNAPSHOTTED"}` após snapshot; `403 FORBIDDEN` token
   inválido; `404 NOT_FOUND`. Idempotente com o mesmo token enquanto não houver snapshot.
@@ -266,8 +273,11 @@ IDs/ordem/enums fixos (o app precisa usar exatamente estes nomes; `ambient` é o
   `CONSENT_VERSION`); `consent.license` só `CC0-1.0`; `consent.raw_audio` só `private`;
   `capture` exatamente PCM16 16 kHz mono, `AudioRecord`, `kws_fanout`. UUIDs são UUID v4
   minúsculos canônicos; hashes são SHA-256 hex minúsculos; `accepted_at` é `AAAA-MM-DDTHH:MM:SSZ`.
-  `device.model` ≤ 64 chars técnicos; `app.version_name` ≤ 32; `wake_model` é o par fixo do
-  piloto `oi_lume_v3` + `d54134d4b0667eb02ce2842b981059c737439cde251ae07d56b6a9bc71336706`.
+  `device.model` (coluna/DB `device_model`) é sanitizado pelo app e o backend mantém a validação
+  pela regex `^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$` (inicia alfanumérico, até 64 chars; o app
+  colapsa espaços/remove pontuação inicial e usa `unknown` se vazio); `app.version_name` ≤ 32;
+  `wake_model` é o par fixo do piloto `oi_lume_v3` +
+  `d54134d4b0667eb02ce2842b981059c737439cde251ae07d56b6a9bc71336706`.
 - `ambient` pode ser `null`; quando presente, `clips` continua com exatamente os 10 clipes.
 - Cada WAV: cabeçalho RIFF/WAVE mínimo de 44 bytes (`fmt ` PCM, 16 kHz, mono, 16-bit), sem chunks
   extras/bytes no fim, ≤ 1.500.000 bytes; o SHA-256 do clipe precisa bater com o manifesto. O app
@@ -391,10 +401,12 @@ python3 -m unittest discover -s tools/voice-pilot/tests -v
 Cobrem schema fechado/limites/zip bomb/symlink/traversal, qualidade e tolerâncias de áudio,
 HTTP (limites, rate limit, convite opcional/header forjado, proxy confiável e XFF forjado, sem
 CORS/Server, token só em hash, `X-Delete-Token` + retry idempotente 200/409, sem IP em disco),
-limpeza/expiração de chaves do `RateLimiter`, exclusão/tombstone com anonimização, dedupe, ASR
-opcional sem transcrição, fila/moderação, snapshots imutáveis com splits/held-out e metadados
-sanitizados (`session_key`, sem `session_id`/`device`/`consent.accepted_at`) e a rotina
-`cleanup.py` (incoming/rejected/tombstones, quarentena de 30d, purga pós-piloto de 90d com
+limpeza/expiração de chaves do `RateLimiter` (pré-checagem de IP sem header e liberação de
+reserva em falha), exclusão/tombstone com anonimização e remoção de `clips`, dedupe/`global_cap`
+só com `quarantine`/`approved`, vetor golden fixo WAV PCM/métricas/VAD do app, ASR opcional sem
+transcrição, fila/moderação, retry idempotente só em `quarantine`/`approved` (409 em
+`rejected`/`deleted`), snapshots imutáveis com splits/held-out e metadados sanitizados
+(`session_key`, sem `session_id`/`device`/`consent.accepted_at`) e a rotina `cleanup.py` (incoming/rejected/tombstones, quarentena de 30d, purga pós-piloto de 90d com
 anonimização no SQLite/manifestos sanitizados e expiração de metadados/hashes em 2 anos).
 
 ## Deploy e checklist de privacidade (fora deste PR)
@@ -415,10 +427,11 @@ Checklist de privacidade/operação:
   encaminhar `X-Forwarded-For $proxy_add_x_forwarded_for` e configurar
   `LUME_VOICE_TRUSTED_PROXIES` com o IP/CIDR do NPM; sem isso o header é ignorado (usa o IP do
   proxy). Nunca usar `LUME_VOICE_TRUST_PROXY=1` com o serviço acessível fora do proxy.
-- [ ] **App:** o owner do PR A adiciona o build config opcional `VOICE_CONTRIBUTION_INVITE`
-  (`-PvoiceContributionInvite`/env) para enviar `X-Pilot-Invite`; o servidor só exige se
-  `LUME_VOICE_INVITE` estiver definido (padrão desligado). O app também pode enviar
-  `X-Delete-Token` (32–128 chars) para retry idempotente `200`; sem o header continua compatível.
+- [ ] **App (já implementado no PR A, b4b1ae6):** verificar o build config opcional
+  `VOICE_CONTRIBUTION_INVITE` (`-PvoiceContributionInvite`/env) que envia `X-Pilot-Invite`; o
+  servidor só exige se `LUME_VOICE_INVITE` estiver definido (padrão desligado). O app já gera e
+  envia `X-Delete-Token` (32–128 chars) para retry idempotente `200`; sem o header segue compatível
+  (curl/token gerado no servidor). Nada pendente de implementação no app.
 - [ ] **Retenção ativa (obrigatória no deploy):** o serviço não agenda limpeza sozinho; instalar o
   cron ou systemd timer diário acima com `LUME_VOICE_PILOT_ENDED_AT` e monitorar o JSON de saída;
   prazos: `incoming/` 24 h; `rejected/` 7 dias; `quarantine/` sem moderação 30 dias; áudio de

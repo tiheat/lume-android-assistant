@@ -281,10 +281,30 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(stats2["rms_dbfs"], round(stats2["rms_dbfs"], 1))
         self.assertEqual(stats2["clipped_ratio"], round(stats2["clipped_ratio"], 4))
 
+    def test_golden_fixed_wav_vector_matches_app_expected(self):
+        golden = helpers.golden_wav()
+        self.assertEqual(len(golden), helpers.GOLDEN_WAV_BYTES)
+        self.assertEqual(
+            hashlib.sha256(golden[44:]).hexdigest(), helpers.GOLDEN_PCM_SHA256
+        )
+        self.assertEqual(validate.analyze_wav(golden), helpers.GOLDEN_STATS)
+        self.assertEqual(
+            validate.validate_clip_audio(golden, validate.CLIP_SPECS[0]),
+            helpers.GOLDEN_STATS,
+        )
+
     def test_app_exact_manifest_and_wav_compatibility(self):
         # Fixture no formato exato do app: IDs/condições canônicos, VAD 20ms,
         # peak/rms 1 casa, clipped 4 casas e SHA-256 do PCM (sem RIFF).
         manifest, files = helpers.make_batch_parts(key="app-exact", seed=21, include_ambient=True)
+        # p1_near usa o vetor golden fixo (WAV + stats/SHA hardcoded), não analyze_wav.
+        golden = helpers.golden_wav()
+        files["clips/p1_near.wav"] = golden
+        manifest["clips"][0] = {
+            **manifest["clips"][0],
+            **helpers.GOLDEN_STATS,
+            "sha256": helpers.GOLDEN_PCM_SHA256,
+        }
         for key, expected in {
             "p1_near": ("positive", "oi_lume", "near"),
             "p4_meter": ("positive", "oi_lume", "one_meter"),
@@ -315,7 +335,11 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(result["clips"][0]["id"], "p1_near")
         self.assertEqual(result["clips"][3]["condition"], "one_meter")
         self.assertEqual(result["ambient"]["id"], "ambient")
-        self.assertEqual(result["clips"][0]["sha256"], helpers.pcm_sha256(files["clips/p1_near.wav"]))
+        self.assertEqual(result["clips"][0]["sha256"], helpers.GOLDEN_PCM_SHA256)
+        self.assertEqual(
+            {k: result["clips"][0][k] for k in helpers.GOLDEN_STATS},
+            helpers.GOLDEN_STATS,
+        )
 
     def test_silence_and_too_quiet_are_rejected(self):
         zero = helpers.pcm_to_wav([0] * 11200)

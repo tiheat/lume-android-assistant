@@ -187,8 +187,8 @@ class RateLimiter:
             self._maybe_sweep_locked(now)
             return not self._ip_blocked(ip, now)
 
-    def reserve(self, install_id: str, ip: str) -> bool:
-        """Reserva uma contribuição (chamar só depois de validar o manifesto)."""
+    def reserve_ex(self, install_id: str, ip: str) -> float | None:
+        """Reserva uma contribuição e devolve o timestamp (None se bloqueado)."""
         with self._lock:
             now = self._clock()
             self._maybe_sweep_locked(now)
@@ -197,10 +197,34 @@ class RateLimiter:
             if len(install_q) >= self.install_day_limit or self._ip_blocked(ip, now):
                 if not install_q:
                     self._install.pop(install_id, None)
-                return False
+                return None
             install_q.append(now)
             self._ip.setdefault(ip, collections.deque()).append(now)
-            return True
+            return now
+
+    def reserve(self, install_id: str, ip: str) -> bool:
+        """Reserva uma contribuição (chamar só depois de validar o manifesto)."""
+        return self.reserve_ex(install_id, ip) is not None
+
+    def release(self, install_id: str, ip: str, timestamp: float) -> bool:
+        """Desfaz uma reserva não consumida (receive_batch falhou/duplicata/cap)."""
+        with self._lock:
+            released = False
+            for mapping, key in ((self._install, install_id), (self._ip, ip)):
+                queue = mapping.get(key)
+                if not queue:
+                    continue
+                items = list(queue)
+                for index in range(len(items) - 1, -1, -1):
+                    if items[index] == timestamp:
+                        del items[index]
+                        released = True
+                        if items:
+                            mapping[key] = collections.deque(items)
+                        else:
+                            mapping.pop(key, None)
+                        break
+            return released
 
 
 class VoicePilotHTTPServer(ThreadingHTTPServer):
@@ -428,6 +452,14 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
         if not token_header_ok:
             return self._error(400, "BAD_REQUEST")
 
+        ip = self._effective_client_ip()
+        limiter: RateLimiter = self.server.limiter  # type: ignore[attr-defined]
+        # Requisição nova (sem X-Delete-Token): pré-checagem de IP antes de ler/parsear
+        # até 8 MB. Com X-Delete-Token pode ser retry idempotente, então a checagem
+        # fica para depois do manifesto (retry não consome rate limit).
+        if provided_token is None and not limiter.ip_allowed(ip):
+            return self._error(429, "RATE_LIMITED")
+
         data = self._read_body(content_length)
         if len(data) != content_length:
             return self._error(400, "BAD_REQUEST")
@@ -455,9 +487,8 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
         if duplicate is not None:
             return self._error(409, "DUPLICATE")
 
-        ip = self._effective_client_ip()
-        limiter: RateLimiter = self.server.limiter  # type: ignore[attr-defined]
-        if not limiter.reserve(manifest["install_id"], ip):
+        reservation = limiter.reserve_ex(manifest["install_id"], ip)
+        if reservation is None:
             return self._error(429, "RATE_LIMITED")
 
         token = provided_token if provided_token is not None else storage.new_delete_token()
@@ -472,6 +503,7 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
                 global_cap=config.global_cap,
             )
         except storage.StorageError as exc:
+            limiter.release(manifest["install_id"], ip, reservation)
             if exc.code == "DUPLICATE" and provided_token is not None and provided_hash is not None:
                 conn2 = storage.connect(config.data_dir)
                 try:
@@ -482,6 +514,9 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
                 finally:
                     conn2.close()
             return self._error(exc.http_status, exc.code)
+        except Exception:
+            limiter.release(manifest["install_id"], ip, reservation)
+            raise
         return self._send_json(
             201,
             {"batch_id": manifest["batch_id"], "delete_token": token},

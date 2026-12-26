@@ -121,6 +121,30 @@ def wav_speech_ambient(seed: int = 1) -> bytes:
     return pcm_to_wav(samples)
 
 
+# Vetor golden fixo do app (500 ms: 5 quadros silêncio + 15 quadros de tom 180 Hz
+# amplitude 9000 + 5 silêncio; PCM16 16 kHz mono). Valores esperados hardcoded,
+# calculados conforme ContributionAnalyzer (não via validate.analyze_wav).
+GOLDEN_WAV_BYTES = 16044
+GOLDEN_PCM_SHA256 = "d90cbbabe43d5a16ce06fb12e46159d83fcc38717f5dc9e7b1317f68039fb22c"
+GOLDEN_STATS = {
+    "duration_ms": 500,
+    "peak_dbfs": -11.2,
+    "rms_dbfs": -16.5,
+    "clipped_ratio": 0.0,
+    "vad_speech_ms": 300,
+}
+
+
+def golden_wav() -> bytes:
+    frame = 320
+    tone = [
+        int(9000 * math.sin(2 * math.pi * 180.0 * i / SR))
+        for i in range(frame * 15)
+    ]
+    pcm = [0] * (frame * 5) + tone + [0] * (frame * 5)
+    return pcm_to_wav(pcm)
+
+
 def framed_wav(speech_frames: int, total_frames: int = 150, amp: int = 8000) -> bytes:
     """150 quadros de 20 ms (3 s): silêncio + N quadros de tom + silêncio.
 

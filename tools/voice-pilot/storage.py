@@ -236,6 +236,8 @@ def idempotent_retry_matches(
     ).fetchone()
     if row is None:
         return False
+    if row["state"] not in ("quarantine", "approved"):
+        return False
     if row["zip_sha256"] != zip_sha256:
         return False
     stored = row["delete_token_hash"] or ""
@@ -314,7 +316,9 @@ def receive_batch(
         dup = find_duplicate(conn, manifest["batch_id"], zip_sha256, manifest)
         if dup:
             raise StorageError("DUPLICATE", 409, dup)
-        count = conn.execute("SELECT COUNT(*) FROM batches WHERE state <> 'deleted'").fetchone()[0]
+        count = conn.execute(
+            "SELECT COUNT(*) FROM batches WHERE state IN ('quarantine', 'approved')"
+        ).fetchone()[0]
         if count >= global_cap:
             raise StorageError("UNAVAILABLE", 503, "global_cap")
         conn.execute(
@@ -449,6 +453,8 @@ def delete_batch(
                     "INSERT OR IGNORE INTO deleted_clip_hashes (sha256, batch_id, deleted_at) VALUES (?, ?, ?)",
                     (h, batch_id, deleted_at),
                 )
+            # O lote deleted mantém só hashes/batch_id no tombstone; clips saem.
+            conn.execute("DELETE FROM clips WHERE batch_id=?", (batch_id,))
             conn.commit()
         except Exception:
             with contextlib.suppress(Exception):

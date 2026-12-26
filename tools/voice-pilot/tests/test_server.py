@@ -284,6 +284,11 @@ class ServerTests(unittest.TestCase):
                 headers={"Authorization": f"Bearer {app_token}"},
             )
             self.assertEqual(status, 204, raw)
+            # Retry de lote já deleted não devolve recibo 200: 409 DUPLICATE.
+            status, _, raw = post_zip(port, data, extra_headers={"X-Delete-Token": app_token})
+            self.assertEqual(status, 409, raw)
+            self.assertEqual(json.loads(raw), {"error": "DUPLICATE"})
+            self.assertEqual(list((root / "quarantine").glob("*.zip")), [])
 
         conn = storage.connect(root)
         try:
@@ -351,6 +356,20 @@ class ServerTests(unittest.TestCase):
                 headers={"Authorization": f"Bearer {generated}"},
             )
             self.assertEqual(status, 204)
+
+        # Retry de lote rejeitado NÃO devolve 200: 409 DUPLICATE.
+        root4 = helpers.temp_data_dir(self)
+        data4 = helpers.make_valid_batch(key="idem-rejected")
+        with serve(root4) as port:
+            status, _, raw = post_zip(port, data4, extra_headers={"X-Delete-Token": app_token})
+            self.assertEqual(status, 201, raw)
+            ingest.run_ingest(root4)
+            ingest.moderate(
+                root4, helpers.det_uuid("batch:idem-rejected"), "rejected", reason="moderation_test"
+            )
+            status, _, raw = post_zip(port, data4, extra_headers={"X-Delete-Token": app_token})
+            self.assertEqual(status, 409, raw)
+            self.assertEqual(json.loads(raw), {"error": "DUPLICATE"})
 
     def test_post_rejects_bad_requests_limits_and_duplicates(self):
         root = helpers.temp_data_dir(self)
@@ -429,6 +448,80 @@ class ServerTests(unittest.TestCase):
             status, _, raw = post_zip(port, helpers.make_valid_batch(key="cap-b"))
             self.assertEqual(status, 503)
             self.assertEqual(json.loads(raw), {"error": "UNAVAILABLE"})
+
+    def test_global_cap_counts_only_quarantine_and_approved(self):
+        root = helpers.temp_data_dir(self)
+        with serve(
+            root,
+            global_cap=1,
+            install_day_limit=50,
+            ip_hour_limit=50,
+            ip_day_limit=50,
+        ) as port:
+            first = helpers.make_valid_batch(key="cap-rej-a", seed=1)
+            status, _, raw = post_zip(port, first)
+            self.assertEqual(status, 201, raw)
+            first_id = json.loads(raw)["batch_id"]
+            ingest.run_ingest(root)
+            ingest.moderate(root, first_id, "rejected", reason="moderation_test")
+            # Rejeitado não conta no teto global: novo lote é aceito.
+            status, _, raw = post_zip(port, helpers.make_valid_batch(key="cap-rej-b", seed=2))
+            self.assertEqual(status, 201, raw)
+            # Agora há 1 lote quarentena/approved ativo => teto bloqueia.
+            status, _, raw = post_zip(port, helpers.make_valid_batch(key="cap-rej-c", seed=3))
+            self.assertEqual(status, 503, raw)
+            self.assertEqual(json.loads(raw), {"error": "UNAVAILABLE"})
+
+    def test_rate_limit_precheck_without_token_and_release_on_failure(self):
+        root = helpers.temp_data_dir(self)
+        # Preenche o teto global via outra instância (limiter desta instância começa vazio).
+        with serve(root) as pre_port:
+            status, _, raw = post_zip(pre_port, helpers.make_valid_batch(key="prefill-cap", seed=1))
+            self.assertEqual(status, 201, raw)
+            prefill_id = json.loads(raw)["batch_id"]
+        data_b = helpers.make_valid_batch(key="cap-attempt", seed=2)
+        with serve(
+            root,
+            global_cap=1,
+            install_day_limit=1,
+            ip_hour_limit=1,
+            ip_day_limit=1,
+        ) as port:
+            # reserve_ex acontece e receive_batch falha pelo cap: a reserva é liberada.
+            status, _, raw = post_zip(port, data_b)
+            self.assertEqual(status, 503, raw)
+            self.assertEqual(json.loads(raw), {"error": "UNAVAILABLE"})
+            ingest.run_ingest(root)
+            ingest.moderate(root, prefill_id, "rejected", reason="moderation_test")
+            # Se a reserva falha não tivesse sido liberada, este POST daria 429.
+            status, _, raw = post_zip(port, data_b)
+            self.assertEqual(status, 201, raw)
+            # Requisição nova sem X-Delete-Token: pré-checagem de IP antes de ler o corpo.
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.putrequest("POST", "/v1/voice-contributions")
+            conn.putheader("Content-Type", "application/zip")
+            conn.putheader("Content-Length", "100")  # corpo NÃO é enviado de propósito
+            conn.endheaders()
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 429)
+            self.assertEqual(json.loads(resp.read()), {"error": "RATE_LIMITED"})
+            conn.close()
+
+    def test_rate_limiter_release_reservation_unit(self):
+        now = [1000.0]
+        limiter = server.RateLimiter(
+            install_day_limit=1,
+            ip_hour_limit=1,
+            ip_day_limit=1,
+            clock=lambda: now[0],
+        )
+        stamp = limiter.reserve_ex("install-x", "203.0.113.9")
+        self.assertIsNotNone(stamp)
+        self.assertFalse(limiter.reserve("install-x", "203.0.113.9"))
+        self.assertTrue(limiter.release("install-x", "203.0.113.9", stamp))
+        self.assertEqual(limiter._install, {})
+        self.assertEqual(limiter._ip, {})
+        self.assertTrue(limiter.reserve("install-x", "203.0.113.9"))
 
     def test_rate_limiter_windows_in_memory(self):
         now = [1000.0]

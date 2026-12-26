@@ -147,7 +147,8 @@ class CleanupTests(unittest.TestCase):
             self.assertIsNone(row_new["device_model"])
             self.assertIsNone(row_new["android_api"])
             self.assertIsNotNone(row_new["delete_token_hash"])
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (tomb_new_id,)).fetchone()[0], 10)
+            # DELETE remove as linhas de clips após copiar os SHAs para deleted_clip_hashes.
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (tomb_new_id,)).fetchone()[0], 0)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (tomb_new_id,)).fetchone()[0], 10)
         finally:
             conn.close()
