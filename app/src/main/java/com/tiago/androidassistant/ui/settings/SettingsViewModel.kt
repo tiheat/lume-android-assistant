@@ -25,6 +25,22 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.tiago.androidassistant.AppContainer
 import com.tiago.androidassistant.R
 import com.tiago.androidassistant.agent.AgentMode
+import com.tiago.androidassistant.audio.contribution.ClipRejectReason
+import com.tiago.androidassistant.audio.contribution.ContributionAnalyzer
+import com.tiago.androidassistant.audio.contribution.ContributionBackend
+import com.tiago.androidassistant.audio.contribution.ContributionBatch
+import com.tiago.androidassistant.audio.contribution.ContributionDeleteResult
+import com.tiago.androidassistant.audio.contribution.ContributionManifest
+import com.tiago.androidassistant.audio.contribution.ContributionManifestInput
+import com.tiago.androidassistant.audio.contribution.ContributionPolicy
+import com.tiago.androidassistant.audio.contribution.ContributionReceipt
+import com.tiago.androidassistant.audio.contribution.ContributionScript
+import com.tiago.androidassistant.audio.contribution.ContributionUploadResult
+import com.tiago.androidassistant.audio.contribution.ContributionZip
+import com.tiago.androidassistant.audio.contribution.ContributionZipException
+import com.tiago.androidassistant.audio.contribution.NoOpContributionBackend
+import com.tiago.androidassistant.audio.contribution.RecordedClip
+import com.tiago.androidassistant.audio.contribution.UploadFailureKind
 import com.tiago.androidassistant.audio.stt.DEFAULT_REMOTE_STT_MODEL
 import com.tiago.androidassistant.audio.stt.STT_SAMPLE_RATE
 import com.tiago.androidassistant.audio.stt.TranscriptionConfig
@@ -51,6 +67,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +79,7 @@ import kotlinx.coroutines.withTimeout
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /** Tudo o que Configurações faz fora da tela, para o ViewModel testar com fakes na JVM. */
 interface SettingsBackend {
@@ -142,6 +160,9 @@ class SettingsFormState {
     var sttModel by mutableStateOf(DEFAULT_REMOTE_STT_MODEL)
     var sttTesting by mutableStateOf(false)
     var agentForm by mutableStateOf(AgentForm())
+
+    /** Piloto de crowdsourcing (ADR 0035): opt-in, consentimento, sessão guiada, envio e recibos. */
+    val contribution = ContributionFormState()
 
     private var savedConnection by mutableStateOf(Triple("", "", ""))
     private var savedVoice by mutableStateOf(Triple(VoiceSettings(), SttMode.ON_DEVICE, DEFAULT_REMOTE_STT_MODEL))
@@ -233,6 +254,7 @@ class SettingsViewModel(
     private val backend: SettingsBackend,
     private val strings: SettingsStrings,
     initialPage: SettingsPage = SettingsPage.HUB,
+    private val contributionBackend: ContributionBackend = NoOpContributionBackend(),
 ) : ViewModel() {
 
     val form = SettingsFormState()
@@ -273,14 +295,25 @@ class SettingsViewModel(
     private val modelCache = HashMap<String, ModelCatalogResult>()
     private var pickerJob: Job? = null
     private var feedbackSeq = 0L
+    private var contributionTimer: Job? = null
+    private var contributionPlayJob: Job? = null
+    private var contributionUploadJob: Job? = null
 
     init {
         viewModelScope.launch { form.load(backend.read(), backend.cleartextPolicy) }
+        viewModelScope.launch {
+            form.contribution.apply(contributionBackend.readState())
+            form.contribution.configured = contributionBackend.configured
+        }
     }
 
     override fun onCleared() {
         form.previewJob?.cancel()
         backend.stopVoicePreview()
+        contributionTimer?.cancel()
+        contributionPlayJob?.cancel()
+        contributionUploadJob?.cancel()
+        contributionBackend.release()
         modelCache.clear()
     }
 
@@ -867,8 +900,410 @@ class SettingsViewModel(
         }
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Piloto de crowdsourcing de voz "oi, lume" (issue #75, ADR 0035)
+    // ---------------------------------------------------------------------------------------
+
+    fun hasContributionMicPermission(): Boolean = contributionBackend.hasMicPermission()
+
+    fun setContributionOptIn(enabled: Boolean) {
+        val state = form.contribution
+        scope.launch {
+            if (enabled) {
+                contributionBackend.setOptIn(true)
+                state.optIn = true
+                dismissFeedback(SettingsPage.CONTRIBUTE)
+            } else {
+                cancelContributionWork()
+                contributionBackend.revokeConsent()
+                state.optIn = false
+                state.consentVersion = ""
+                state.consentAcceptedAt = ""
+                state.resetDraft()
+                dismissFeedback(SettingsPage.CONTRIBUTE)
+            }
+        }
+    }
+
+    fun acceptContributionConsent() {
+        val state = form.contribution
+        if (!state.optIn) return
+        val acceptedAt = contributionBackend.nowIso()
+        scope.launch {
+            contributionBackend.acceptConsent(ContributionPolicy.CONSENT_VERSION, acceptedAt)
+            state.consentVersion = ContributionPolicy.CONSENT_VERSION
+            state.consentAcceptedAt = acceptedAt
+            dismissFeedback(SettingsPage.CONTRIBUTE)
+        }
+    }
+
+    fun setContributionWifiOnly(enabled: Boolean) {
+        val state = form.contribution
+        scope.launch {
+            contributionBackend.setWifiOnly(enabled)
+            state.wifiOnly = enabled
+        }
+    }
+
+    fun startContributionSession() {
+        val state = form.contribution
+        if (!state.optIn || !state.consentCurrent || state.uploading) return
+        if (!state.configured) {
+            show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_error_not_configured))
+            return
+        }
+        state.startSession()
+        dismissFeedback(SettingsPage.CONTRIBUTE)
+    }
+
+    fun requestContributionCancel() {
+        if (form.contribution.phase == ContributionPhase.IDLE) return
+        form.contribution.confirmCancelSession = true
+    }
+
+    fun dismissContributionCancel() {
+        form.contribution.confirmCancelSession = false
+    }
+
+    fun confirmContributionCancel() {
+        val state = form.contribution
+        state.confirmCancelSession = false
+        if (state.recording) {
+            state.recording = false
+            contributionBackend.cancelRecording()
+        }
+        cancelContributionWork()
+        state.resetDraft()
+        dismissFeedback(SettingsPage.CONTRIBUTE)
+    }
+
+    private fun cancelContributionWork() {
+        contributionTimer?.cancel()
+        contributionTimer = null
+        contributionPlayJob?.cancel()
+        contributionPlayJob = null
+        contributionBackend.stopPlayback()
+        form.contribution.playingId = null
+        if (form.contribution.recording) {
+            form.contribution.recording = false
+            contributionBackend.cancelRecording()
+        }
+    }
+
+    fun startContributionRecording() {
+        val state = form.contribution
+        val spec = state.currentSpec ?: return
+        if (state.phase != ContributionPhase.CAPTURE || state.recording || state.uploading) return
+        if (!contributionBackend.hasMicPermission()) {
+            show(
+                SettingsPage.CONTRIBUTE,
+                LumeFeedbackKind.ERROR,
+                strings.get(R.string.contribution_mic_denied),
+                action = strings.get(R.string.settings_result_open_settings),
+            )
+            return
+        }
+        stopContributionPlayback()
+        state.rejection = emptyList()
+        state.pendingClip = null
+        state.recordingLevel = 0f
+        state.recordingElapsedMs = 0
+        val started = contributionBackend.startRecording { level ->
+            scope.launch { if (form.contribution.recording) form.contribution.recordingLevel = level }
+        }
+        if (!started) {
+            state.recording = false
+            show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_mic_failed))
+            return
+        }
+        state.recording = true
+        contributionTimer?.cancel()
+        contributionTimer = scope.launch {
+            var elapsed = 0L
+            while (form.contribution.recording && elapsed < spec.maxDurationMs) {
+                delay(RECORDING_TICK_MS)
+                elapsed += RECORDING_TICK_MS
+                if (form.contribution.recording) {
+                    form.contribution.recordingElapsedMs = minOf(elapsed, spec.maxDurationMs.toLong()).toInt()
+                }
+            }
+            if (form.contribution.recording && form.contribution.currentSpec?.id == spec.id) stopContributionRecording()
+        }
+    }
+
+    fun stopContributionRecording() {
+        val state = form.contribution
+        if (!state.recording) return
+        state.recording = false
+        contributionTimer?.cancel()
+        contributionTimer = null
+        val spec = state.currentSpec ?: return
+        val pcm = contributionBackend.stopRecording()
+        state.recordingLevel = 0f
+        state.recordingElapsedMs = 0
+        if (pcm.isEmpty()) {
+            state.pendingClip = null
+            state.rejection = listOf(ClipRejectReason.SILENT)
+            return
+        }
+        val validation = ContributionAnalyzer.analyze(pcm, spec)
+        if (!validation.ok) {
+            state.pendingClip = null
+            state.rejection = validation.rejections
+            return
+        }
+        state.pendingClip = RecordedClip(spec, pcm, validation.stats)
+        state.rejection = emptyList()
+        state.phase = ContributionPhase.REVIEW_CLIP
+    }
+
+    fun playContributionClip(id: String) {
+        val state = form.contribution
+        val clip = if (state.pendingClip?.spec?.id == id) state.pendingClip else state.recorded[id]
+        if (clip == null) return
+        if (state.playingId == id) {
+            stopContributionPlayback()
+            return
+        }
+        stopContributionPlayback()
+        contributionBackend.playClip(clip.pcm)
+        state.playingId = id
+        contributionPlayJob = scope.launch {
+            delay(clip.stats.durationMs.toLong() + 250)
+            if (form.contribution.playingId == id) form.contribution.playingId = null
+        }
+    }
+
+    fun stopContributionPlayback() {
+        contributionPlayJob?.cancel()
+        contributionPlayJob = null
+        contributionBackend.stopPlayback()
+        form.contribution.playingId = null
+    }
+
+    fun useContributionClip() {
+        val state = form.contribution
+        val pending = state.pendingClip ?: return
+        if (state.phase != ContributionPhase.REVIEW_CLIP) return
+        state.recorded = state.recorded + (pending.spec.id to pending)
+        state.pendingClip = null
+        state.rejection = emptyList()
+        stopContributionPlayback()
+        if (state.stepIndex + 1 >= ContributionScript.steps.size) {
+            state.phase = ContributionPhase.REVIEW_ALL
+        } else {
+            state.stepIndex += 1
+            state.phase = ContributionPhase.CAPTURE
+        }
+    }
+
+    /** "Gravar de novo"/"Apagar" do clipe pendente: descarta e volta a gravar o mesmo passo. */
+    fun retakeContributionClip() {
+        val state = form.contribution
+        state.pendingClip = null
+        state.rejection = emptyList()
+        stopContributionPlayback()
+        state.phase = ContributionPhase.CAPTURE
+    }
+
+    /** "Regravar" a partir da revisão final: descarta o clipe e volta ao passo dele. */
+    fun retakeContributionClipById(id: String) {
+        val state = form.contribution
+        val index = ContributionScript.steps.indexOfFirst { it.id == id }
+        if (index < 0) return
+        stopContributionPlayback()
+        state.recorded = state.recorded - id
+        if (id == ContributionScript.ambient.id) state.ambientSkipped = false
+        state.stepIndex = index
+        state.pendingClip = null
+        state.rejection = emptyList()
+        state.phase = ContributionPhase.CAPTURE
+    }
+
+    /** "Pular"/"Apagar" o ambiente (opcional): descarta e segue para a revisão final. */
+    fun skipContributionAmbient() {
+        val state = form.contribution
+        if (state.phase != ContributionPhase.REVIEW_ALL && state.currentSpec?.id != ContributionScript.ambient.id) return
+        stopContributionPlayback()
+        if (state.recording) {
+            state.recording = false
+            contributionTimer?.cancel()
+            contributionTimer = null
+            contributionBackend.cancelRecording()
+        }
+        state.pendingClip = null
+        state.rejection = emptyList()
+        state.recorded = state.recorded - ContributionScript.ambient.id
+        state.ambientSkipped = true
+        state.phase = ContributionPhase.REVIEW_ALL
+    }
+
+    fun requestContributionSend() {
+        val state = form.contribution
+        if (state.phase != ContributionPhase.REVIEW_ALL || !state.canSend || state.uploading) return
+        if (!state.configured) {
+            show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_error_not_configured))
+            return
+        }
+        if (state.wifiOnly && !contributionBackend.isOnWifi()) {
+            show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_wifi_required))
+            return
+        }
+        if (!state.wifiOnly && !contributionBackend.isOnWifi()) {
+            state.confirmMobileUpload = true
+            return
+        }
+        uploadContribution()
+    }
+
+    fun confirmContributionMobileUpload() {
+        val state = form.contribution
+        state.confirmMobileUpload = false
+        if (state.phase == ContributionPhase.REVIEW_ALL && state.canSend && !state.uploading) uploadContribution()
+    }
+
+    fun dismissContributionMobileUpload() {
+        form.contribution.confirmMobileUpload = false
+    }
+
+    private fun uploadContribution() {
+        val state = form.contribution
+        if (state.uploading) return
+        val clips = ContributionScript.required.map { state.recorded[it.id] ?: return }
+        val ambient = state.recorded[ContributionScript.ambient.id]
+        scope.launch {
+            val installId = contributionBackend.installId()
+            val batchId = UUID.randomUUID().toString()
+            val sessionId = UUID.randomUUID().toString()
+            val manifest = try {
+                ContributionManifest.build(
+                    ContributionManifestInput(
+                        batchId = batchId,
+                        sessionId = sessionId,
+                        installId = installId,
+                        consentVersion = state.consentVersion,
+                        acceptedAt = state.consentAcceptedAt,
+                        app = contributionBackend.appInfo(),
+                        device = contributionBackend.deviceInfo(),
+                        clips = clips,
+                        ambient = ambient,
+                    ),
+                )
+            } catch (e: IllegalArgumentException) {
+                show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_error_bad_batch))
+                return@launch
+            }
+            val zip = try {
+                ContributionZip.build(manifest, clips, ambient)
+            } catch (e: ContributionZipException) {
+                show(
+                    SettingsPage.CONTRIBUTE,
+                    LumeFeedbackKind.ERROR,
+                    strings.get(if (e.tooLarge) R.string.contribution_error_too_large else R.string.contribution_error_bad_batch),
+                )
+                return@launch
+            }
+            stopContributionPlayback()
+            state.phase = ContributionPhase.UPLOADING
+            state.uploadProgress = 0f
+            dismissFeedback(SettingsPage.CONTRIBUTE)
+            contributionUploadJob = scope.launch {
+                try {
+                    val result = contributionBackend.upload(ContributionBatch(batchId, zip)) { progress ->
+                        scope.launch {
+                            if (form.contribution.uploading) {
+                                form.contribution.uploadProgress = progress.coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+                    if (form.contribution.phase != ContributionPhase.UPLOADING) return@launch
+                    when (result) {
+                        is ContributionUploadResult.Success -> {
+                            val receipt = ContributionReceipt(
+                                batchId = result.batchId.ifBlank { batchId },
+                                deleteToken = result.deleteToken,
+                                submittedAt = contributionBackend.nowIso(),
+                            )
+                            contributionBackend.addReceipt(receipt)
+                            form.contribution.resetDraft()
+                            form.contribution.receipts = form.contribution.receipts + receipt
+                            show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.SUCCESS, strings.get(R.string.contribution_sent_ok))
+                        }
+                        is ContributionUploadResult.Failure -> {
+                            form.contribution.phase = ContributionPhase.REVIEW_ALL
+                            form.contribution.uploadProgress = 0f
+                            show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, contributionErrorText(result.kind))
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (form.contribution.phase == ContributionPhase.UPLOADING) {
+                        form.contribution.phase = ContributionPhase.REVIEW_ALL
+                        form.contribution.uploadProgress = 0f
+                        show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_error_network))
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelContributionUpload() {
+        if (!form.contribution.uploading) return
+        contributionUploadJob?.cancel()
+        contributionUploadJob = null
+        form.contribution.phase = ContributionPhase.REVIEW_ALL
+        form.contribution.uploadProgress = 0f
+        show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.WARNING, strings.get(R.string.contribution_upload_cancelled))
+    }
+
+    fun requestDeleteContributionReceipt(receipt: ContributionReceipt) {
+        if (form.contribution.uploading) return
+        form.contribution.confirmDeleteReceipt = receipt
+    }
+
+    fun dismissDeleteContributionReceipt() {
+        form.contribution.confirmDeleteReceipt = null
+    }
+
+    fun confirmDeleteContributionReceipt() {
+        val receipt = form.contribution.confirmDeleteReceipt ?: return
+        form.contribution.confirmDeleteReceipt = null
+        scope.launch {
+            when (val result = contributionBackend.deleteReceipt(receipt)) {
+                ContributionDeleteResult.Deleted -> {
+                    contributionBackend.removeReceipt(receipt.batchId)
+                    form.contribution.receipts = form.contribution.receipts.filterNot { it.batchId == receipt.batchId }
+                    show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.SUCCESS, strings.get(R.string.contribution_delete_ok))
+                }
+                ContributionDeleteResult.Snapshotted -> {
+                    show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, strings.get(R.string.contribution_delete_snapshot))
+                }
+                is ContributionDeleteResult.Failure -> {
+                    show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.ERROR, contributionErrorText(result.kind))
+                }
+            }
+        }
+    }
+
+    private fun contributionErrorText(kind: UploadFailureKind): String = strings.get(
+        when (kind) {
+            UploadFailureKind.NOT_CONFIGURED -> R.string.contribution_error_not_configured
+            UploadFailureKind.NETWORK -> R.string.contribution_error_network
+            UploadFailureKind.TIMEOUT -> R.string.contribution_error_timeout
+            UploadFailureKind.TOO_LARGE -> R.string.contribution_error_too_large
+            UploadFailureKind.RATE_LIMITED -> R.string.contribution_error_rate_limited
+            UploadFailureKind.INVITE_REQUIRED -> R.string.contribution_error_invite
+            UploadFailureKind.DUPLICATE -> R.string.contribution_error_duplicate
+            UploadFailureKind.BAD_BATCH -> R.string.contribution_error_bad_batch
+            UploadFailureKind.UNAVAILABLE, UploadFailureKind.SERVER -> R.string.contribution_error_server
+            UploadFailureKind.PROTOCOL -> R.string.contribution_error_protocol
+        },
+    )
+
     companion object {
         const val MODEL_LIST_TIMEOUT_S = 10
+        private const val RECORDING_TICK_MS = 80L
 
         fun factory(initialPage: SettingsPage) = viewModelFactory {
             initializer {
@@ -877,6 +1312,7 @@ class SettingsViewModel(
                     backend = AndroidSettingsBackend(app.applicationContext),
                     strings = SettingsStrings { id, args -> app.getString(id, *args) },
                     initialPage = initialPage,
+                    contributionBackend = AndroidContributionBackend(app.applicationContext),
                 )
             }
         }

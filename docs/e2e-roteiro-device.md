@@ -166,6 +166,7 @@ resposta (`retryOnConnectionFailure`, ADR 0017 decisão 6) — o pedido pode che
 | U-18 | Full | Voz LiteLLM, lista fake | abrir o seletor do modelo de voz; "Mostrar todos"; escolher | abre só com modelos de voz; sem "Digitar outro nome"/"Atualizar lista"; escolha vai ao rascunho | `SettingsHubDeviceTest#u18_seletorPreFiltradoMostrarTodosEEscolha`; JVM: `ModelCatalogTest`, `SettingsViewModelTest` |
 | U-19 | Full | Sistema e permissões, modo Sempre ouvindo | trocar para "Com o app aberto"; "Parar escuta agora" | 3 opções, "Ouvindo agora", bateria só no Sempre; parar vira Desligada com "Escuta parada." | `SettingsHubDeviceTest#u19_cartaoEscutaTresOpcoesEPararAgora`; JVM: `SettingsViewModelTest` |
 | U-20 | Full | janela 840×600 dp | tocar Agente na lista | hub e detalhe lado a lado; o detalhe troca para Agente | `SettingsHubDeviceTest#u20_duasColunasListaEDetalhe` |
+| U-21 | Full | Configurações › Ajude a melhorar o "oi, lume", backend/áudio fake | ligar opt-in, aceitar consentimento, gravar 10 clipes, pular ambiente, enviar, apagar contribuição | opt-in desligado por padrão; consentimento versionado; 5 "oi, lume" + 5 negativas; revisão; envio único em primeiro plano; recibo e exclusão pelo app | `VoiceContributionDeviceTest#u21_contribuicaoOptInConsentimentoSessaoEnvioEApagar`; JVM: `VoiceContributionViewModelTest`, `ContributionUploaderTest` |
 
 ### Voz de saída (TTS)
 

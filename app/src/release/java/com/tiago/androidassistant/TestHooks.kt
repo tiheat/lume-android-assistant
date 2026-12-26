@@ -7,6 +7,7 @@ import com.tiago.androidassistant.core.AudioCues
 import com.tiago.androidassistant.core.DeviceLock
 import com.tiago.androidassistant.core.Microphone
 import com.tiago.androidassistant.data.AppSettings
+import com.tiago.androidassistant.audio.contribution.ContributionUploader
 import com.tiago.androidassistant.llm.ChatClient
 import com.tiago.androidassistant.llm.ModelCatalogClient
 
@@ -24,5 +25,6 @@ object TestHooks {
     val cues: AudioCues? = null
     val controller: AssistantController? = null
     val modelCatalog: ModelCatalogClient? = null
+    val contributionUploader: ContributionUploader? = null
     const val generation: Int = 0
 }

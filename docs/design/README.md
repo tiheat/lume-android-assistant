@@ -9,7 +9,8 @@ Configurações extensíveis e prints.
 **Configurações:** [hub + páginas](configuracoes.md) (issues #86 e #95, aprovado em 26/12/2026 e
 implementado no [ADR 0034](../decisions/0034-configuracoes-hub-e-escuta.md)): especificação,
 mockups, componentes novos do DS e prints das telas reais em
-[`configuracoes/prints/`](configuracoes/prints/).
+[`configuracoes/prints/`](configuracoes/prints/). O piloto de crowdsourcing de voz (#75) adiciona a
+página **Ajude a melhorar o “oi, lume”** em Configurações: [crowdsourcing.md](crowdsourcing.md).
 
 ## Regra principal
 

@@ -70,7 +70,7 @@ versionado junto do código.
 | [0031](0031-interacao-continua-e-modalidade.md) | Interação contínua (issues #84/#85/#94/#98; slot único no composer: Enviar/microfone/ouvindo/Parar; painel sem botões): turno liberado quando o texto completa (fala em cauda, `SpeakingListening`), novo pedido interrompe a fala, Parar (composer/base/notificação), modalidade da entrada (só voz fala; texto digitado nunca usa TTS), fala transcrita no campo do composer com hint "Transcrevendo…" e envio automático (#98), estratégia de eco e orelhas = disponível para ouvir/receber mensagem (issues #84/#85) | em andamento (JVM e e2e no emulador; eco real, fone/Bluetooth e teclado no aparelho `verificar`) |
 | [0032](0032-estado-na-rotacao.md) | Estado sobrevive à rotação sem `configChanges`: principal por altura disponível (deitado: coluna do Lume + conversa com campo; avisos abaixo do Lume; sem selo de espera com conversa; teclado esconde avisos/botões só com < 600 dp livres — #83), rascunho e ações de Configurações num `SettingsViewModel` (lido uma vez, `viewModelScope`), conversa sem pular ao fim ao recriar, `LumeExpandable` saveable, painel não repede o desbloqueio | em andamento (check e `E2eRotationDeviceTest` no emulador API 37; A32 `verificar`) |
 | [0034](0034-configuracoes-hub-e-escuta.md) | Configurações em hub + páginas (issues #86/#95): hub com resumo e selo, salvar por página com rascunho compartilhado e diálogo ao sair, área de resultado com Detalhes (sem chave/corpo HTTP), seletor de modelos do servidor (`/v1/models` + tipo, pré-filtro, só "Mostrar todos"), lista e detalhe ≥ 600 dp; escuta em Sistema e permissões com modo em 3 opções (Desligada/Com o app aberto/Sempre) e "Parar escuta agora", fora da principal | em andamento (JVM, guardrail, check e e2e no emulador API 37; LiteLLM real, A32 e Play Console `verificar`) |
-| [0035](0035-crowdsourcing-voz-oi-lume.md) | Crowdsourcing de voz opt-in "oi, lume" (issue #75): página em Configurações, consentimento versionado (CC0 + áudio bruto privado por padrão), sessão de 5 positivos + 5 negativas parecidas + ambiente opcional, validação local/servidor, ZIP+manifesto sem PII, upload anônimo HTTPS só em primeiro plano, backend próprio atrás do NPM (zero billing; Blaze descartado), quarentena/moderação, exclusão por lote antes do snapshot, splits por contribuidor+aparelho+sessão e plano v6e | pendente — especificação aprovada na Fase 1; decisões abertas (licença, áudio bruto, backend/ingresso, moderação, testadores); implementação não iniciada |
+| [0035](0035-crowdsourcing-voz-oi-lume.md) | Crowdsourcing de voz opt-in "oi, lume" (issue #75): página própria em Configurações (grupo Lume, sem controles na principal), consentimento versionado (CC0 + áudio bruto privado por padrão), sessão de 5 positivos + 5 negativas parecidas + ambiente opcional, validação local/servidor, ZIP+manifesto sem PII, upload HTTPS anônimo em primeiro plano com Wi-Fi-only, backend próprio atrás do NPM (zero billing; Blaze descartado), quarentena/moderação, exclusão por lote antes do snapshot, splits por contribuidor+aparelho+sessão e plano v6e | em andamento — PR A (app) implementado (JVM, guardrail, previews/prints e U-21 no emulador API 37; A32, backend/PR B, política/Data Safety/Play Store PR C e cartões do usuário pendentes) |
 
 ¹ Wake surface em background e continuidade da conversa validadas no A32; tela bloqueada validada
 em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper tiny medida offline no
@@ -170,13 +170,15 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   conforme o design aprovado ([configuracoes.md](../design/configuracoes.md)); principal sem nenhum
   controle de escuta ("Sempre ouvindo", "Iniciar escuta", "Parar escuta"). LiteLLM real do seletor, A32 e screenshots da Play `verificar`.
   [ADR 0034](0034-configuracoes-hub-e-escuta.md).
-- **Crowdsourcing de voz "oi, lume"** (issue #75, Fase 1): especificação executável do piloto
-  opt-in (fluxo em Configurações, consentimento, manifesto sem PII, ZIP por lote, validação local
-  e servidor, backend próprio atrás do NPM sem billing, quarentena/moderação, exclusão por lote
-  antes do snapshot, splits por contribuidor+aparelho+sessão e plano v6e). Implementação não
-  iniciada; decisões abertas (licença CC0/CC-BY/uso interno, áudio bruto privado/público,
-  backend/ingresso, moderação, testadores).
-  [ADR 0035](0035-crowdsourcing-voz-oi-lume.md).
+- **Crowdsourcing de voz "oi, lume"** (issue #75, PR A): página opt-in em Configurações (grupo
+  Lume) com consentimento versionado, sessão guiada (5 "oi, lume" + 5 negativas + ambiente
+  opcional), revisão/regravar/apagar, validação local (nível/clipping/duração/VAD), ZIP + manifesto
+  sem PII, upload HTTPS anônimo em primeiro plano configurável (`VOICE_CONTRIBUTION_URL`) com opção
+  Wi-Fi-only, recibos e exclusão pelo app; constantes centralizadas CC0 + áudio bruto privado.
+  Testes JVM, guardrail, previews/prints (Creme/Maré) e U-21 no emulador API 37 verdes.
+  Backend/ingestão (PR B), política/Data Safety/Play Store (PR C + lead Lume), A32 e cartões do
+  usuário (`verificar`).
+  [ADR 0035](0035-crowdsourcing-voz-oi-lume.md), [docs/design/crowdsourcing.md](../design/crowdsourcing.md).
 
 - **Telemetria do pipeline de voz no Sentry** (`openchamber/feat-observabilidade-sentry`): porta
   `Telemetry` em `observability/` (no-op sem DSN, `safe()` nunca quebra o fluxo) com spans

@@ -69,6 +69,12 @@ android {
         }
 
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
+        // Piloto de crowdsourcing (ADR 0035 §7): endpoint HTTPS configurável por
+        // -PvoiceContributionUrl=... ou env VOICE_CONTRIBUTION_URL; vazio = desligado no build.
+        // É uma URL pública de upload (sem segredo); não fica hardcoded no repositório.
+        val voiceContributionUrl = providers.gradleProperty("voiceContributionUrl").orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv("VOICE_CONTRIBUTION_URL")?.trim().orEmpty()
+        buildConfigField("String", "VOICE_CONTRIBUTION_URL", buildConfigString(voiceContributionUrl))
     }
 
     buildTypes {

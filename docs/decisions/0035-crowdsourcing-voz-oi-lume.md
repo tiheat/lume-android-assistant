@@ -1,8 +1,14 @@
 # ADR 0035 — Crowdsourcing de voz "oi, lume": piloto opt-in, backend próprio e dados privados
 
-- **Status:** pendente — **especificação do piloto pronta para aprovação** (Fase 1 da issue
-  [#75](https://github.com/tiheat/lume-android-assistant/issues/75)); implementação no app e no
-  servidor não iniciada; decisões abertas na seção [14](#14-decisões-abertas-cartões)
+- **Status:** em andamento — **PR A (app) implementado no branch `openchamber/crowdsourcing-75`**:
+  página opt-in em Configurações, consentimento versionado, sessão guiada, validação local
+  (nível/clipping/duração/VAD), ZIP + manifesto sem PII, upload HTTPS anônimo configurável
+  (`VOICE_CONTRIBUTION_URL`) com Wi-Fi-only, recibos e exclusão pelo app; testes JVM e guardrail
+  verdes e teste instrumentado `VoiceContributionDeviceTest` (U-21) verde no emulador API 37;
+  execução no A32 e validação com áudio real `verificar`. Fase 1 (especificação) aprovada pelo lead em 26/12/2026 com os defaults
+  recomendados (CC0, áudio bruto privado, backend próprio atrás do NPM). **Pendente:** cartões do
+  usuário (seção 14), backend/ingestão (PR B, outro owner), política/Data Safety/Play Store (PR C
+  com o lead Lume) e validação em aparelho.
 - **Registrado em:** 26/12/2026
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
   voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6)
@@ -22,7 +28,21 @@
   [docs/legal/privacy-policy.md](../legal/privacy-policy.md),
   [docs/play-store/README.md](../play-store/README.md),
   [tools/wakeword/DATA_SOURCES.md](../../tools/wakeword/DATA_SOURCES.md),
-  [docs/decisions/0034-configuracoes-hub-e-escuta.md](0034-configuracoes-hub-e-escuta.md).
+  [docs/decisions/0034-configuracoes-hub-e-escuta.md](0034-configuracoes-hub-e-escuta.md),
+  [ContributionModels.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionModels.kt)
+  (política centralizada, roteiro, portas e modelos), [ContributionAnalyzer.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionAnalyzer.kt)
+  (validação local/VAD), [ContributionManifest.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionManifest.kt),
+  [ContributionZip.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionZip.kt),
+  [ContributionUploader.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionUploader.kt),
+  [ContributionPreferences.kt](../../app/src/main/java/com/tiago/androidassistant/data/ContributionPreferences.kt),
+  [AndroidContributionBackend.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/AndroidContributionBackend.kt),
+  [VoiceContributionPage.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/VoiceContributionPage.kt),
+  [VoiceContributionState.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/VoiceContributionState.kt),
+  [strings_contribution.xml](../../app/src/main/res/values/strings_contribution.xml),
+  [docs/design/crowdsourcing.md](../design/crowdsourcing.md), testes
+  `ContributionScriptTest`, `ContributionAnalyzerTest`, `ContributionManifestTest`,
+  `ContributionZipTest`, `ContributionUploaderTest`, `ContributionPreferencesTest`,
+  `VoiceContributionViewModelTest`, `VoiceContributionDeviceTest` (U-21).
   Infraestrutura do HA/NPM verificada só em leitura em 26/12/2026 (sem alterar servidor, sem copiar
   segredos).
 
@@ -286,10 +306,16 @@ privado) o texto já sai fechado nesses dois pontos.
 - `device.model`/`android_api` são técnicos (como no Sentry); **não** entram serial, `ANDROID_ID`,
   IMEI, operadora, localização, IP, nome, e-mail, conta, contatos, textos digitados, histórico,
   URL do servidor LLM, API key ou qualquer conteúdo das Configurações. `accepted_at` é UTC.
-- `clips` tem exatamente os IDs esperados do roteiro (`p1_near`..`n5_ligaluz` e `ambient`
-  opcional); `capture.path` fixo `kws_fanout`; nada de campo livre.
+- `clips` tem exatamente os 10 IDs obrigatórios do roteiro (`p1_near`..`n5_ligaluz`), em ordem; o
+  ambiente opcional vai no campo `ambient` (objeto do clipe ou `null`), como no exemplo acima;
+  `capture.path` fixo `kws_fanout`; nada de campo livre.
 - O app **não** embute chave de API nem segredo; um código de convite do piloto (opcional, só
   antiabuso, rotacionável no servidor e não secreto) pode ir em header `X-Pilot-Invite`.
+- No app, a URL base do endpoint é configurável no build por `-PvoiceContributionUrl=...` ou
+  variável `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`, vazio = recurso
+  indisponível); é injetável em testes/previews por `TestHooks.contributionUploader`/backend fake.
+  O `ContributionUploader` rejeita `http://` em release (ADR 0014), não segue redirects e não loga
+  corpo/cabeçalhos.
 
 ### Endpoint (contrato; implementação fora desta fase)
 
@@ -573,11 +599,24 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
 ## 15. Pendências (`verificar`)
 
 - Aprovação do lead para os cartões 1–6; então fechar o consentimento final e a política v1.3.
+- PR A (app) desta entrega: `mise run design-check` e testes JVM novos verdes; teste instrumentado
+  `VoiceContributionDeviceTest` (U-21) verde no emulador API 37; rodar no A32 (A32 estava com a tela
+  bloqueada na execução; o teste antigo `SettingsHubDeviceTest` também não abriu Activity nesse
+  estado) e validar os limiares locais/servidor com áudio real no A32 e em outro aparelho.
+- Rascunho local da sessão: nesta entrega o rascunho vive no `SettingsViewModel` (sobrevive à
+  rotação, à navegação e a erro/cancelamento de envio); persistir os clipes em `filesDir/contribute/draft`
+  para sobreviver à morte do processo não foi implementado (fica como `verificar`/próximo).
+- Backend/ingestão (PR B): endpoint HTTPS real, limites/rate limit, validação de zip/áudio/manifesto,
+  quarentena/moderação/snapshot e exclusão por lote; deploy no HA/NPM e ingresso externo
+  (Tailscale × Cloudflare Tunnel) fora desta fase.
+- Privacidade/Play Store (PR C + lead Lume): política v1.3 + `.html` regenerado, Data Safety,
+  textos/screenshots e revisão única antes do merge; Data Safety atual ainda diz que o app não
+  coleta áudio.
 - Configuração real do host/ingresso no NPM/HA (fora desta fase; só depois da aprovação): host
   `voz.<domínio-interno>` (ou nome escolhido), TLS wildcard, container/serviço, volume em
   `/share/lume-voice-pilot/`, cota/limites; testar de fora (Tailscale e/ou Cloudflare Tunnel).
 - Teste de campo dos limiares locais/servidor no A32 e em outro aparelho (não só emulador).
 - Validação de que o `allowBackup=false`/Keystore/Network Security Config continuam válidos sem
-  nova permissão (só `INTERNET`/`ACCESS_NETWORK_STATE`/`RECORD_AUDIO` já existentes; checar se
-  `ACCESS_WIFI_STATE` é necessário para Wi-Fi-only — preferir `ConnectivityManager` sem nova permissão).
+  nova permissão (só `INTERNET`/`ACCESS_NETWORK_STATE`/`RECORD_AUDIO` já existentes; Wi-Fi-only usa
+  `ConnectivityManager` sem nova permissão).
 - Atualizar `docs/play-store/` e Console após o merge; revisão de privacidade do lead.

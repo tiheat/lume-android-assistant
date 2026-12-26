@@ -21,6 +21,7 @@ import com.tiago.androidassistant.audio.wake.LegacyWakeModels
 import com.tiago.androidassistant.audio.wake.MicroWakeWordModel
 import com.tiago.androidassistant.audio.wake.MwwConfig
 import com.tiago.androidassistant.audio.wake.microWakeWordFactory
+import com.tiago.androidassistant.audio.contribution.ContributionUploader
 import com.tiago.androidassistant.core.AndroidAudioFocus
 import com.tiago.androidassistant.core.AndroidNetworkStatus
 import com.tiago.androidassistant.core.AssistantConfig
@@ -109,6 +110,14 @@ class AppContainer(context: Context) {
         get() = TestHooks.modelCatalog ?: liteLlmModelCatalog
 
     private val liteLlmModelCatalog by lazy { LiteLlmModelCatalogClient(cleartextPolicy = cleartextPolicy) }
+
+    /** Upload anônimo do piloto de voz (ADR 0035): endpoint configurável no build, sem segredo. */
+    val contributionUploader: ContributionUploader
+        get() = TestHooks.contributionUploader ?: defaultContributionUploader
+
+    private val defaultContributionUploader by lazy {
+        ContributionUploader(baseUrl = BuildConfig.VOICE_CONTRIBUTION_URL, cleartextPolicy = cleartextPolicy)
+    }
 
     val modelStore: ModelStore by lazy { ModelStore.create(appContext) }
 
