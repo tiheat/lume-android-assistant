@@ -44,6 +44,15 @@ def pcm_to_wav(samples: list[int]) -> bytes:
     return header + pcm
 
 
+def pcm_bytes(wav: bytes) -> bytes:
+    """PCM16 sem o cabeçalho RIFF de 44 bytes (o que o app hasheia)."""
+    return wav[44:]
+
+
+def pcm_sha256(wav: bytes) -> str:
+    return hashlib.sha256(pcm_bytes(wav)).hexdigest()
+
+
 def speech_samples(duration_ms: int = 700, seed: int = 1, amp: int = 9000) -> list[int]:
     n = duration_ms * SR // 1000
     rng = random.Random(seed)
@@ -93,8 +102,12 @@ def wav_clipped(duration_ms: int = 700, seed: int = 1) -> bytes:
 
 
 def wav_quiet(duration_ms: int = 700, seed: int = 1) -> bytes:
-    rng = random.Random(seed)
-    return pcm_to_wav([rng.randint(-20, 20) for _ in range(duration_ms * SR // 1000)])
+    # Pico ~-50 dBFS e RMS ~-53 dBFS: acima do silêncio (-60), mas "muito baixo".
+    n = duration_ms * SR // 1000
+    samples = [
+        int(100 * math.sin(2 * math.pi * 180.0 * i / SR)) for i in range(n)
+    ]
+    return pcm_to_wav(samples)
 
 
 def wav_noise(duration_ms: int = 700, seed: int = 1) -> bytes:
@@ -105,6 +118,25 @@ def wav_noise(duration_ms: int = 700, seed: int = 1) -> bytes:
 def wav_speech_ambient(seed: int = 1) -> bytes:
     # 3 s com fala predominante (para rejeitar ambiente com fala).
     samples = speech_samples(duration_ms=3000, seed=seed, amp=9000)
+    return pcm_to_wav(samples)
+
+
+def framed_wav(speech_frames: int, total_frames: int = 150, amp: int = 8000) -> bytes:
+    """150 quadros de 20 ms (3 s): silêncio + N quadros de tom + silêncio.
+
+    O VAD do app conta exatamente os N quadros de tom (db > -40 e >= threshold):
+    speech_frames=120 => 2400 ms (80% de 3000 ms).
+    """
+    if speech_frames > total_frames:
+        raise ValueError("speech_frames > total_frames")
+    frame_samples = SR * 20 // 1000  # 320
+    silent = total_frames - speech_frames
+    lead = min(20, silent)
+    tone = [
+        int(amp * math.sin(2 * math.pi * 180.0 * i / SR))
+        for i in range(speech_frames * frame_samples)
+    ]
+    samples = [0] * (lead * frame_samples) + tone + [0] * ((silent - lead) * frame_samples)
     return pcm_to_wav(samples)
 
 
@@ -145,7 +177,7 @@ def make_batch_parts(
                 "rms_dbfs": metrics["rms_dbfs"],
                 "clipped_ratio": metrics["clipped_ratio"],
                 "vad_speech_ms": metrics["vad_speech_ms"],
-                "sha256": hashlib.sha256(wav).hexdigest(),
+                "sha256": pcm_sha256(wav),
             }
         )
     ambient = None
@@ -165,7 +197,7 @@ def make_batch_parts(
             "rms_dbfs": metrics["rms_dbfs"],
             "clipped_ratio": metrics["clipped_ratio"],
             "vad_speech_ms": metrics["vad_speech_ms"],
-            "sha256": hashlib.sha256(wav).hexdigest(),
+            "sha256": pcm_sha256(wav),
         }
     manifest = {
         "schema_version": 1,

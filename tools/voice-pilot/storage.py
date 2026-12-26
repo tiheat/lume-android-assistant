@@ -25,7 +25,7 @@ DEFAULT_DATA_DIR = Path("~/.cache/lume-voice-pilot").expanduser()
 # Limites do contrato (ADR 0035, seção 7). Usamos MiB para os tamanhos de arquivo.
 MAX_ZIP_BYTES = 8 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 40 * 1024 * 1024
-MAX_WAV_BYTES = int(1.5 * 1024 * 1024)
+MAX_WAV_BYTES = 1_500_000  # igual a ContributionPolicy.MAX_WAV_BYTES do app
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_ENTRIES = 12
 MAX_COMPRESSION_RATIO = 50.0

@@ -38,8 +38,9 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
 - Arquivos e diretórios são criados com `0600`/`0700`. O ZIP em `quarantine/` tem nome próprio do
   servidor (`uuid4`); o `batch_id` do aparelho fica só no manifesto/banco.
 - `index.sqlite`: `batches` (estado, motivo, hashes, `snapshot_id`, `delete_token_hash`),
-  `clips` (métricas e SHA-256 dos WAVs), `deleted_clip_hashes` (dedupe pós-exclusão) e
-  `snapshots`. **Não existe coluna de IP**; o IP só vive em memória no rate limit do processo.
+  `clips` (métricas e SHA-256 do PCM16 dos clipes, como no app), `deleted_clip_hashes`
+  (dedupe pós-exclusão) e `snapshots`. **Não existe coluna de IP**; o IP só vive em memória no
+  rate limit do processo.
 - `delete_token` tem 256 bits aleatórios, aparece **uma única vez** na resposta `201` e só fica
   gravado como SHA-256. Token, corpo, áudio, transcrição e cabeçalhos não vão para logs.
 - **Retenção recomendada (operacional, fora do git):** `incoming/` órfão > 24 h é removido pelo
@@ -71,6 +72,12 @@ container fora do repo):
 | `LUME_VOICE_GLOBAL_CAP` | `200` | teto de lotes ativos (não excluídos) no SQLite; acima disso `503 UNAVAILABLE` |
 | `LUME_VOICE_INSTALL_DAY_LIMIT` | `10` | envios aceitos por `install_id` em 24 h (janela em memória) |
 | `LUME_VOICE_IP_HOUR_LIMIT` / `LUME_VOICE_IP_DAY_LIMIT` | `20` / `100` | envios aceitos por IP em 1 h / 24 h (memória, sem persistir IP) |
+
+No app, a URL base desse endpoint é configurável no build por
+`-PvoiceContributionUrl=https://voz.exemplo.interno` ou pela variável de ambiente
+`VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`; vazia = recurso de contribuição
+desligado). O app acrescenta `/v1/voice-contributions` à base e usa HTTPS em release; o
+`X-Pilot-Invite` é opcional (só é exigido se `LUME_VOICE_INVITE` estiver definido no servidor).
 
 Contrato:
 
@@ -156,7 +163,7 @@ JSON sem chaves duplicadas, sem `NaN`/`Infinity`, **sem campos extras**.
       "rms_dbfs": -17.9,
       "clipped_ratio": 0.0,
       "vad_speech_ms": 500,
-      "sha256": "<sha256 do wav>"
+      "sha256": "<sha256 do PCM16 (sem RIFF); o servidor aceita também o hash do WAV inteiro>"
     }
   ],
   "ambient": null
@@ -172,12 +179,12 @@ IDs/ordem/enums fixos (o app precisa usar exatamente estes nomes; `ambient` é o
 | 1 | `p1_near` | `positive` | `oi_lume` | `near` | perto, 0,3–5,0 s |
 | 2 | `p2_near` | `positive` | `oi_lume` | `near` | perto, 0,3–5,0 s |
 | 3 | `p3_near` | `positive` | `oi_lume` | `near` | perto, 0,3–5,0 s |
-| 4 | `p4_1m` | `positive` | `oi_lume` | `1m` | ~1 m, 0,3–5,0 s |
-| 5 | `p5_1m` | `positive` | `oi_lume` | `1m` | ~1 m, 0,3–5,0 s |
+| 4 | `p4_meter` | `positive` | `oi_lume` | `one_meter` | ~1 m, 0,3–5,0 s |
+| 5 | `p5_meter` | `positive` | `oi_lume` | `one_meter` | ~1 m, 0,3–5,0 s |
 | 6 | `n1_lume` | `negative` | `lume` | `near` | 0,3–5,0 s |
 | 7 | `n2_volume` | `negative` | `volume` | `near` | 0,3–5,0 s |
-| 8 | `n3_oiluma` | `negative` | `oi_luma` | `near` | 0,3–5,0 s |
-| 9 | `n4_oitudobem` | `negative` | `oi_tudo_bem` | `near` | 0,3–5,0 s |
+| 8 | `n3_luma` | `negative` | `oi_luma` | `near` | 0,3–5,0 s |
+| 9 | `n4_tudobem` | `negative` | `oi_tudo_bem` | `near` | 0,3–5,0 s |
 | 10 | `n5_ligaluz` | `negative` | `liga_a_luz` | `near` | 0,3–5,0 s |
 | opcional | `ambient` | `ambient` | `ambient` | `ambient` | 2,5–3,5 s |
 
@@ -189,13 +196,20 @@ IDs/ordem/enums fixos (o app precisa usar exatamente estes nomes; `ambient` é o
   piloto `oi_lume_v3` + `d54134d4b0667eb02ce2842b981059c737439cde251ae07d56b6a9bc71336706`.
 - `ambient` pode ser `null`; quando presente, `clips` continua com exatamente os 10 clipes.
 - Cada WAV: cabeçalho RIFF/WAVE mínimo de 44 bytes (`fmt ` PCM, 16 kHz, mono, 16-bit), sem chunks
-  extras/bytes no fim, ≤ 1,5 MiB; SHA-256 precisa bater com o manifesto. O servidor recalcula
-  duração, `peak_dbfs`, `rms_dbfs`, `clipped_ratio` e VAD por energia (janelas de 10 ms; piso de
-  ruído adaptativo) e exige: fala com pico ≥ −40 dBFS, RMS ≥ −50 dBFS, `clipped_ratio < 1%`,
-  VAD ≥ 200 ms e ≤ 4,8 s; ambiente com RMS ≥ −60 dBFS, `< 1%` clipping e VAD ≤ 50% da duração
-  (fala predominante rejeita). Tolerâncias contra o manifesto: duração ±100 ms, pico/RMS ±1 dB,
-  `clipped_ratio` ±0,01 e VAD ±100 ms. O app deve gerar o VAD compatível ou margem dentro dessas
-  tolerâncias; o VAD do servidor é o de energia (stdlib, sem Silero).
+  extras/bytes no fim, ≤ 1.500.000 bytes; o SHA-256 do clipe precisa bater com o manifesto. O app
+  (`ContributionAnalyzer.kt`) calcula o SHA-256 sobre o **PCM16 sem o cabeçalho RIFF** e arredonda
+  as métricas; o servidor replica o algoritmo: duração truncada em ms
+  (`size*1000/16000`), clipping `|x| >= 32112`, `peak_dbfs`/`rms_dbfs` com 1 casa e
+  `clipped_ratio` com 4 casas. O VAD de energia usa quadros de 20 ms (320 amostras),
+  `frames = size/320`, piso no índice `int(frames*0.1)` da lista ordenada de dB,
+  `threshold = min(max(piso+8, -55), pico-10)` com mínimo `-70`, conta quadros com
+  `db >= threshold` **e** `db > -40 dBFS`, e retorna `speechFrames*20`. O hash do WAV inteiro
+  também é aceito para compatibilidade, normalizado para o SHA do PCM no índice.
+  Regras de qualidade do app: fala rejeita `peak <= -60` ou `rms <= -60` (silêncio), `peak < -40`
+  ou `rms < -50` (muito baixo), clipping ≥ 1% e VAD < 200 ms (não há teto superior de VAD no
+  app); ambiente exige 2,5–3,5 s, rejeita `rms <= -60 dBFS`, clipping ≥ 1% e fala predominante
+  quando `vad_speech_ms*100 > duration_ms*80`. Tolerâncias contra o manifesto apenas para
+  arredondamento: duração ±100 ms, pico/RMS ±1 dB, `clipped_ratio` ±0,0001 e VAD ±100 ms.
 - Manifesto/hash/áudio inválidos em `ingest.py` viram `rejected` com motivo curto
   (`bad_zip:...`, `bad_manifest:...`, `bad_audio:...`, `duplicate_clip`). Duplicatas têm o corpo
   apagado imediatamente (só hashes ficam no índice).

@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import sys
 import unittest
 import uuid
@@ -57,7 +59,7 @@ class ValidateTests(unittest.TestCase):
         m = copy.deepcopy(manifest); m["capture"]["path"] = "other"; cases.append(("BAD_MANIFEST", "capture_enum", m))
         m = copy.deepcopy(manifest); m["wake_model"]["name"] = "outro_modelo"; cases.append(("BAD_MANIFEST", "wake_model", m))
         m = copy.deepcopy(manifest); m["wake_model"]["sha256"] = "0" * 64; cases.append(("BAD_MANIFEST", "wake_model", m))
-        m = copy.deepcopy(manifest); m["clips"][0]["condition"] = "1m"; cases.append(("BAD_MANIFEST", "clip_enum", m))
+        m = copy.deepcopy(manifest); m["clips"][0]["condition"] = "far"; cases.append(("BAD_MANIFEST", "clip_enum", m))
         m = copy.deepcopy(manifest); m["clips"][0], m["clips"][1] = m["clips"][1], m["clips"][0]
         cases.append(("BAD_MANIFEST", "clip_id", m))
         m = copy.deepcopy(manifest); m["clips"][0]["duration_ms"] = 5200; cases.append(("BAD_MANIFEST", "clip_duration", m))
@@ -188,11 +190,20 @@ class ValidateTests(unittest.TestCase):
 
     def test_recalculated_metric_tolerances(self):
         manifest, files = helpers.make_batch_parts(key="tol")
+
+        def vad_out_of_tolerance(m):
+            clip = m["clips"][0]
+            actual = clip["vad_speech_ms"]
+            dropdown = actual - 101 if actual >= 101 else actual + 101
+            if dropdown > clip["duration_ms"]:
+                raise AssertionError("fixture sem espaço para +101ms de VAD")
+            clip["vad_speech_ms"] = dropdown
+
         cases = [
             ("duration_mismatch", lambda m: m["clips"][0].__setitem__("duration_ms", m["clips"][0]["duration_ms"] + 101)),
             ("peak_mismatch", lambda m: m["clips"][0].__setitem__("peak_dbfs", min(0.0, m["clips"][0]["peak_dbfs"] + 1.2))),
             ("rms_mismatch", lambda m: m["clips"][0].__setitem__("rms_dbfs", m["clips"][0]["rms_dbfs"] + 1.2)),
-            ("vad_mismatch", lambda m: m["clips"][0].__setitem__("vad_speech_ms", m["clips"][0]["vad_speech_ms"] + 101)),
+            ("vad_mismatch", vad_out_of_tolerance),
         ]
         for reason, mutate in cases:
             with self.subTest(reason=reason):
@@ -205,6 +216,119 @@ class ValidateTests(unittest.TestCase):
         m["clips"][0]["clipped_ratio"] = 0.02
         data = helpers.build_zip(m, files)
         self.assert_code("BAD_AUDIO", lambda: validate.validate_zip_bytes(data), "clipped_mismatch")
+
+        # Tolerância só de arredondamento: 0,0001 no clipped_ratio é aceito; 0,001 não.
+        m = copy.deepcopy(manifest)
+        m["clips"][0]["clipped_ratio"] = 0.0001
+        self.assertEqual(
+            validate.validate_zip_bytes(helpers.build_zip(m, files))["clips"][0]["clipped_ratio"],
+            0.0,
+        )
+        m = copy.deepcopy(manifest)
+        m["clips"][0]["clipped_ratio"] = 0.001
+        data = helpers.build_zip(m, files)
+        self.assert_code("BAD_AUDIO", lambda: validate.validate_zip_bytes(data), "clipped_mismatch")
+
+    def test_app_vad_20ms_frames_and_ambient_80_percent_rule(self):
+        # 150 quadros de 20 ms = 3000 ms. Cada quadro de tom conta como fala no VAD do app.
+        for speech_frames in (100, 120, 121):
+            with self.subTest(speech_frames=speech_frames):
+                wav = helpers.framed_wav(speech_frames, total_frames=150)
+                stats = validate.analyze_wav(wav)
+                self.assertEqual(stats["duration_ms"], 3000)
+                self.assertEqual(stats["vad_speech_ms"], speech_frames * 20)
+                self.assertEqual(stats["clipped_ratio"], 0.0)
+                self.assertGreater(stats["rms_dbfs"], -60.0)
+                if speech_frames <= 120:
+                    # 80% exatos ainda é aceito (vad*100 > duration*80 é estrito).
+                    metrics = validate.validate_clip_audio(wav, validate.AMBIENT_SPEC)
+                    self.assertEqual(metrics["vad_speech_ms"], speech_frames * 20)
+                else:
+                    self.assert_code(
+                        "BAD_AUDIO",
+                        lambda w=wav: validate.validate_clip_audio(w, validate.AMBIENT_SPEC),
+                        "ambient_speech_predominant",
+                    )
+
+        # <= -60 dBFS RMS no ambiente rejeita (inclusive exatamente -60.0).
+        silent = helpers.pcm_to_wav([0] * (3000 * 16))
+        self.assert_code(
+            "BAD_AUDIO",
+            lambda: validate.validate_clip_audio(silent, validate.AMBIENT_SPEC),
+            "ambient_silence",
+        )
+
+    def test_app_stats_rounding_clipping_and_truncated_duration(self):
+        # clipping usa |x| >= 32112 (não 32113) e ratio arredondada a 4 casas.
+        n = 320 * 150  # 3000 ms
+        base = [0] * n
+        # 48 amostras >= 32112 em 48000 = 0.0010; 32111 não conta.
+        for i in range(20):
+            base[i] = 32112
+            base[100 + i] = -32112
+        for i in range(100):
+            base[200 + i] = 32111
+        stats = validate.analyze_wav(helpers.pcm_to_wav(base))
+        self.assertEqual(stats["clipped_ratio"], 0.0008)  # 40/48000 = 0.000833 -> 0.0008
+        self.assertEqual(stats["duration_ms"], 3000)
+        # Duração truncada em ms: 4801 amostras => 300 ms (e não 300.0625).
+        short = helpers.pcm_to_wav([0] * 4801)
+        self.assertEqual(validate.analyze_wav(short)["duration_ms"], 300)
+        # peak/rms arredondados a 1 casa.
+        tone = helpers.wav_speech(duration_ms=700, seed=3)
+        stats2 = validate.analyze_wav(tone)
+        self.assertEqual(stats2["peak_dbfs"], round(stats2["peak_dbfs"], 1))
+        self.assertEqual(stats2["rms_dbfs"], round(stats2["rms_dbfs"], 1))
+        self.assertEqual(stats2["clipped_ratio"], round(stats2["clipped_ratio"], 4))
+
+    def test_app_exact_manifest_and_wav_compatibility(self):
+        # Fixture no formato exato do app: IDs/condições canônicos, VAD 20ms,
+        # peak/rms 1 casa, clipped 4 casas e SHA-256 do PCM (sem RIFF).
+        manifest, files = helpers.make_batch_parts(key="app-exact", seed=21, include_ambient=True)
+        for key, expected in {
+            "p1_near": ("positive", "oi_lume", "near"),
+            "p4_meter": ("positive", "oi_lume", "one_meter"),
+            "p5_meter": ("positive", "oi_lume", "one_meter"),
+            "n3_luma": ("negative", "oi_luma", "near"),
+            "n4_tudobem": ("negative", "oi_tudo_bem", "near"),
+            "n5_ligaluz": ("negative", "liga_a_luz", "near"),
+        }.items():
+            clip = next(c for c in manifest["clips"] if c["id"] == key)
+            self.assertEqual((clip["kind"], clip["phrase_id"], clip["condition"]), expected)
+        self.assertEqual(manifest["ambient"]["id"], "ambient")
+        self.assertEqual(manifest["ambient"]["condition"], "ambient")
+        for clip in manifest["clips"] + [manifest["ambient"]]:
+            wav = files[clip["file"]]
+            self.assertEqual(clip["sha256"], hashlib.sha256(wav[44:]).hexdigest())
+            self.assertEqual(clip["sha256"], helpers.pcm_sha256(wav))
+            stats = validate.analyze_wav(wav)
+            for metric in ("duration_ms", "peak_dbfs", "rms_dbfs", "clipped_ratio", "vad_speech_ms"):
+                self.assertEqual(clip[metric], stats[metric], f"{clip['id']} {metric}")
+
+        # Serialização com a mesma ordem de chaves do ContributionManifest do app.
+        raw = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        data = helpers.build_zip(None, files, manifest_raw=raw)
+        result = validate.validate_zip_bytes(data)
+        self.assertEqual(result["manifest"]["wake_model"]["name"], "oi_lume_v3")
+        self.assertEqual(result["manifest"]["consent"]["license"], "CC0-1.0")
+        self.assertEqual(result["manifest"]["capture"]["path"], "kws_fanout")
+        self.assertEqual(result["clips"][0]["id"], "p1_near")
+        self.assertEqual(result["clips"][3]["condition"], "one_meter")
+        self.assertEqual(result["ambient"]["id"], "ambient")
+        self.assertEqual(result["clips"][0]["sha256"], helpers.pcm_sha256(files["clips/p1_near.wav"]))
+
+    def test_silence_and_too_quiet_are_rejected(self):
+        zero = helpers.pcm_to_wav([0] * 11200)
+        self.assert_code(
+            "BAD_AUDIO",
+            lambda: validate.validate_clip_audio(zero, validate.CLIP_SPECS[0]),
+            "silence",
+        )
+        self.assert_code(
+            "BAD_AUDIO",
+            lambda: validate.validate_clip_audio(helpers.wav_quiet(), validate.CLIP_SPECS[0]),
+            "too_quiet",
+        )
 
     def test_validate_zip_file(self):
         import tempfile

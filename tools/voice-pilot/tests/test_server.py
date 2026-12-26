@@ -77,11 +77,14 @@ class ServerTests(unittest.TestCase):
 
     def test_post_valid_201_atomic_storage_metadata_without_ip_or_plain_token(self):
         root = helpers.temp_data_dir(self)
+        # Fixture no formato exato do app (IDs/condições canônicos, VAD 20 ms,
+        # métricas arredondadas e SHA-256 do PCM): POST sem convite (desligado por padrão).
         data = helpers.make_valid_batch(key="srv-ok")
         with serve(root) as port:
             status, headers, raw = post_zip(port, data)
             self.assertEqual(status, 201, raw)
             payload = json.loads(raw)
+            self.assertEqual(set(payload.keys()), {"batch_id", "delete_token"})
             self.assertEqual(payload["batch_id"], helpers.det_uuid("batch:srv-ok"))
             self.assertGreaterEqual(len(payload["delete_token"]), 32)
             self.assertEqual(headers.get("Cache-Control"), "no-store")

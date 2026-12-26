@@ -36,8 +36,9 @@ SAMPLE_RATE_HZ = 16000
 CHANNELS = 1
 BITS_PER_SAMPLE = 16
 BYTES_PER_SAMPLE = 2
-FRAME_MS = 10
-VAD_FRAME_SAMPLES = SAMPLE_RATE_HZ * FRAME_MS // 1000  # 160
+FRAME_MS = 20
+VAD_FRAME_SAMPLES = SAMPLE_RATE_HZ * FRAME_MS // 1000  # 320
+CLIP_SAMPLE = 32112  # 0.98 * 32767, igual ao ContributionAnalyzer do app
 
 CONSENT_VERSION = "piloto-2026-12-26-v1"
 ACCEPTED_CONSENT_VERSIONS = frozenset({CONSENT_VERSION})
@@ -53,29 +54,30 @@ MIN_PHRASE_MS = 300
 MIN_AMBIENT_MS = 2500
 MAX_AMBIENT_MS = 3500
 MIN_VAD_SPEECH_MS = 200
-MAX_VAD_SPEECH_MS = 4800
 MAX_CLIPPED_RATIO = 0.01
 SPEECH_MIN_PEAK_DBFS = -40.0
 SPEECH_MIN_RMS_DBFS = -50.0
+SPEECH_SILENCE_DBFS = -60.0
 AMBIENT_MIN_RMS_DBFS = -60.0
+AMBIENT_MAX_SPEECH_PERCENT = 80
 SILENCE_DBFS = -120.0
 TOL_DURATION_MS = 100.0
 TOL_DBFS = 1.0
-TOL_CLIPPED_RATIO = 0.01
+TOL_CLIPPED_RATIO = 0.0001
 TOL_VAD_MS = 100.0
 
-# Roteiro fixo (ADR 0035 §6): 3 positivos perto, 2 a ~1 m, 5 negativas.
-# A ordem dos ids é fixa no manifesto e no ZIP.
+# Roteiro fixo (ADR 0035 §6), idêntico ao ContributionScript do app:
+# 3 positivos perto, 2 a ~1 m, 5 negativas e ambiente opcional no campo top-level.
 CLIP_SPECS: tuple[dict[str, str], ...] = (
     {"id": "p1_near", "kind": "positive", "phrase_id": "oi_lume", "condition": "near"},
     {"id": "p2_near", "kind": "positive", "phrase_id": "oi_lume", "condition": "near"},
     {"id": "p3_near", "kind": "positive", "phrase_id": "oi_lume", "condition": "near"},
-    {"id": "p4_1m", "kind": "positive", "phrase_id": "oi_lume", "condition": "1m"},
-    {"id": "p5_1m", "kind": "positive", "phrase_id": "oi_lume", "condition": "1m"},
+    {"id": "p4_meter", "kind": "positive", "phrase_id": "oi_lume", "condition": "one_meter"},
+    {"id": "p5_meter", "kind": "positive", "phrase_id": "oi_lume", "condition": "one_meter"},
     {"id": "n1_lume", "kind": "negative", "phrase_id": "lume", "condition": "near"},
     {"id": "n2_volume", "kind": "negative", "phrase_id": "volume", "condition": "near"},
-    {"id": "n3_oiluma", "kind": "negative", "phrase_id": "oi_luma", "condition": "near"},
-    {"id": "n4_oitudobem", "kind": "negative", "phrase_id": "oi_tudo_bem", "condition": "near"},
+    {"id": "n3_luma", "kind": "negative", "phrase_id": "oi_luma", "condition": "near"},
+    {"id": "n4_tudobem", "kind": "negative", "phrase_id": "oi_tudo_bem", "condition": "near"},
     {"id": "n5_ligaluz", "kind": "negative", "phrase_id": "liga_a_luz", "condition": "near"},
 )
 AMBIENT_SPEC: dict[str, str] = {
@@ -519,114 +521,117 @@ def _decode_wav(data: bytes) -> array.array:
     return samples
 
 
-def _round_metrics(raw: dict[str, float]) -> dict[str, Any]:
-    return {
-        "duration_ms": int(round(raw["duration_ms"])),
-        "peak_dbfs": round(raw["peak_dbfs"], 3),
-        "rms_dbfs": round(raw["rms_dbfs"], 3),
-        "clipped_ratio": round(raw["clipped_ratio"], 6),
-        "vad_speech_ms": int(round(raw["vad_speech_ms"])),
-    }
+def _round1(value: float) -> float:
+    return round(value * 10.0) / 10.0
 
 
-def _flatten_samples(samples: array.array) -> list[int]:
-    return samples.tolist()
+def _round4(value: float) -> float:
+    return round(value * 10_000.0) / 10_000.0
 
 
-def _vad_speech_ms(samples: array.array) -> float:
+def _dbfs(linear: float) -> float:
+    return SILENCE_DBFS if linear <= 1e-6 else 20.0 * math.log10(linear)
+
+
+def _vad_speech_ms(samples: array.array) -> int:
+    """VAD por energia idêntico ao ContributionAnalyzer.speechMs do app.
+
+    Quadros de 20 ms (320 amostras); frames = size // 320; piso no índice
+    int(frames * 0.1) da lista ordenada; threshold = min(max(piso + 8, -55), pico - 10)
+    limitado a >= -70; conta quadros com db >= threshold E db > -40 dBFS.
+    """
     n = len(samples)
-    if n == 0:
-        return 0.0
+    if n < VAD_FRAME_SAMPLES:
+        return 0
+    frames = n // VAD_FRAME_SAMPLES
     dbs: list[float] = []
-    lengths: list[int] = []
-    for start in range(0, n, VAD_FRAME_SAMPLES):
-        frame = samples[start : start + VAD_FRAME_SAMPLES]
-        m = len(frame)
-        ss = sum(x * x for x in frame)
-        if ss == 0:
-            db = SILENCE_DBFS
-        else:
-            rms = math.sqrt(ss / m) / 32768.0
-            db = 20.0 * math.log10(rms) if rms > 0 else SILENCE_DBFS
+    peak = -120.0
+    for i in range(frames):
+        start = i * VAD_FRAME_SAMPLES
+        total = 0.0
+        for j in range(start, start + VAD_FRAME_SAMPLES):
+            f = samples[j] / 32768.0
+            total += f * f
+        db = _dbfs(math.sqrt(total / VAD_FRAME_SAMPLES))
         dbs.append(db)
-        lengths.append(m)
+        if db > peak:
+            peak = db
     ordered = sorted(dbs)
-    floor = ordered[max(0, int(0.01 * (len(ordered) - 1)))]
-    threshold = max(SPEECH_MIN_RMS_DBFS, floor + 8.0)
-    active_ms = 0.0
-    for db, m in zip(dbs, lengths):
-        if db > threshold:
-            active_ms += m * 1000.0 / SAMPLE_RATE_HZ
-    return active_ms
+    floor_index = int(frames * 0.1)
+    floor_index = max(0, min(floor_index, frames - 1))
+    floor = ordered[floor_index]
+    threshold = min(max(floor + 8.0, -55.0), peak - 10.0)
+    threshold = max(threshold, -70.0)
+    speech_frames = 0
+    for db in dbs:
+        if db >= threshold and db > -40.0:
+            speech_frames += 1
+    return speech_frames * FRAME_MS
 
 
-def _compute_metrics(data: bytes) -> dict[str, float]:
-    samples = _decode_wav(data)
+def _app_stats(samples: array.array) -> dict[str, Any]:
+    """Métricas arredondadas exatamente como ContributionAnalyzer.stats do app."""
     n = len(samples)
-    flat = _flatten_samples(samples)
-    peak_abs = max(abs(x) for x in flat)
-    if peak_abs == 0:
-        peak_dbfs = SILENCE_DBFS
-    else:
-        peak_dbfs = 20.0 * math.log10(peak_abs / 32768.0)
-    sum_sq = sum(x * x for x in flat)
-    if sum_sq == 0:
-        rms_dbfs = SILENCE_DBFS
-    else:
-        rms_dbfs = 10.0 * math.log10((sum_sq / n) / (32768.0**2))
-    clip_threshold = math.ceil(0.98 * 32768.0)  # 32113
-    clipped = sum(1 for x in flat if abs(x) >= clip_threshold) / n
-    duration_ms = n * 1000.0 / SAMPLE_RATE_HZ
-    duration_s = n / SAMPLE_RATE_HZ
-    vad_ms = _vad_speech_ms(samples)
+    duration_ms = (n * 1000) // SAMPLE_RATE_HZ
+    peak = 0
+    clipped = 0
+    sum_sq = 0.0
+    for s in samples:
+        a = -s if s < 0 else s
+        if a > peak:
+            peak = a
+        if a >= CLIP_SAMPLE:
+            clipped += 1
+        f = s / 32768.0
+        sum_sq += f * f
+    peak_linear = peak / 32768.0
+    rms_linear = math.sqrt(sum_sq / n) if n else 0.0
     return {
-        "samples": float(n),
         "duration_ms": duration_ms,
-        "duration_s": duration_s,
-        "peak_dbfs": peak_dbfs,
-        "rms_dbfs": rms_dbfs,
-        "clipped_ratio": clipped,
-        "vad_speech_ms": vad_ms,
+        "peak_dbfs": _round1(_dbfs(peak_linear)),
+        "rms_dbfs": _round1(_dbfs(rms_linear)),
+        "clipped_ratio": _round4(clipped / n if n else 0.0),
+        "vad_speech_ms": _vad_speech_ms(samples),
     }
 
 
 def analyze_wav(data: bytes) -> dict[str, Any]:
-    """Decodifica/mede um WAV PCM16 16 kHz mono e devolve métricas arredondadas."""
-    return _round_metrics(_compute_metrics(data))
+    """Decodifica/mede um WAV PCM16 16 kHz mono com as métricas do app."""
+    return _app_stats(_decode_wav(data))
 
 
 def validate_clip_audio(
     data: bytes, spec: dict[str, str], claimed: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Valida cabeçalho/duração/qualidade/VAD e confere o manifesto com tolerâncias."""
-    raw = _compute_metrics(data)
-    duration_ms = raw["duration_ms"]
-    duration_s = raw["duration_s"]
-    peak = raw["peak_dbfs"]
-    rms = raw["rms_dbfs"]
-    clipped = raw["clipped_ratio"]
-    vad = raw["vad_speech_ms"]
+    """Valida cabeçalho/duração/qualidade/VAD do app e confere o manifesto."""
+    stats = analyze_wav(data)
+    duration_ms = stats["duration_ms"]
+    peak = stats["peak_dbfs"]
+    rms = stats["rms_dbfs"]
+    clipped = stats["clipped_ratio"]
+    vad = stats["vad_speech_ms"]
 
     if spec["kind"] == "ambient":
-        if not (MIN_AMBIENT_MS / 1000.0 <= duration_s <= MAX_AMBIENT_MS / 1000.0):
+        if duration_ms < MIN_AMBIENT_MS or duration_ms > MAX_AMBIENT_MS:
             _fail("BAD_AUDIO", "ambient_duration")
-        if rms < AMBIENT_MIN_RMS_DBFS:
+    else:
+        if duration_ms < MIN_PHRASE_MS or duration_ms > MAX_PHRASE_MS:
+            _fail("BAD_AUDIO", "duration_out_of_range")
+    if clipped >= MAX_CLIPPED_RATIO:
+        _fail("BAD_AUDIO", "clipped")
+
+    if spec["kind"] == "ambient":
+        if rms <= AMBIENT_MIN_RMS_DBFS:
             _fail("BAD_AUDIO", "ambient_silence")
-        if clipped >= MAX_CLIPPED_RATIO:
-            _fail("BAD_AUDIO", "clipped")
-        if vad > duration_ms * 0.5:
+        if duration_ms > 0 and vad * 100 > duration_ms * AMBIENT_MAX_SPEECH_PERCENT:
             _fail("BAD_AUDIO", "ambient_speech_predominant")
     else:
-        if not (MIN_PHRASE_MS / 1000.0 <= duration_s <= MAX_PHRASE_MS / 1000.0):
-            _fail("BAD_AUDIO", "duration_out_of_range")
+        if peak <= SPEECH_SILENCE_DBFS or rms <= SPEECH_SILENCE_DBFS:
+            _fail("BAD_AUDIO", "silence")
         if peak < SPEECH_MIN_PEAK_DBFS or rms < SPEECH_MIN_RMS_DBFS:
             _fail("BAD_AUDIO", "too_quiet")
-        if clipped >= MAX_CLIPPED_RATIO:
-            _fail("BAD_AUDIO", "clipped")
         if vad < MIN_VAD_SPEECH_MS:
             _fail("BAD_AUDIO", "no_speech")
-        if vad > MAX_VAD_SPEECH_MS:
-            _fail("BAD_AUDIO", "speech_too_long")
 
     if claimed is not None:
         if abs(float(claimed["duration_ms"]) - duration_ms) > TOL_DURATION_MS:
@@ -640,7 +645,7 @@ def validate_clip_audio(
         if abs(float(claimed["vad_speech_ms"]) - vad) > TOL_VAD_MS:
             _fail("BAD_AUDIO", "vad_mismatch")
 
-    return _round_metrics(raw)
+    return dict(stats)
 
 
 def validate_zip_bytes(data: bytes) -> dict[str, Any]:
@@ -656,16 +661,21 @@ def validate_zip_bytes(data: bytes) -> dict[str, Any]:
         ):
             file_path = f"clips/{spec['id']}.wav"
             raw = _read_entry(zf, by_name[file_path], MAX_WAV_BYTES, "BAD_AUDIO", "wav_too_large")
-            if hashlib.sha256(raw).hexdigest() != record["sha256"]:
-                _fail("BAD_AUDIO", "wav_sha_mismatch")
             metrics = validate_clip_audio(raw, spec, record)
+            # O app calcula SHA-256 sobre o PCM16 (sem o cabeçalho RIFF de 44 bytes).
+            # O hash do WAV inteiro também é aceito por compatibilidade com o texto do ADR,
+            # mas o índice/hashes canônicos guardam o SHA do PCM.
+            pcm_sha = hashlib.sha256(raw[44:]).hexdigest()
+            wav_sha = hashlib.sha256(raw).hexdigest()
+            if record["sha256"] not in (pcm_sha, wav_sha):
+                _fail("BAD_AUDIO", "wav_sha_mismatch")
             out = {
                 "id": spec["id"],
                 "kind": spec["kind"],
                 "phrase_id": spec["phrase_id"],
                 "condition": spec["condition"],
                 "file": file_path,
-                "sha256": record["sha256"],
+                "sha256": pcm_sha,
                 **metrics,
             }
             if spec["kind"] == "ambient":
