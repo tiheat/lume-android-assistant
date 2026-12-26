@@ -30,7 +30,14 @@ def ts(dt: datetime) -> float:
     return dt.timestamp()
 
 
-def add_batch(root: Path, key: str, seed: int, *, include_ambient: bool = False) -> tuple[str, str]:
+def add_batch(
+    root: Path,
+    key: str,
+    seed: int,
+    *,
+    include_ambient: bool = False,
+    received_at: str = "2026-12-01T00:00:00Z",
+) -> tuple[str, str]:
     manifest, files = helpers.make_batch_parts(key=key, seed=seed, include_ambient=include_ambient)
     data = helpers.build_zip(manifest, files)
     light = validate.read_manifest_from_zip(data)
@@ -41,7 +48,7 @@ def add_batch(root: Path, key: str, seed: int, *, include_ambient: bool = False)
         hashlib.sha256(data).hexdigest(),
         data,
         storage.token_hash(token),
-        received_at="2026-12-01T00:00:00Z",
+        received_at=received_at,
     )
     return light["batch_id"], token
 
@@ -169,7 +176,7 @@ class CleanupTests(unittest.TestCase):
         for name in ("snapshot.json", "index.json", "splits.json", "SHA256SUMS"):
             p = snap_dir / name
             meta_before[name] = (p.read_bytes(), stat.S_IMODE(p.stat().st_mode))
-        # manifesto original de um lote para conferir cópia exata
+        # manifesto bruto do ZIP para conferir que a cópia salva é sanitizada
         import zipfile
 
         with zipfile.ZipFile(approved_files[0]) as zf:
@@ -207,14 +214,27 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(p.stat().st_mode), mode_before, name)
         self.assertEqual(stat.S_IMODE(snap_dir.stat().st_mode), 0o555)
         self.assertEqual(stat.S_IMODE((snap_dir / "batches").stat().st_mode), 0o555)
-        # Manifestos originais preservados fora do snapshot (sem áudio).
+        # Manifesto sanitizado preservado fora do snapshot (sem áudio/identificadores diretos).
         manifests_dir = root / "manifests"
         self.assertEqual(len(list(manifests_dir.glob("*.json"))), 4)
         self.assertEqual(stat.S_IMODE(manifests_dir.stat().st_mode), 0o700)
         preserved = manifests_dir / f"{first_batch_id}.json"
         self.assertTrue(preserved.is_file())
-        self.assertEqual(preserved.read_bytes(), original_manifest)
+        preserved_obj = json.loads(preserved.read_text())
+        expected_sanitized = cleanup.sanitize_manifest(json.loads(original_manifest))
+        self.assertEqual(preserved_obj, expected_sanitized)
+        self.assertNotEqual(preserved.read_bytes(), original_manifest)
+        for removed_key in ("install_id", "session_id", "device"):
+            self.assertNotIn(removed_key, preserved_obj)
+        self.assertEqual(set(preserved_obj["consent"].keys()), {"version", "license"})
+        self.assertEqual(preserved_obj["consent"]["version"], "piloto-2026-12-26-v1")
+        self.assertEqual(preserved_obj["consent"]["license"], "CC0-1.0")
+        for kept_key in ("schema_version", "batch_id", "app", "wake_model", "capture", "clips", "ambient"):
+            self.assertIn(kept_key, preserved_obj)
         self.assertEqual(stat.S_IMODE(preserved.stat().st_mode), 0o600)
+        self.assertEqual(s2["metadata_expired"], False)
+        self.assertEqual(s2["metadata_cutoff"], "2028-09-01T00:00:00Z")
+        self.assertEqual(s2["approved_metadata_anonymized"], 4)
 
         conn = storage.connect(root)
         try:
@@ -223,7 +243,16 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM batches WHERE state='approved'").fetchone()[0], 4)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips").fetchone()[0], 40)
             for row in conn.execute("SELECT * FROM batches WHERE state='approved'").fetchall():
+                self.assertEqual(row["state"], "approved")
                 self.assertIsNotNone(row["zip_sha256"])
+                self.assertIsNotNone(row["received_at"])
+                # Anonimização pós-piloto+90d no SQLite, preservando consentimento/hashes/estado.
+                self.assertEqual(row["install_id"], "")
+                self.assertEqual(row["session_id"], "")
+                self.assertIsNone(row["device_model"])
+                self.assertIsNone(row["android_api"])
+                self.assertEqual(row["consent_version"], "piloto-2026-12-26-v1")
+                self.assertEqual(row["consent_license"], "CC0-1.0")
             # metadata continua listando os lotes/hashes (snapshot imutável em metadados)
             index = json.loads((snap_dir / "index.json").read_text())
             self.assertEqual(len(index["batches"]), 3)
@@ -241,6 +270,114 @@ class CleanupTests(unittest.TestCase):
 
         # DELETE continua bloqueado antes do snapshot expirar (não foi tocado).
         self.assertEqual(storage.delete_batch(root, ids[0], tokens[0]), "snapshotted")
+
+    def test_quarantine_expires_30_days_and_post_pilot_purges_remaining(self):
+        root = helpers.temp_data_dir(self)
+        old_id, _ = add_batch(root, "q-old", seed=40, received_at="2026-11-01T00:00:00Z")
+        new_id, _ = add_batch(root, "q-new", seed=41, received_at="2026-12-10T00:00:00Z")
+        ingest.run_ingest(root, now="2026-12-20T00:00:00Z")
+        conn = storage.connect(root)
+        try:
+            old_storage = conn.execute("SELECT storage_id FROM batches WHERE batch_id=?", (old_id,)).fetchone()["storage_id"]
+            new_storage = conn.execute("SELECT storage_id FROM batches WHERE batch_id=?", (new_id,)).fetchone()["storage_id"]
+        finally:
+            conn.close()
+        old_zip = root / "quarantine" / f"{old_storage}.zip"
+        new_zip = root / "quarantine" / f"{new_storage}.zip"
+        self.assertTrue(old_zip.is_file() and new_zip.is_file())
+
+        s = cleanup.run_cleanup(root, now=NOW_ISO)
+        self.assertEqual(s["quarantine_rejected"], 1)
+        self.assertEqual(s["quarantine_audio_removed"], 1)
+        self.assertFalse(old_zip.exists())
+        self.assertTrue(new_zip.exists())
+        conn = storage.connect(root)
+        try:
+            old_row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (old_id,)).fetchone()
+            self.assertEqual(old_row["state"], "rejected")
+            self.assertEqual(old_row["reason"], "quarantine_expired")
+            self.assertIsNotNone(old_row["zip_sha256"])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (old_id,)).fetchone()[0], 10)
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (old_id,)).fetchone()[0],
+                10,
+            )
+            new_row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (new_id,)).fetchone()
+            self.assertEqual(new_row["state"], "quarantine")
+            self.assertEqual(new_row["validated"], 1)
+        finally:
+            conn.close()
+
+        # 90d após o fim do piloto: qualquerZIP ainda em quarentena é apagado e vira rejected.
+        s2 = cleanup.run_cleanup(root, now=NOW_ISO, pilot_ended_at="2026-09-01")
+        self.assertEqual(s2["post_pilot_quarantine_rejected"], 1)
+        self.assertEqual(s2["post_pilot_quarantine_audio_removed"], 1)
+        self.assertEqual(list((root / "quarantine").glob("*")), [])
+        conn = storage.connect(root)
+        try:
+            new_row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (new_id,)).fetchone()
+            self.assertEqual(new_row["state"], "rejected")
+            self.assertEqual(new_row["reason"], "quarantine_expired")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (new_id,)).fetchone()[0], 10)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM batches WHERE state='quarantine'").fetchone()[0], 0)
+        finally:
+            conn.close()
+
+    def test_metadata_expiry_two_years_removes_manifests_snapshots_and_hashes(self):
+        root = helpers.temp_data_dir(self)
+        ids = []
+        for idx in range(3):
+            bid, _ = add_batch(
+                root,
+                f"meta-{idx}",
+                seed=60 + idx,
+                received_at="2024-12-01T00:00:00Z",
+            )
+            ids.append(bid)
+        ingest.run_ingest(root, now="2024-12-20T00:00:00Z")
+        for bid in ids:
+            ingest.moderate(root, bid, "approved", now="2024-12-20T00:00:00Z")
+        snap_version = "snapshot-v1-20241220"
+        snapshot.create_snapshot(root, version=snap_version, now="2024-12-20T12:00:00Z")
+
+        # 1 ano após o fim do piloto: áudio já expurgado (90d), mas metadados ainda preservados.
+        s1 = cleanup.run_cleanup(root, now="2025-12-26T20:00:00Z", pilot_ended_at="2024-12-26")
+        self.assertTrue(s1["post_pilot_purged"])
+        self.assertFalse(s1["metadata_expired"])
+        self.assertEqual(s1["metadata_cutoff"], "2026-12-26T00:00:00Z")
+        self.assertEqual(len(list((root / "manifests").glob("*.json"))), 3)
+        self.assertTrue((root / "snapshots" / snap_version / "index.json").is_file())
+        conn = storage.connect(root)
+        try:
+            row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (ids[0],)).fetchone()
+            self.assertEqual(row["install_id"], "")
+            self.assertEqual(row["session_id"], "")
+            self.assertIsNone(row["device_model"])
+            self.assertIsNone(row["android_api"])
+            self.assertEqual(row["consent_version"], "piloto-2026-12-26-v1")
+            self.assertEqual(row["consent_license"], "CC0-1.0")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0], 1)
+        finally:
+            conn.close()
+
+        # 2 anos após o fim do piloto: remove manifestos/índices/hashes.
+        s2 = cleanup.run_cleanup(root, now=NOW_ISO, pilot_ended_at="2024-12-26")
+        self.assertTrue(s2["metadata_expired"])
+        self.assertEqual(s2["metadata_cutoff"], "2026-12-26T00:00:00Z")
+        self.assertEqual(s2["manifests_removed"], 3)
+        self.assertEqual(s2["snapshot_metadata_removed"], 1)
+        self.assertEqual(s2["snapshots_db_removed"], 1)
+        self.assertEqual(s2["metadata_batches_removed"], 3)
+        self.assertEqual(s2["metadata_clips_removed"], 30)
+        self.assertEqual(list((root / "manifests").glob("*")), [])
+        self.assertEqual(list((root / "snapshots").glob("*")), [])
+        conn = storage.connect(root)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM batches").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0], 0)
+        finally:
+            conn.close()
 
     def test_cli_and_env_pilot_date_and_invalid_date(self):
         root = helpers.temp_data_dir(self)

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Validação do lote ZIP, manifesto e WAVs do piloto de voz (ADR 0035 §§7–9).
 
-Somente biblioteca padrão. Recebe bytes/arquivos já limitados e devolve códigos
-curtos de erro; nunca registra áudio, transcrições ou strings do manifesto.
+O `manifest.json` validado aqui é um manifesto técnico pseudonimizado, sem dados
+pessoais diretos (nome, e-mail, conta, localização, IP). Somente biblioteca padrão.
+Recebe bytes/arquivos já limitados e devolve códigos curtos de erro; nunca registra
+áudio, transcrições ou strings do manifesto.
 """
 from __future__ import annotations
 

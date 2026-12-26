@@ -30,10 +30,10 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
 ├── approved/                      # moderado aprovado: <storage_uuid>.zip
 ├── rejected/                      # rejeitado (estrutura/moderação): <storage_uuid>.zip (retenção curta)
 ├── deleted/                       # tombstones JSON: <batch_id>.json (sem áudio, sem token)
-├── manifests/                     # manifestos originais preservados após limpeza de áudio: <batch_id>.json
+├── manifests/                     # manifestos técnicos pseudonimizados (0600) após limpeza de áudio
 ├── snapshots/<snapshot_id>/       # imutável (chmod 0555/0444): snapshot.json, index.json,
 │                                  # splits.json, SHA256SUMS, batches/<batch_id>.zip
-│                                  # (após 90d pós-piloto: batches/*.zip removidos; metadados ficam)
+│                                  # (90d pós-piloto: batches/*.zip removidos; 2 anos: diretório removido)
 ├── index.sqlite                   # metadados técnicos, hashes, estados, moderação, ASR flags
 └── split.key                      # 32 bytes aleatórios (0600) para HMAC do contributor_id
 ```
@@ -46,24 +46,40 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
   rate limit do processo.
 - `delete_token` tem 256 bits aleatórios, aparece **uma única vez** na resposta `201` e só fica
   gravado como SHA-256. Token, corpo, áudio, transcrição e cabeçalhos não vão para logs.
-- **Retenção efetiva (`cleanup.py`, rodar diariamente):**
-  - `incoming/` órfão (`.part`/arquivo com mtime > 24 h) é removido; `ingest.py run` também limpa.
-  - `rejected/` remove o `.zip` após 7 dias (mtime ou `updated_at` do lote); a linha em `batches`
-    e os metadados/hashes em `clips`/`deleted_clip_hashes` permanecem para auditoria/dedupe.
-  - tombstones com mais de 2 anos (730 dias, por `deleted_at`/mtime) expiram: remove
-    `deleted/<batch_id>.json`, `deleted_clip_hashes`, `clips` e a linha `deleted` de `batches`.
-  - após `fim do piloto + 90 dias` (`--pilot-ended-at` ou `LUME_VOICE_PILOT_ENDED_AT`): remove os
-    ZIPs de `approved/` e de `snapshots/<versão>/batches/` (áudio), mas preserva a linha/`clips` do
-    banco, os metadados imutáveis do snapshot (`snapshot.json`, `index.json`, `splits.json`,
-    `SHA256SUMS`, permissões 0444/0555) e copia o manifesto original para
-    `manifests/<batch_id>.json` (0600). O `SHA256SUMS` continua com os hashes originais; após a
-    purga, a ausência dos `batches/*.zip` referenciados é esperada. Sem a data do fim do piloto,
-    `approved`/snapshots não são tocados. Gere o snapshot antes desse prazo: lote `approved` sem
-    snapshot cujo áudio já foi apagado não pode virar snapshot depois (o snapshot preserva o áudio
-    até a limpeza dos 90d).
-  - `quarantine/` não é apagada automaticamente por esta rotina (fila de moderação manual).
-  - Faça backup privado do diretório (incluindo `split.key`) fora do git; copie snapshots/manifestos
-    para mídia/local privado. O modelo treinado é privado e mantido separado.
+- **Retenção efetiva (`cleanup.py`, rodar diariamente via cron/systemd):**
+
+  | Dado | Prazo | O que a limpeza faz |
+  | --- | --- | --- |
+  | `incoming/` órfão | > 24 h | remove o `.part`/arquivo sem vínculo |
+  | `rejected/` áudio | > 7 dias | remove o ZIP; mantém linha `rejected`, `clips`/hashes e motivo para auditoria/dedupe |
+  | `quarantine/` sem moderação | > 30 dias | marca `state='rejected'`, `reason='quarantine_expired'`, remove o ZIP/áudio e mantém registro/hashes (se `rejected`, o áudio já está apagado) |
+  | áudio de `approved/` + `snapshots/<versão>/batches/` | > 90 dias após `pilot_ended_at` | remove ZIP/áudio; salva manifest sanitizado em `manifests/<batch_id>.json`; anonimiza no SQLite as linhas `approved` (`install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`), mantendo `batch_id`, hashes, timestamps, `consent_version`/`consent_license`, `snapshot_id` e estado; metadados imutáveis do snapshot (`snapshot.json`, `index.json`, `splits.json`, `SHA256SUMS`) ficam intactos |
+  | qualquer áudio ainda em `quarantine/` | > 90 dias após `pilot_ended_at` | remove o ZIP e marca `rejected`/`quarantine_expired` (mantém registro/hashes) |
+  | manifestos sanitizados, diretórios de snapshot (metadados/índices), tabelas `snapshots` e hashes de `approved`/`rejected`/`quarantine` | > 2 anos após `pilot_ended_at` | remove `manifests/*`, remove os diretórios em `snapshots/`, limpa `snapshots`, `clips` e `batches` não `deleted` (tombstones expiram pelo prazo próprio de 2 anos desde a exclusão) |
+  | tombstones (`deleted/*.json`) | > 2 anos desde a exclusão | remove JSON, `deleted_clip_hashes`, `clips` e a linha `deleted` de `batches` |
+  | backups privados | mesmos prazos | backups/rotação seguem a mesma retenção: áudio expurgado/rotacionado em até 90 dias após o fim do piloto e metadados em até 2 anos; não manter áudio além disso |
+
+  A limpeza de 90 dias usa `--pilot-ended-at` ou `LUME_VOICE_PILOT_ENDED_AT` (data
+  `AAAA-MM-DD`/ISO UTC). Sem essa data, `approved`/snapshots/quarantine não são tocados por prazo
+  pós-piloto (mas incoming/rejected/quarentena de 30d/tombstones continuam valendo). O prazo de
+  2 anos é calendário (`pilot_ended_at + 2 anos`). O `SHA256SUMS` continua com os hashes originais;
+  após a purga de 90d, a ausência dos `batches/*.zip` referenciados é esperada. Gere o snapshot
+  antes dos 90 dias: lote `approved` sem snapshot cujo áudio já foi apagado não pode virar snapshot
+  depois.
+  - **Manifesto sanitizado:** `manifests/<batch_id>.json` (0600) é um manifesto técnico
+    pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP): remove
+    `install_id`, `session_id`, `device` (`model`/`android_api`) e `consent.accepted_at`
+    (e `consent.raw_audio`); mantém `schema_version`, `batch_id`, `consent.version`,
+    `consent.license`, `app`, `wake_model`, `capture`, `clips`/`ambient` com métricas/hashes.
+  - **Snapshots:** `index.json` não guarda `session_id`, `device` nem `consent.accepted_at`
+    (consent só `version`/`license`); usa `session_key = HMAC-SHA256(split_key, 'session:'+session_id)`
+    e `contributor_id = HMAC-SHA256(split_key, install_id)`, mantendo `batch_id`, `split`,
+    `received_at`, `app`, `wake_model`, `capture`, `zip.sha256/size` e clipes/ambiente
+    (métricas/hashes, sem áudio). `splits.json` também usa `session_keys`.
+  - Faça backup privado do diretório (incluindo `split.key`) fora do git e aplique **a mesma
+    retenção aos backups** (sem áudio após 90d pós-piloto; metadados/hashes em até 2 anos);
+    snapshots/manifestos ficam em mídia/local privado. O modelo treinado é privado e mantido
+    separado, fora do repo.
 - Exclusão por lote (`DELETE`) remove o ZIP (áudio + manifesto) de qualquer diretório de estado,
   apaga o corpo de duplicatas, grava tombstone em `deleted/<batch_id>.json` com `batch_id`,
   `zip_sha256`, hashes dos clipes e horários, e **anonimiza/limpa** na linha de `batches`:
@@ -180,7 +196,10 @@ razão de compressão ≤ **50:1** por entrada e no total, ZIP sem senha/criptog
 `ZIP_STORED`/`ZIP_DEFLATED`, sem symlink/arquivo especial, sem diretório, sem caminho absoluto,
 `\`, `..`, `.` ou NUL. Conteúdo esperado **exatamente**: `manifest.json` + `clips/<id>.wav` dos
 10 clipes fixos (e `clips/ambient.wav` se `ambient` não for `null`). Manifesto ≤ 64 KiB, UTF-8,
-JSON sem chaves duplicadas, sem `NaN`/`Infinity`, **sem campos extras**.
+JSON sem chaves duplicadas, sem `NaN`/`Infinity`, **sem campos extras**. O `manifest.json` é um
+**manifesto técnico pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização,
+IP)**; os UUIDs aleatórios e campos técnicos são os únicos identificadores e o IP nunca entra no
+arquivo.
 
 `manifest.json` (schema fechado, versão 1):
 
@@ -289,12 +308,16 @@ python3 -I tools/voice-pilot/snapshot.py --version snapshot-v1-20261226
 python3 -I tools/voice-pilot/cleanup.py --pilot-ended-at 2026-12-31
 ```
 
-`cleanup.py` imprime um JSON só com contagens (`incoming_removed`, `rejected_removed`,
-`tombstones_removed`, `deleted_batches_expired`, `tombstone_hashes_removed`, `manifests_saved`,
-`approved_audio_removed`, `snapshot_audio_removed`, `post_pilot_purged`, datas de corte), sem
-IP, token, áudio ou nomes de arquivo. `--now` existe apenas para auditoria/testes. Sem
-`--pilot-ended-at`/`LUME_VOICE_PILOT_ENDED_AT` a fase pós-piloto é ignorada com segurança; com
-data inválida o comando sai com erro sem apagar nada.
+`cleanup.py` imprime um JSON só com contagens (`incoming_removed`, `quarantine_rejected`,
+`quarantine_audio_removed`, `rejected_removed`, `tombstones_removed`, `manifests_saved`,
+`manifests_removed`, `approved_audio_removed`, `snapshot_audio_removed`,
+`post_pilot_quarantine_rejected`, `post_pilot_quarantine_audio_removed`,
+`approved_metadata_anonymized`, `snapshot_metadata_removed`, `snapshots_db_removed`,
+`metadata_batches_removed`, `metadata_clips_removed`, `metadata_clip_hashes_removed`,
+`metadata_expired`, `post_pilot_purged`, datas de corte), sem IP, token, áudio ou nomes de arquivo.
+`--now` existe apenas para
+auditoria/testes. Sem `--pilot-ended-at`/`LUME_VOICE_PILOT_ENDED_AT` a fase pós-piloto é ignorada
+com segurança; com data inválida o comando sai com erro sem apagar nada.
 
 Agendamento diário (usuário do serviço, fora do repo):
 
@@ -346,11 +369,13 @@ WantedBy=timers.target
   `train`, `val` e `test`: todos os lotes/sessões/aparelhos do mesmo contribuidor ficam no mesmo
   split; `heldout = val + test` tem no mínimo 2 contribuidores inteiros (20% arredondado para
   cima, mínimo 2, sempre sobrando ≥1 em `train`). O snapshot copia os ZIPs aprovados verificados
-  (hash/tamanho), grava índice técnico sem `install_id`/token, splits, `snapshot.json` com
-  tombstones excluídos e `SHA256SUMS`, fica somente leitura e registra `snapshot_id` nos lotes.
+  (hash/tamanho), grava índice técnico sem `install_id`, `session_id` cru, `device` ou
+  `consent.accepted_at` (usa `contributor_id` e `session_key` HMAC; consent só `version`/`license`;
+  clipes só com métricas/hashes), splits (`session_keys`), `snapshot.json` com tombstones
+  excluídos e `SHA256SUMS`, fica somente leitura e registra `snapshot_id` nos lotes.
   Versão existente nunca é sobrescrita; correções viram versão nova e preservam a antiga.
   Lotes `deleted` (tombstones) e `quarantine`/`rejected` sempre ficam fora. Guarde `split.key`
-  com o backup privado: perder a chave troca os `contributor_id` futuros.
+  com o backup privado: perder a chave troca os `contributor_id`/`session_key` futuros.
 - `LUME_VOICE_SPLIT_SECRET` (opcional, ambiente) substitui `split.key` via SHA-256 do segredo;
   prefira o arquivo aleatório persistente para manter os IDs estáveis.
 
@@ -367,9 +392,10 @@ Cobrem schema fechado/limites/zip bomb/symlink/traversal, qualidade e tolerânci
 HTTP (limites, rate limit, convite opcional/header forjado, proxy confiável e XFF forjado, sem
 CORS/Server, token só em hash, `X-Delete-Token` + retry idempotente 200/409, sem IP em disco),
 limpeza/expiração de chaves do `RateLimiter`, exclusão/tombstone com anonimização, dedupe, ASR
-opcional sem transcrição, fila/moderação, snapshots imutáveis com splits/held-out e a rotina
-`cleanup.py` (incoming/rejected/tombstones e purga pós-piloto de áudio preservando
-metadados/manifestos/hashes).
+opcional sem transcrição, fila/moderação, snapshots imutáveis com splits/held-out e metadados
+sanitizados (`session_key`, sem `session_id`/`device`/`consent.accepted_at`) e a rotina
+`cleanup.py` (incoming/rejected/tombstones, quarentena de 30d, purga pós-piloto de 90d com
+anonimização no SQLite/manifestos sanitizados e expiração de metadados/hashes em 2 anos).
 
 ## Deploy e checklist de privacidade (fora deste PR)
 
@@ -395,8 +421,11 @@ Checklist de privacidade/operação:
   `X-Delete-Token` (32–128 chars) para retry idempotente `200`; sem o header continua compatível.
 - [ ] **Retenção ativa (obrigatória no deploy):** o serviço não agenda limpeza sozinho; instalar o
   cron ou systemd timer diário acima com `LUME_VOICE_PILOT_ENDED_AT` e monitorar o JSON de saída;
-  tombstones expiram em 2 anos; `rejected/` em 7 dias; `incoming/` em 24 h; `quarantine/` pendente
-  segue moderação manual.
+  prazos: `incoming/` 24 h; `rejected/` 7 dias; `quarantine/` sem moderação 30 dias; áudio de
+  `approved/` e snapshots (e qualquer áudio em quarentena) 90 dias após o fim do piloto;
+  manifestos sanitizados, diretórios/metadados de snapshot e hashes 2 anos após o fim do piloto;
+  tombstones 2 anos desde a exclusão. **Backups privados seguem a mesma retenção** (áudio
+  expurgado/rotacionado em até 90 dias pós-piloto; metadados em até 2 anos; nunca áudio além disso).
 - [ ] **Ingresso externo:** Tailscale é o preferido (menos exposição). Se for Cloudflare Tunnel,
   registrar Cloudflare como ingresso/terceiro de rede e revisar seus logs/analytics (metadados de
   conexão/IP; o payload continua TLS ponta a ponta até o NPM). Nunca ativar billing/cartão.

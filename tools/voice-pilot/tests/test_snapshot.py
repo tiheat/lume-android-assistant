@@ -110,23 +110,40 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("install_id", json.dumps(doc))
         self.assertNotIn("delete_token", json.dumps(doc))
         self.assertNotIn(helpers.det_uuid("install:c0"), json.dumps(doc))
+        for raw_field in ("session_id", "device", "accepted_at", "raw_audio"):
+            self.assertNotIn(f'"{raw_field}"', json.dumps(doc))
+        for raw_session in (helpers.det_uuid("session:c0s1"), helpers.det_uuid("session:c0s2")):
+            self.assertNotIn(raw_session, json.dumps(doc))
+        self.assertNotIn("SM-G991B", json.dumps(doc))
 
-        # O índice usa contributor_id HMAC estável; c0s1/c0s2 (sessões/aparelhos
-        # distintos do mesmo contribuidor) ficam no mesmo split.
+        # O índice usa contributor_id HMAC estável e session_key HMAC com domínio
+        # 'session:'; c0s1/c0s2 (sessões/aparelhos distintos) ficam no mesmo split.
         key = (root / "split.key").read_bytes()
         expected_cid = snapshot.contributor_id(key, helpers.det_uuid("install:c0"))
+        expected_sess1 = snapshot.session_key(key, helpers.det_uuid("session:c0s1"))
+        expected_sess2 = snapshot.session_key(key, helpers.det_uuid("session:c0s2"))
+        self.assertNotEqual(expected_sess1, expected_cid)
         by_id = {b["batch_id"]: b for b in doc["batches"]}
         b0s1, b0s2 = by_id[ids["c0s1"]], by_id[ids["c0s2"]]
         self.assertEqual(b0s1["contributor_id"], expected_cid)
         self.assertEqual(b0s2["contributor_id"], expected_cid)
         self.assertEqual(b0s1["split"], b0s2["split"])
-        self.assertEqual(b0s1["device"]["model"], "SM-A325M")
-        self.assertEqual(b0s2["device"]["model"], "SM-G991B")
-        self.assertNotEqual(b0s1["session_id"], b0s2["session_id"])
+        self.assertEqual(b0s1["session_key"], expected_sess1)
+        self.assertEqual(b0s2["session_key"], expected_sess2)
+        self.assertNotEqual(b0s1["session_key"], b0s2["session_key"])
+        self.assertEqual(b0s1["consent"], {"version": "piloto-2026-12-26-v1", "license": "CC0-1.0"})
+        self.assertEqual(b0s2["consent"], {"version": "piloto-2026-12-26-v1", "license": "CC0-1.0"})
+        self.assertNotIn("device", b0s1)
+        self.assertNotIn("session_id", b0s1)
+        self.assertIn("zip", b0s1)
+        self.assertIn("sha256", b0s1["zip"])
         self.assertIsNotNone(b0s2["ambient"])
         self.assertEqual(b0s2["ambient"]["id"], "ambient")
 
         splits = json.loads((snap_dir / "splits.json").read_text())
+        self.assertNotIn(helpers.det_uuid("session:c0s1"), json.dumps(splits))
+        self.assertNotIn(helpers.det_uuid("session:c0s2"), json.dumps(splits))
+        self.assertNotIn("SM-G991B", json.dumps(splits))
         self.assertEqual(splits["heldout_partitions"], ["val", "test"])
         self.assertGreaterEqual(splits["heldout_contributors"], 2)
         parts = splits["partitions"]
@@ -148,6 +165,9 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(sum(parts[p]["clips"] for p in ("train", "val", "test")), 61)
         self.assertIn(ids["c0s1"], parts[b0s1["split"]]["batches"])
         self.assertIn(ids["c0s2"], parts[b0s2["split"]]["batches"])
+        self.assertIn(expected_sess1, parts[b0s1["split"]]["session_keys"])
+        self.assertIn(expected_sess2, parts[b0s2["split"]]["session_keys"])
+        self.assertNotIn("sessions", parts["train"])
 
         snap_meta = json.loads((snap_dir / "snapshot.json").read_text())
         self.assertTrue(snap_meta["immutable"])

@@ -75,6 +75,7 @@ def ensure_layout(data_dir: Path) -> None:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         _init_schema(conn)
+        _ensure_columns(conn)
         conn.commit()
     _chmod(db, 0o600)
     for suffix in ("-wal", "-shm"):
@@ -103,6 +104,8 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             session_id TEXT NOT NULL,
             device_model TEXT,
             android_api INTEGER,
+            consent_version TEXT,
+            consent_license TEXT,
             state TEXT NOT NULL CHECK(state IN ('quarantine', 'approved', 'rejected', 'deleted')),
             validated INTEGER NOT NULL DEFAULT 0 CHECK(validated IN (0, 1)),
             reason TEXT,
@@ -148,6 +151,14 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_clips_batch ON clips(batch_id);
         """
     )
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Migração leve para bancos criados antes de colunas de consentimento."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(batches)").fetchall()}
+    for name in ("consent_version", "consent_license"):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE batches ADD COLUMN {name} TEXT")
 
 
 def fsync_dir(path: Path) -> None:
@@ -310,9 +321,9 @@ def receive_batch(
             """
             INSERT INTO batches (
                 batch_id, storage_id, zip_sha256, zip_size, install_id, session_id,
-                device_model, android_api, state, validated, reason,
-                delete_token_hash, received_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'quarantine', 0, 'awaiting_validation', ?, ?, ?)
+                device_model, android_api, consent_version, consent_license,
+                state, validated, reason, delete_token_hash, received_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'quarantine', 0, 'awaiting_validation', ?, ?, ?)
             """,
             (
                 manifest["batch_id"],
@@ -323,6 +334,8 @@ def receive_batch(
                 manifest["session_id"],
                 manifest["device"]["model"],
                 manifest["device"]["android_api"],
+                manifest["consent"]["version"],
+                manifest["consent"]["license"],
                 delete_token_hash,
                 received,
                 received,

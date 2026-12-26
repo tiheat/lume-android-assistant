@@ -74,6 +74,13 @@ def contributor_id(key: bytes, install_id: str) -> str:
     return hmac.new(key, install_id.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def session_key(key: bytes, session_id: str) -> str:
+    """HMAC-SHA256(split_key, 'session:'+session_id): domínio separado do contributor_id."""
+    return hmac.new(
+        key, ("session:" + session_id).encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
 def _compute_splits(contributor_ids: set[str]) -> tuple[dict[str, str], dict[str, list[str]], int]:
     """Atribui contribuidores inteiros a train + held-out val/test (≥2 no held-out)."""
     ordered = sorted(contributor_ids)
@@ -144,6 +151,7 @@ def _batch_index_record(
     zip_rel: str,
     split: str,
     cid: str,
+    session_key_value: str,
 ) -> tuple[dict[str, Any], list[str]]:
     try:
         manifest = validate.read_manifest_from_zip(data)
@@ -188,13 +196,15 @@ def _batch_index_record(
         "batch_id": manifest["batch_id"],
         "contributor_id": cid,
         "split": split,
-        "session_id": manifest["session_id"],
+        "session_key": session_key_value,
         "received_at": row["received_at"],
         "zip": {"file": zip_rel, "sha256": row["zip_sha256"], "size": row["zip_size"]},
-        "consent": manifest["consent"],
+        "consent": {
+            "version": manifest["consent"]["version"],
+            "license": manifest["consent"]["license"],
+        },
         "app": manifest["app"],
         "wake_model": manifest["wake_model"],
-        "device": manifest["device"],
         "capture": manifest["capture"],
         "clips": clips,
         "ambient": ambient,
@@ -249,7 +259,7 @@ def create_snapshot(
         clip_count = 0
         total_duration_ms = 0
         summary = {
-            split: {"contributors": set(), "batches": [], "sessions": set(), "clips": 0, "duration_ms": 0}
+            split: {"contributors": set(), "batches": [], "session_keys": set(), "clips": 0, "duration_ms": 0}
             for split in ("train", "val", "test")
         }
 
@@ -269,12 +279,15 @@ def create_snapshot(
             files[zip_rel] = digest
             cid = cid_by_install[row["install_id"]]
             split = split_of[cid]
-            record, _clip_hashes = _batch_index_record(conn, row, data, zip_rel, split, cid)
+            sess_key = session_key(key, row["session_id"])
+            record, _clip_hashes = _batch_index_record(
+                conn, row, data, zip_rel, split, cid, sess_key
+            )
             batch_records.append(record)
             part = summary[split]
             part["contributors"].add(cid)
             part["batches"].append(row["batch_id"])
-            part["sessions"].add(row["session_id"])
+            part["session_keys"].add(sess_key)
             n_clips = len(record["clips"]) + (1 if record["ambient"] is not None else 0)
             duration_ms = sum(c["duration_ms"] for c in record["clips"]) + (
                 record["ambient"]["duration_ms"] if record["ambient"] is not None else 0
@@ -313,7 +326,7 @@ def create_snapshot(
             "created_at": created_at,
             "policy": {
                 "unit": "contributor+device+session",
-                "group_by": "contributor_id (HMAC-SHA256 de install_id com segredo local)",
+                "group_by": "contributor_id (HMAC-SHA256 de install_id com segredo local); session_key = HMAC-SHA256(split_key, 'session:'+session_id)",
                 "heldout_partitions": ["val", "test"],
                 "min_heldout_contributors": 2,
                 "whole_contributors": True,
@@ -328,7 +341,7 @@ def create_snapshot(
                 split: {
                     "contributors": sorted(partitions[split]),
                     "batches": sorted(summary[split]["batches"]),
-                    "sessions": sorted(summary[split]["sessions"]),
+                    "session_keys": sorted(summary[split]["session_keys"]),
                     "clips": summary[split]["clips"],
                     "duration_ms": summary[split]["duration_ms"],
                 }
