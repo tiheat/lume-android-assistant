@@ -174,16 +174,13 @@ fun SettingsHubContent(status: SettingsHubStatus, selected: SettingsPage?, onOpe
             { row(SettingsPage.APPEARANCE, LumeIcons.Contrast, LumeTone.SECONDARY, appearanceSummary, null) },
         ),
     )
-    LumeNavGroup(
-        stringResource(R.string.settings_group_lume),
-        listOf(
-            { row(SettingsPage.CONTRIBUTE, LumeIcons.Sparkle, LumeTone.SECONDARY, contributionSummary, contributionBadge) },
-        ),
-    )
-    LumeNavGroup(
-        stringResource(R.string.settings_group_about),
-        listOf { row(SettingsPage.ABOUT, LumeIcons.Info, LumeTone.NEUTRAL, stringResource(R.string.settings_summary_about, BuildConfig.VERSION_NAME), null) },
-    )
+    val aboutRows: List<@Composable () -> Unit> = buildList {
+        if (status.contributionAvailable) {
+            add { row(SettingsPage.CONTRIBUTE, LumeIcons.Sparkle, LumeTone.SECONDARY, contributionSummary, contributionBadge) }
+        }
+        add { row(SettingsPage.ABOUT, LumeIcons.Info, LumeTone.NEUTRAL, stringResource(R.string.settings_summary_about, BuildConfig.VERSION_NAME), null) }
+    }
+    LumeNavGroup(stringResource(R.string.settings_group_about), aboutRows)
     LumeNote(stringResource(R.string.settings_hub_note))
 }
 
@@ -328,11 +325,14 @@ fun SettingsPageContent(
         )
         SettingsPage.SYSTEM -> SystemPage(status, actions, listening, ignoringBattery)
         SettingsPage.APPEARANCE -> AppearanceSection(status.appearance, actions.onAppearanceMode, actions.onTheme)
-        SettingsPage.CONTRIBUTE -> VoiceContributionPage(
-            state = form.contribution,
-            vm = vm,
-            onRequestMicPermission = actions.onRequestContributionMicPermission,
-        )
+        SettingsPage.CONTRIBUTE -> if (status.contributionAvailable) {
+            VoiceContributionPage(
+                state = form.contribution,
+                vm = vm,
+                onRequestMicPermission = actions.onRequestContributionMicPermission,
+                onOpenUrl = actions.onOpenUrl,
+            )
+        }
         SettingsPage.ABOUT -> AboutPage(actions.onOpenUrl)
     }
 }

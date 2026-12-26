@@ -47,6 +47,7 @@ import com.tiago.androidassistant.ui.designsystem.LumeThemeId
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.tiago.androidassistant.audio.contribution.ClipKind
+import com.tiago.androidassistant.audio.contribution.ClipRejectReason
 import com.tiago.androidassistant.audio.contribution.ContributionAnalyzer
 import com.tiago.androidassistant.audio.contribution.ContributionPolicy
 import com.tiago.androidassistant.audio.contribution.ContributionPreferencesState
@@ -265,7 +266,37 @@ object LumePreviewCatalog {
         feedback = feedback,
     )
 
+    private val contributed = ContributionPreferencesState(
+        optIn = true,
+        consentVersion = ContributionPolicy.CONSENT_VERSION,
+        consentAcceptedAt = "2026-12-26T18:00:00Z",
+        wifiOnly = true,
+        installId = "0d6f8a2c-3b4e-4f5a-9c6d-7e8f9a0b1c2d",
+        receipts = listOf(contributedReceipt),
+    )
+
+    private val contributedReady = contributed.copy(receipts = emptyList())
+
+    private val contributedPending = ContributionPreferencesState(
+        optIn = true,
+        wifiOnly = true,
+        installId = "0d6f8a2c-3b4e-4f5a-9c6d-7e8f9a0b1c2d",
+    )
+
+    private fun recordedAll() = ContributionScript.steps
+        .mapNotNull { spec -> previewRecorded(spec.id)?.let { spec.id to it } }
+        .toMap()
+
     private val settingsShots: Map<String, SettingsShot> = linkedMapOf(
+        "settings-hub-contribute-off" to SettingsShot(SettingsPage.HUB, contribution = ContributionPreferencesState()),
+        "settings-hub-contribute-pending" to SettingsShot(SettingsPage.HUB, contribution = contributedPending),
+        "settings-hub-contribute-ready" to SettingsShot(SettingsPage.HUB, contribution = contributedReady),
+        "settings-hub-contribute-uploading" to SettingsShot(
+            SettingsPage.HUB,
+            contribution = contributedReady,
+            editContribution = { it.phase = ContributionPhase.UPLOADING; it.uploadProgress = 0.55f },
+        ),
+        "settings-hub-contribute-sent" to SettingsShot(SettingsPage.HUB, contribution = contributed),
         "settings-contribute-off" to SettingsShot(
             page = SettingsPage.CONTRIBUTE,
             contribution = ContributionPreferencesState(),
@@ -276,6 +307,28 @@ object LumePreviewCatalog {
         ),
         "settings-contribute-capture" to contributionShot(
             edit = { it.startSession(); it.stepIndex = 2; it.phase = ContributionPhase.CAPTURE },
+        ),
+        "settings-contribute-rejected" to contributionShot(
+            edit = {
+                it.startSession()
+                it.stepIndex = 0
+                it.phase = ContributionPhase.CAPTURE
+                it.rejection = listOf(ClipRejectReason.TOO_QUIET, ClipRejectReason.NO_SPEECH)
+            },
+        ),
+        "settings-contribute-error" to contributionShot(
+            edit = {
+                it.phase = ContributionPhase.REVIEW_ALL
+                it.stepIndex = ContributionScript.steps.lastIndex
+                it.recorded = recordedAll()
+            },
+            feedback = fb(LumeFeedbackKind.ERROR, "Sem conexão com o servidor da contribuição."),
+        ),
+        "settings-contribute-uploading" to contributionShot(
+            edit = {
+                it.phase = ContributionPhase.UPLOADING
+                it.uploadProgress = 0.62f
+            },
         ),
         "settings-contribute-review" to contributionShot(
             edit = {
@@ -293,7 +346,6 @@ object LumePreviewCatalog {
                 installId = "0d6f8a2c-3b4e-4f5a-9c6d-7e8f9a0b1c2d",
                 receipts = listOf(contributedReceipt),
             ),
-            feedback = fb(LumeFeedbackKind.SUCCESS, "Contribuição enviada."),
         ),
         "settings-hub" to SettingsShot(SettingsPage.HUB),
         "settings-hub-first" to SettingsShot(
@@ -700,7 +752,71 @@ private fun PreviewPanelSpeakingListening() = LumePreviewCatalog.Render("panel-s
 @Composable
 private fun PreviewPanelError() = LumePreviewCatalog.Render("panel-error", LumeThemeId.CREME, dark = false)
 
-@Preview(name = "Configurações · ajude o “oi, lume” · desligado · Creme claro", widthDp = 360, heightDp = 1000)
+@Preview(name = "Hub · ajude o “oi, Lume” desligado · Creme claro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeOff() = LumePreviewCatalog.Render("settings-hub-contribute-off", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Hub · ajude o “oi, Lume” desligado · Maré escuro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeOffDark() = LumePreviewCatalog.Render("settings-hub-contribute-off", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Hub · ajude o “oi, Lume” consentimento pendente · Creme claro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributePending() = LumePreviewCatalog.Render("settings-hub-contribute-pending", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Hub · ajude o “oi, Lume” consentimento pendente · Maré escuro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributePendingDark() = LumePreviewCatalog.Render("settings-hub-contribute-pending", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Hub · ajude o “oi, Lume” pronto · Creme claro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeReady() = LumePreviewCatalog.Render("settings-hub-contribute-ready", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Hub · ajude o “oi, Lume” pronto · Maré escuro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeReadyDark() = LumePreviewCatalog.Render("settings-hub-contribute-ready", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Hub · ajude o “oi, Lume” enviando · Creme claro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeUploading() = LumePreviewCatalog.Render("settings-hub-contribute-uploading", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Hub · ajude o “oi, Lume” enviando · Maré escuro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeUploadingDark() = LumePreviewCatalog.Render("settings-hub-contribute-uploading", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Hub · ajude o “oi, Lume” enviado · Creme claro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeSent() = LumePreviewCatalog.Render("settings-hub-contribute-sent", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Hub · ajude o “oi, Lume” enviado · Maré escuro", widthDp = 360, heightDp = 1200)
+@Composable
+private fun PreviewHubContributeSentDark() = LumePreviewCatalog.Render("settings-hub-contribute-sent", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · rejeição · Creme claro", widthDp = 360, heightDp = 1100)
+@Composable
+private fun PreviewContributeRejected() = LumePreviewCatalog.Render("settings-contribute-rejected", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · rejeição · Maré escuro", widthDp = 360, heightDp = 1100)
+@Composable
+private fun PreviewContributeRejectedDark() = LumePreviewCatalog.Render("settings-contribute-rejected", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · erro no envio · Creme claro", widthDp = 360, heightDp = 1800)
+@Composable
+private fun PreviewContributeError() = LumePreviewCatalog.Render("settings-contribute-error", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · erro no envio · Maré escuro", widthDp = 360, heightDp = 1800)
+@Composable
+private fun PreviewContributeErrorDark() = LumePreviewCatalog.Render("settings-contribute-error", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · enviando · Creme claro", widthDp = 360, heightDp = 1100)
+@Composable
+private fun PreviewContributeUploading() = LumePreviewCatalog.Render("settings-contribute-uploading", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · enviando · Maré escuro", widthDp = 360, heightDp = 1100)
+@Composable
+private fun PreviewContributeUploadingDark() = LumePreviewCatalog.Render("settings-contribute-uploading", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Configurações · ajude o “oi, Lume” · desligado · Creme claro", widthDp = 360, heightDp = 1000)
 @Composable
 private fun PreviewContributeOff() = LumePreviewCatalog.Render("settings-contribute-off", LumeThemeId.CREME, dark = false)
 

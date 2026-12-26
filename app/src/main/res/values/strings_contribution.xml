@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Piloto de crowdsourcing de voz "oi, lume" (issue #75, ADR 0035). -->
+<!-- Piloto de crowdsourcing de voz "oi, Lume" (issue #75, ADR 0035, revisão Lume). -->
 <resources>
-    <!-- Hub -->
-    <string name="settings_group_lume">Lume</string>
-    <string name="settings_page_contribute">Ajude a melhorar o “oi, lume”</string>
+    <!-- Hub (grupo Sobre; a linha só aparece com endpoint configurado no build) -->
+    <string name="settings_page_contribute">Ajude a melhorar o “oi, Lume”</string>
     <string name="settings_summary_contribute_off">Contribuição de voz opcional, desligada</string>
     <string name="settings_summary_contribute_pending">Leia e aceite o consentimento para começar</string>
-    <string name="settings_summary_contribute_ready">Pronto para gravar 5 “oi, lume” e 5 frases</string>
+    <string name="settings_summary_contribute_ready">Pronto para gravar 5 “oi, Lume” e 5 frases</string>
     <string name="settings_summary_contribute_sent">Contribuição enviada; obrigado por ajudar</string>
     <string name="settings_summary_contribute_uploading">Enviando contribuição…</string>
     <string name="settings_badge_contribute_off">Desligado</string>
@@ -16,30 +15,29 @@
     <string name="settings_badge_contribute_uploading">Enviando…</string>
 
     <!-- Página: opt-in e consentimento -->
-    <string name="contribution_title">Ajude a melhorar o “oi, lume”</string>
-    <string name="contribution_intro">Contribua de forma voluntária com a sua voz para melhorar a wake word experimental “oi, lume” e reduzir falsos disparos. É preciso ter 18 anos ou mais e gravar só a sua voz.</string>
+    <string name="contribution_title">Ajude a melhorar o “oi, Lume”</string>
+    <string name="contribution_intro">Contribua de forma voluntária com a sua voz para melhorar a wake word experimental “oi, Lume” e reduzir falsos disparos. É preciso ter 18 anos ou mais e gravar só a sua voz.</string>
     <string name="contribution_opt_in_title">Participar do piloto de voz</string>
     <string name="contribution_opt_in_desc">Desligado por padrão. Nada é gravado nem enviado sem você iniciar a sessão e tocar em Enviar contribuição.</string>
     <string name="contribution_consent_title">Consentimento</string>
     <string name="contribution_consent_version">Versão %1$s</string>
-    <string name="contribution_consent_body">**Contribuir com a sua voz para melhorar o “oi, lume”** — versão %1$s\n\nEsta é uma contribuição **voluntária** para o piloto da wake word “oi, lume” do Lume. Você pode não participar; o app continua funcionando igual sem isto.\n\n**O que será gravado:** 5 falas de “oi, lume” (3 perto do celular e 2 a cerca de 1 metro), 5 frases parecidas (“lume”, “volume”, “oi, Luma”, “oi, tudo bem”, “liga a luz”) e, se você quiser, 3 segundos de som do ambiente/TV. O áudio será capturado pelo mesmo microfone do app, em 16 kHz mono, com a tela aberta. Você revisa cada trecho antes de enviar.\n\n**O que será enviado:** um arquivo compactado com os áudios e um manifesto técnico **sem dados pessoais** (versão do app e do modelo, aparelho/versão do Android, condições da gravação, duração, nível e hashes). Não vão nome, e-mail, conta, localização, contatos, identificador de publicidade, número de série nem IP no manifesto; o envio é anônimo por HTTPS.\n\n**Para que serve:** treinar e avaliar o modelo local de detecção de “oi, lume” e reduzir falsos disparos. É só a **sua própria voz**, você tem 18 anos ou mais, e não deve haver outras pessoas falando nem dados pessoais nas gravações.\n\n**Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume (Tiago Almeida Santos, contato home.assistant@tieuil.com.br), ficam em área privada e passam por validação automática e revisão antes de entrar em um conjunto de dados. O áudio bruto não é publicado. Os lotes aceitos recebem a licença **%2$s** (domínio público), para permitir dataset/modelo abertos; o código do app continua Apache-2.0. Lotes rejeitados são apagados; lotes fora de uso saem em até 90 dias depois do fim do piloto, salvo se você optar por mantê-los no dataset público.\n\n**Seus direitos:** você pode apagar uma contribuição pelo próprio app (ou pedir por e-mail com o código do lote) **enquanto ela não tiver entrado em um snapshot do dataset** (o snapshot é versionado e imutável). Depois de publicada ou usada no treino, não é possível “desaprender” uma voz específica de um modelo já treinado. Você pode revogar o consentimento e desligar a opção a qualquer momento; isso vale para o futuro. Detalhes na Política de Privacidade (versão 1.3, seção sobre contribuição de voz).\n\n**Privacidade e segurança:** o áudio da contribuição não vai ao Sentry nem a logs; o app não grava em segundo plano e só envia quando você toca em “Enviar contribuição”.</string>
+    <string name="contribution_consent_body">**Contribuir com a sua voz para melhorar o “oi, Lume”** — versão %1$s\n\nEsta é uma contribuição **voluntária** para o piloto da wake word “oi, Lume” do Lume. Você pode não participar; o app continua funcionando igual sem isto.\n\n**O que será gravado:** 5 falas de “oi, Lume” (3 perto do celular e 2 a cerca de 1 metro), 5 frases parecidas (“lume”, “volume”, “oi, Luma”, “oi, tudo bem”, “liga a luz”) e, se você quiser, 3 segundos de som do ambiente/TV. O áudio será capturado pelo mesmo microfone do app, em 16 kHz mono, com a tela aberta. Você revisa cada trecho antes de enviar. É só a **sua própria voz**, você tem 18 anos ou mais, e não deve haver outras pessoas falando nem dados pessoais nas gravações.\n\n**O que será enviado:** um arquivo compactado (ZIP) com os 10 clipes obrigatórios (5 “oi, Lume” e 5 frases parecidas) e, se você quiser, 1 clipe de ambiente de 3 segundos; junto vai um manifesto técnico **sem dados pessoais**: batch_id, session_id e install_id (UUIDs aleatórios; o install_id fica persistente no aparelho e é usado para limite de abuso e divisão em conjuntos de treino/teste), versão do app, nome/hash do modelo da wake word, modelo do aparelho e versão da API Android, versão e data/hora do consentimento aceito, e métricas/hashes de cada clipe (duração, nível, clipping, VAD e SHA-256). Não vão nome, e-mail, conta, localização, contatos, identificador de publicidade, número de série nem IP no manifesto.\n\n**Para que serve:** treinar e avaliar o modelo local de detecção de “oi, Lume” e reduzir falsos disparos.\n\n**Conta, envio e IP:** o envio não exige conta nem login e usa HTTPS. O servidor do desenvolvedor do Lume (Tiago Almeida Santos, contato home.assistant@tieuil.com.br) pode processar o seu endereço IP apenas para segurança e limite de abuso; ele não é gravado no lote nem no manifesto.\n\n**Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume, ficam em área privada e passam por validação automática e revisão antes de entrar em um conjunto de dados. O áudio bruto não é publicado. Lotes rejeitados são apagados em até 7 dias. Lotes aceitos ficam até o snapshot + 90 dias após o fim do piloto; depois o áudio é removido. Ficam apenas tombstones por 2 anos com batch_id, hashes e datas (sem áudio e sem dados do aparelho). Os lotes aceitos recebem a licença **%2$s** (domínio público), caso haja publicação futura de dataset ou modelo; o código do app continua Apache-2.0. Hoje o áudio bruto não é publicado e uma publicação futura só ocorrerá depois de resolvidas as pendências de licença das fontes já usadas no treino.\n\n**Seus direitos:** você pode apagar uma contribuição pelo próprio app (ou pedir por e-mail com o código do lote) **enquanto ela não tiver entrado em um snapshot do dataset** (o snapshot é versionado e imutável). Ao apagar, o lote sai do servidor e install_id, session_id, modelo do aparelho e API são anonimizados, mantendo apenas batch_id, hash do token, hashes e datas. Depois do snapshot ou de publicação/treino, não é possível “desaprender” uma voz específica de um dataset ou modelo já publicados. Você pode revogar o consentimento e desligar a opção a qualquer momento; isso vale para o futuro. Detalhes na Política de Privacidade (versão 1.3, seção sobre contribuição de voz).\n\n**Privacidade e segurança:** o áudio da contribuição não vai ao Sentry nem a logs; o app não grava em segundo plano e só envia quando você toca em “Enviar contribuição”.</string>
     <string name="contribution_consent_license">Licença dos lotes aceitos: %1$s · áudio bruto: privado (não publicado)</string>
+    <string name="contribution_privacy_policy_action">Ler a política de privacidade</string>
     <string name="contribution_consent_checkbox_title">Li e aceito contribuir com a minha voz</string>
     <string name="contribution_consent_checkbox_desc">Obrigatório para participar do piloto.</string>
     <string name="contribution_consent_accept">Aceitar e continuar</string>
-    <string name="contribution_privacy_note">O áudio não vai ao Sentry nem a logs. O envio é anônimo por HTTPS e só acontece quando você toca em Enviar contribuição.</string>
+    <string name="contribution_privacy_note">Sem conta; o envio usa HTTPS. O IP é usado só para segurança/limite de abuso e fica fora do lote. O áudio não vai ao Sentry nem a logs; o envio só acontece quando você toca em Enviar contribuição.</string>
 
     <!-- Página: opções e sessão -->
     <string name="contribution_wifi_title">Enviar só no Wi-Fi</string>
     <string name="contribution_wifi_desc">Recomendado. Fora do Wi-Fi, o envio pede confirmação para usar dados móveis.</string>
     <string name="contribution_start">Começar sessão</string>
-    <string name="contribution_unavailable">A contribuição está indisponível neste build (endpoint do piloto não configurado).</string>
-    <string name="contribution_offline_build_note">O endpoint do piloto não está configurado neste build.</string>
-    <string name="contribution_session_intro">São 5 “oi, lume” (3 perto e 2 a ~1 m), 5 frases parecidas e, se quiser, 3 s do ambiente. Leva cerca de 30–45 s. Procure um lugar silencioso e grave só a sua voz.</string>
+    <string name="contribution_session_intro">São 5 “oi, Lume” (3 perto e 2 a ~1 m), 5 frases parecidas e, se quiser, 3 s do ambiente. Leva cerca de 30–45 s. Procure um lugar silencioso e grave só a sua voz.</string>
     <string name="contribution_step_progress">Clipe %1$d de %2$d</string>
     <string name="contribution_step_progress_optional">Ambiente (opcional)</string>
-    <string name="contribution_prompt_positive_near">Diga “oi, lume” perto do celular (~30 cm)</string>
-    <string name="contribution_prompt_positive_meter">Diga “oi, lume” a cerca de 1 metro</string>
+    <string name="contribution_prompt_positive_near">Diga “oi, Lume” perto do celular (~30 cm)</string>
+    <string name="contribution_prompt_positive_meter">Diga “oi, Lume” a cerca de 1 metro</string>
     <string name="contribution_prompt_negative">Diga “%1$s”</string>
     <string name="contribution_prompt_negative_hint">Frase parecida, sem chamar o Lume.</string>
     <string name="contribution_prompt_ambient">Grave 3 segundos do ambiente ou da TV, sem falar</string>
@@ -49,6 +47,7 @@
     <string name="contribution_stop">Parar</string>
     <string name="contribution_recording">Gravando…</string>
     <string name="contribution_level">Nível do microfone</string>
+    <string name="contribution_level_cd">Nível do microfone: %1$d%%</string>
     <string name="contribution_skip_ambient">Pular ambiente</string>
     <string name="contribution_cancel_session">Cancelar sessão</string>
     <string name="contribution_rejected_title">Não deu para usar este clipe</string>
@@ -70,8 +69,8 @@
     <string name="contribution_use">Usar</string>
     <string name="contribution_delete">Apagar</string>
     <string name="contribution_skip">Pular</string>
-    <string name="contribution_clip_positive_near">oi, lume (perto)</string>
-    <string name="contribution_clip_positive_meter">oi, lume (~1 m)</string>
+    <string name="contribution_clip_positive_near">oi, Lume (perto)</string>
+    <string name="contribution_clip_positive_meter">oi, Lume (~1 m)</string>
     <string name="contribution_clip_negative">%1$s</string>
     <string name="contribution_clip_ambient">Ambiente</string>
     <string name="contribution_clip_ready">Pronto · %1$d s</string>
@@ -80,6 +79,7 @@
     <string name="contribution_discard">Descartar sessão</string>
     <string name="contribution_send">Enviar contribuição</string>
     <string name="contribution_sending">Enviando contribuição…</string>
+    <string name="contribution_sending_cd">Enviando contribuição: %1$d%%</string>
     <string name="contribution_progress_percent">%1$d%%</string>
     <string name="contribution_cancel_upload">Cancelar envio</string>
     <string name="contribution_sent_ok">Contribuição enviada.</string>
@@ -99,7 +99,10 @@
     <string name="contribution_mic_failed">Não foi possível abrir o microfone.</string>
     <string name="contribution_receipts_title">Contribuições enviadas</string>
     <string name="contribution_receipt_date">Enviada em %1$s</string>
-    <string name="contribution_receipt_id">Lote %1$s</string>
+    <string name="contribution_receipt_id_label">Código do lote</string>
+    <string name="contribution_receipt_id">Código do lote: %1$s</string>
+    <string name="contribution_copy_id">Copiar código</string>
+    <string name="contribution_copied">Código do lote copiado.</string>
     <string name="contribution_receipt_delete">Apagar contribuição</string>
     <string name="contribution_delete_title">Apagar esta contribuição?</string>
     <string name="contribution_delete_body">O lote sai do servidor enquanto não tiver entrado em um snapshot do dataset. Depois de publicado ou treinado, não é possível “desaprender” uma voz de um modelo já treinado.</string>

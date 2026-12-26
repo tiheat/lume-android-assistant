@@ -1,14 +1,18 @@
-# ADR 0035 — Crowdsourcing de voz "oi, lume": piloto opt-in, backend próprio e dados privados
+# ADR 0035 — Crowdsourcing de voz "oi, Lume": piloto opt-in, backend próprio e dados privados
 
-- **Status:** em andamento — **PR A (app) implementado no branch `openchamber/crowdsourcing-75`**:
-  página opt-in em Configurações, consentimento versionado, sessão guiada, validação local
-  (nível/clipping/duração/VAD), ZIP + manifesto sem PII, upload HTTPS anônimo configurável
-  (`VOICE_CONTRIBUTION_URL`) com Wi-Fi-only, recibos e exclusão pelo app; testes JVM e guardrail
-  verdes e teste instrumentado `VoiceContributionDeviceTest` (U-21) verde no emulador API 37;
-  execução no A32 e validação com áudio real `verificar`. Fase 1 (especificação) aprovada pelo lead em 26/12/2026 com os defaults
-  recomendados (CC0, áudio bruto privado, backend próprio atrás do NPM). **Pendente:** cartões do
-  usuário (seção 14), backend/ingestão (PR B, outro owner), política/Data Safety/Play Store (PR C
-  com o lead Lume) e validação em aparelho.
+- **Status:** em andamento — **PR #103 (app + PR C) com revisão do lead Lume aplicada** no branch
+  `openchamber/crowdsourcing-75`: página opt-in em Configurações › Sobre ("Ajude a melhorar o
+  “oi, Lume”"), oculta quando `VOICE_CONTRIBUTION_URL` está vazio; consentimento versionado com
+  manifesto enumerado, retenção explícita e link da política; sessão guiada, validação local
+  (nível/clipping/duração/VAD), ZIP + manifesto sem PII, upload HTTPS sem conta/IP fora do lote
+  configurável, Wi-Fi-only, recibos com `batch_id` completo/cópia e exclusão pelo app; acessibilidade
+  (rejeição em região viva/heading, medidor rotulado, headings de revisão/envio); docs/legal v1.3 +
+  `.html`, `docs/play-store/README.md` e `tools/wakeword/DATA_SOURCES.md` atualizados. Testes JVM,
+  guardrail, previews/prints (Creme/Maré) e U-21/U-22 no emulador API 37 verdes; A32 e validação com
+  áudio real `verificar`. Fase 1 aprovada pelo lead em 26/12/2026 com os defaults recomendados
+  (CC0, áudio bruto privado, backend próprio atrás do NPM). **Pendente:** cartões do usuário
+  (seção 14 — condicionais), backend/ingestão (PR #104, outro owner), publicação manual no Play
+  Console (Data Safety + URL da política) e validação em aparelho.
 - **Registrado em:** 26/12/2026
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
   voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6)
@@ -48,7 +52,7 @@
 
 ## 1. Contexto e objetivo
 
-A wake word própria **"oi, lume"** usa microWakeWord (Apache-2.0; v3 integrado como experimental).
+A wake word própria **"oi, Lume"** usa microWakeWord (Apache-2.0; v3 integrado como experimental).
 O treino até aqui usou dados sintéticos e públicos permissivos (ADR 0027). A coleta real no A32
 mostrou dois gargalos que só dados reais variados resolvem: recall a ~1 m/em ambiente com TV
 (~25–35% no v3 a 0,5) e **falsos aceites em frases parecidas** ("lume", "volume", "oi, Luma",
@@ -86,7 +90,7 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 
 | Opção | Custo/cartão | Prós | Contras | Veredito |
 | --- | --- | --- | --- | --- |
-| **Servidor próprio no HA atrás do NPM** | **R$ 0, sem cartão** (infra existente; disco ~< 1 GB no piloto) | HTTPS já resolvido pelo wildcard; dados ficam sob controle do desenvolvedor (já é o controlador da política); sem terceiro novo; Python stdlib basta; exclusão por lote controlada; sem Blaze | Precisa de um serviço/container novo + host no NPM (mudança de infra fora desta fase); alcance externo exige Tailscale ou túnel gratuito; precisa endurecer limites/rate limit (endpoint anônimo); disco do HA está em 88% | **Recomendado**, com endpoint anônimo só de upload/health/delete por recibo |
+| **Servidor próprio no HA atrás do NPM** | **R$ 0, sem cartão** (infra existente; disco ~< 1 GB no piloto) | HTTPS já resolvido pelo wildcard; dados ficam sob controle do desenvolvedor (já é o controlador da política); sem terceiro novo; Python stdlib basta; exclusão por lote controlada; sem Blaze | Precisa de um serviço/container novo + host no NPM (mudança de infra fora desta fase); alcance externo exige Tailscale ou túnel gratuito; precisa endurecer limites/rate limit (endpoint sem conta); disco do HA está em 88% | **Recomendado**, com endpoint sem conta só de upload/health/delete por recibo |
 | **Firebase Storage + Auth anônimo + App Check (Blaze)** | Exige **conta de faturamento/cartão** (Blaze); cota gratuita de 5 GB/5.000 uploads/mês em `us-central1`, `us-west1` ou `us-east1`, depois cobra | Escala, regras prontas, App Check (Play Integrity) | Contraria o requisito de orçamento zero sem cartão; adiciona Google como subprocessador e declaração de compartilhamento/Data Safety; mais uma conta/projeto para manter; não resolve moderação/validação (Admin SDK/Cloud Functions também exigem Blaze) | **Descartado para o piloto** salvo decisão explícita do usuário |
 | Cloudflare R2 / Workers / HF | Free tier pode exigir cartão/R2; HF é só depois | Boa escala | Cartão/limites e terceiro novo; não é necessário para 5–10 testadores | Adiar para depois do piloto, se houver dataset público |
 | **Cloudflare Tunnel** (ingresso para o servidor próprio) | Free, sem cartão; requer a conta Cloudflare do usuário e autorização para criar túnel/DNS | Dá uma URL HTTPS pública para testadores sem Tailscale, sem abrir porta no roteador | Mais um componente e conta a configurar; tráfego passa pela Cloudflare (metadados; o payload continua TLS ponta a ponta até o Cloudflare, depois para o túnel) | **Alternativa de ingresso** se os testadores não estiverem no Tailscale |
@@ -111,10 +115,12 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 
 ## 3. Decisão proposta (resumo)
 
-1. **Opt-in explícito, desligado por padrão**, numa página própria em Configurações ("Ajude a
-   melhorar o 'oi, lume'"), sem nenhum controle na tela principal (ADR 0034). Só envia quando o
-   usuário toca **Enviar contribuição**; sem envio automático, em background ou por WorkManager.
-2. **Sessão curta guiada (~30–45 s)**: 5 "oi, lume" (3 perto ~30 cm + 2 a ~1 m), 5 negativas
+1. **Opt-in explícito, desligado por padrão**, numa página própria em Configurações › **Sobre**
+   ("Ajude a melhorar o “oi, Lume”"), sem nenhum controle na tela principal (ADR 0034). A linha e a
+   página ficam **ocultas** quando `BuildConfig.VOICE_CONTRIBUTION_URL` está vazio (sem estado
+   "indisponível" e sem permitir opt-in/consentimento). Só envia quando o usuário toca **Enviar
+   contribuição**; sem envio automático, em background ou por WorkManager.
+2. **Sessão curta guiada (~30–45 s)**: 5 "oi, Lume" (3 perto ~30 cm + 2 a ~1 m), 5 negativas
    parecidas ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") e **opcional** 3 s de
    ambiente/TV. Revisão antes de enviar (ouvir, regravar, apagar cada clipe).
 3. **Mesmo caminho de captura do KWS**: `AudioCapture` (`AudioRecord` 16 kHz mono PCM16) com a
@@ -122,9 +128,9 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
    na tela (sem serviço em primeiro plano novo).
 4. **Validação local** de nível, clipping, duração e VAD antes de aceitar cada clipe; motivo legível
    e "Gravar de novo".
-5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto **sem PII**, endereço anônimo
-   HTTPS (sem conta/chave de API do app), Wi-Fi-only por opção (padrão ligado; desligar pede
-   confirmação de dados móveis), upload só em primeiro plano.
+5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto **sem PII**, envio **sem
+   conta** por HTTPS (o IP é usado só para segurança/limite de abuso, fora do lote), Wi-Fi-only por
+   opção (padrão ligado; desligar pede confirmação de dados móveis), upload só em primeiro plano.
 6. **Backend próprio atrás do NPM** (zero billing) com validação no servidor, hash/dedupe,
    quarentena e moderação; dados privados fora do git; exclusão por lote antes do snapshot.
 7. **Defaults recomendados para o consentimento**: licença **CC0-1.0** dos lotes aceitos e **áudio
@@ -135,24 +141,30 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 
 ## 4. Fluxo no app (Configurações)
 
-Nova página `CONTRIBUTE` em Configurações (nome visível: "Ajude a melhorar o 'oi, lume'"), linha
-no hub (grupo "Lume" ou "Sobre", conforme design do lead) com selo de estado
-(`Desligado` / `Consentimento pendente` / `Pronto` / `Enviando…` / `Enviado`), **sem** controles na
-tela principal. Componentes e tokens só do Design System (`ui/designsystem`); novos componentes só
-se necessários e com preview.
+Nova página `CONTRIBUTE` em Configurações (nome visível: "Ajude a melhorar o “oi, Lume”"),
+dentro do grupo existente **Sobre** (não há grupo "Lume" novo; a linha fica junto de "Sobre o
+Lume"), com selo de estado (`Desligado` / `Consentimento pendente` / `Pronto` / `Enviando…` /
+`Enviado`). **Quando `BuildConfig.VOICE_CONTRIBUTION_URL` está vazio (ou o backend injetado não
+está configurado), a linha do hub e a página ficam ocultas**: `SettingsViewModel` redireciona a
+rota `CONTRIBUTE` para o hub, ignora `open(CONTRIBUTE)`, `setContributionOptIn`/`acceptConsent` e
+`SettingsPageContent` não compõe a página; não há aviso "indisponível". **Sem** controles na tela
+principal. Componentes e tokens só do Design System (`ui/designsystem`); novos componentes só se
+necessários e com preview.
 
-1. **Abertura:** explicação curta do que é, para que serve (melhorar a wake word "oi, lume",
+1. **Abertura:** explicação curta do que é, para que serve (melhorar a wake word "oi, Lume",
    experimental), que é voluntário e que nada é gravado/enviado sem consentimento. Chave de opt-in
    `voice_contribution_opt_in` (padrão `false`). Ligar não grava nem envia nada ainda.
-2. **Consentimento (versão `piloto-2026-12-26-v1`):** texto completo (seção 5) rolável, checkbox
-   "Li e concordo" e botão **Aceitar e continuar**; guardar versão aceita e data no aparelho;
-   revogar desliga o opt-in e apaga rascunhos locais. Se o texto/versão mudar, pedir consentimento
-   de novo. Cartões de escolha (seção 14) só entram se o lead decidir mudar os defaults.
+2. **Consentimento (versão `piloto-2026-12-26-v1`):** texto completo (seção 5) rolável, com
+   **Ler a política de privacidade** (link para `settings_about_privacy_url`, seção 5 em
+   `strings_contribution.xml`), checkbox "Li e aceito contribuir com a minha voz" e botão
+   **Aceitar e continuar**; guardar versão aceita e data no aparelho; revogar desliga o opt-in e
+   apaga rascunhos locais. Se o texto/versão mudar, pedir consentimento de novo. Cartões de escolha
+   (seção 14) só entram se o lead decidir mudar os defaults (por ora CC0 + áudio privado).
 3. **Pré-requisitos:** permissão `RECORD_AUDIO` (se negada, explicar e abrir ajustes; não pedir
    outras permissões); verificar espaço livre mínimo (ex.: 20 MB) e microfone disponível; aviso
    "grave em lugar silencioso, só a sua voz; sem terceiros falando".
 4. **Sessão guiada (~30–45 s):** uma tela por clipe, com a frase/condição em destaque
-   ("Diga: **oi, lume** — perto do celular, ~30 cm"), contador (1/10), medidor de nível em tempo
+   ("Diga: **oi, Lume** — perto do celular, ~30 cm"), contador (1/10), medidor de nível em tempo
    real (reaproveitar a lógica de nível de `AudioDiagnostics`/VAD), parada automática (frase até
    5 s; ambiente 3 s) ou botão parar. Depois de cada clipe: **Ouvir**, **Gravar de novo**, **Apagar
    e repetir**, **Usar**. A ordem pedida é: 3 positivos perto → 2 positivos a ~1 m → 5 negativas
@@ -167,74 +179,93 @@ se necessários e com preview.
    `POST` HTTPS único; barra de progresso; cancelar durante o envio aborta e mantém o rascunho.
    Sem repetição automática em background; em erro de rede, "Tentar de novo" manual. Sucesso:
    guardar localmente o recibo (`batch_id` + `delete_token`) e apagar os WAVs/rascunho locais;
-   mostrar "Contribuição enviada" com data/hora e opção **Apagar contribuição enviada**.
+   mostrar "Contribuição enviada" com data/hora, `batch_id` completo (copiável) e opção **Apagar
+   contribuição enviada**.
    Falha definitiva (4xx): mostrar motivo curto e permitir corrigir/regravar.
-7. **Remover contribuições:** lista local dos recibos (sem PII) com **Apagar contribuição** →
-   `DELETE` com o token; se o lote já entrou em snapshot, explicar que não é mais possível apagá-lo
-   do modelo/dataset publicado (seção 8). Alternativa sem app: e-mail de privacidade com o
-   `batch_id` (não é PII, mas identifica o lote).
+7. **Remover contribuições:** lista local dos recibos (sem PII) com `batch_id` completo,
+   **Copiar código** e **Apagar contribuição** → `DELETE` com o token; se o lote já entrou em
+   snapshot, explicar que não é mais possível apagá-lo do modelo/dataset publicado (seção 8).
+   Alternativa sem app: e-mail de privacidade com o `batch_id` (não é PII, mas identifica o lote).
 8. **Desligar opt-in:** para de oferecer a sessão; não apaga recibos de lotes já enviados; apaga
    rascunhos locais. Sem nova gravação até ligar/consentir de novo.
+9. **Acessibilidade:** a rejeição local é anunciada como região viva assertiva + heading; o
+   medidor de nível tem rótulo ("Nível do microfone: N%"); a revisão do clipe, a revisão final e o
+   envio têm headings; o progresso de envio é rotulado; o código do lote é copiável (clipe marcado
+   sensível).
 
 Persistência local (DataStore/arquivo privado): `opt_in`, `consent_version`, `consent_accepted_at`,
-`wifi_only` (padrão `true`), `install_id` (UUID aleatório gerado no aparelho, sem vínculo com
-conta/Sentry/serial/Android ID), recibos (`batch_id`, `delete_token`, data, estado) e rascunho da
-sessão em `filesDir/contribute/draft/` (apagado ao enviar/descartar). `allowBackup=false` já
-cobre o backup.
+`wifi_only` (padrão `true`), `install_id` (UUID v4 aleatório persistente no aparelho, sem vínculo
+com conta/Sentry/serial/Android ID, usado para rate limit/limite de abuso e splits), recibos
+(`batch_id`, `delete_token`, `submitted_at`) e o rascunho da sessão **em memória** no
+`ViewModel` (sobrevive à rotação e a erro/cancelamento de envio; persistir em
+`filesDir/contribute/draft` para sobreviver à morte do processo ficou pendente, §15).
+`allowBackup=false` já cobre o backup.
 
-## 5. Texto de consentimento (rascunho)
+## 5. Texto de consentimento (implementado; fonte de verdade em `strings_contribution.xml`)
 
-> **Contribuir com a sua voz para melhorar o "oi, lume"** — versão `piloto-2026-12-26-v1`
+> **Contribuir com a sua voz para melhorar o “oi, Lume”** — versão `piloto-2026-12-26-v1`
 >
-> Esta é uma contribuição **voluntária** para o piloto da wake word "oi, lume" do Lume. Você pode
+> Esta é uma contribuição **voluntária** para o piloto da wake word “oi, Lume” do Lume. Você pode
 > não participar; o app continua funcionando igual sem isto.
 >
-> **O que será gravado:** 5 falas de "oi, lume" (3 perto do celular e 2 a cerca de 1 metro), 5
-> frases parecidas ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") e, se você quiser,
+> **O que será gravado:** 5 falas de “oi, Lume” (3 perto do celular e 2 a cerca de 1 metro), 5
+> frases parecidas (“lume”, “volume”, “oi, Luma”, “oi, tudo bem”, “liga a luz”) e, se você quiser,
 > 3 segundos de som do ambiente/TV. O áudio será capturado pelo mesmo microfone do app, em 16 kHz
-> mono, com a tela aberta. Você revisa cada trecho antes de enviar.
+> mono, com a tela aberta. Você revisa cada trecho antes de enviar. É só a **sua própria voz**,
+> você tem 18 anos ou mais, e não deve haver outras pessoas falando nem dados pessoais nas gravações.
 >
-> **O que será enviado:** um arquivo compactado com os áudios e um manifesto técnico **sem dados
-> pessoais** (versão do app e do modelo, aparelho/versão do Android, condições da gravação, duração,
-> nível e hashes). Não vão nome, e-mail, conta, localização, contatos, identificador de
-> publicidade, número de série nem IP no manifesto; o envio é anônimo por HTTPS.
+> **O que será enviado:** um arquivo compactado (ZIP) com os 10 clipes obrigatórios (5 “oi, Lume” e
+> 5 frases parecidas) e, se você quiser, 1 clipe de ambiente de 3 segundos; junto vai um manifesto
+> técnico **sem dados pessoais**: `batch_id`, `session_id` e `install_id` (UUIDs aleatórios; o
+> `install_id` fica persistente no aparelho e é usado para limite de abuso e divisão em conjuntos
+> de treino/teste), versão do app, nome/hash do modelo da wake word, modelo do aparelho e versão da
+> API Android, versão e data/hora do consentimento aceito, e métricas/hashes de cada clipe
+> (duração, nível, clipping, VAD e SHA-256). Não vão nome, e-mail, conta, localização, contatos,
+> identificador de publicidade, número de série nem IP no manifesto.
 >
-> **Para que serve:** treinar e avaliar o modelo local de detecção de "oi, lume" e reduzir falsos
-> disparos. É só a **sua própria voz**, você tem 18 anos ou mais, e não deve haver outras pessoas
-> falando nem dados pessoais nas gravações.
+> **Para que serve:** treinar e avaliar o modelo local de detecção de “oi, Lume” e reduzir falsos
+> disparos.
 >
-> **Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume (Tiago Almeida
-> Santos, contato `home.assistant@tieuil.com.br`), ficam em área privada e passam por validação
-> automática e revisão antes de entrar em um conjunto de dados. O áudio bruto **não é publicado**
-> `[ESCOLHA DO USUÁRIO — cartão: áudio bruto privado (recomendado) × dataset público]`. Os lotes
-> aceitos recebem a licença **CC0 1.0 (domínio público)** `[ESCOLHA DO USUÁRIO — cartão: CC0
-> (recomendado) × CC BY 4.0 × só uso interno]`, para permitir dataset/modelo abertos; o código do
-> app continua Apache-2.0. Lotes rejeitados são apagados; lotes fora de uso saem em até 90 dias
-> depois do fim do piloto, salvo se você optar por mantê-los no dataset público.
+> **Conta, envio e IP:** o envio não exige conta nem login e usa HTTPS. O servidor do
+> desenvolvedor do Lume (Tiago Almeida Santos, contato `home.assistant@tieuil.com.br`) pode
+> processar o seu endereço IP apenas para segurança e limite de abuso; ele não é gravado no lote
+> nem no manifesto.
+>
+> **Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume, ficam em
+> área privada e passam por validação automática e revisão antes de entrar em um conjunto de
+> dados. O áudio bruto não é publicado. Lotes rejeitados são apagados em até 7 dias. Lotes
+> aceitos ficam até o snapshot + 90 dias após o fim do piloto; depois o áudio é removido. Ficam
+> apenas tombstones por 2 anos com `batch_id`, hashes e datas (sem áudio e sem dados do aparelho). Os lotes aceitos recebem a licença **CC0 1.0** (domínio público), caso haja
+> publicação futura de dataset ou modelo; o código do app continua Apache-2.0. Hoje o áudio bruto
+> não é publicado e uma publicação futura só ocorrerá depois de resolvidas as pendências de
+> licença das fontes já usadas no treino.
 >
 > **Seus direitos:** você pode apagar uma contribuição pelo próprio app (ou pedir por e-mail com o
 > código do lote) **enquanto ela não tiver entrado em um snapshot do dataset** (o snapshot é
-> versionado e imutável). Depois de publicada ou usada no treino, não é possível "desaprender" uma
-> voz específica de um modelo já treinado. Você pode revogar o consentimento e desligar a opção a
+> versionado e imutável). Ao apagar, o lote sai do servidor e `install_id`, `session_id`, modelo do
+> aparelho e API são anonimizados, mantendo apenas `batch_id`, hash do token, hashes e datas.
+> Depois do snapshot ou de publicação/treino, não é possível “desaprender” uma voz específica de
+> um dataset ou modelo já publicados. Você pode revogar o consentimento e desligar a opção a
 > qualquer momento; isso vale para o futuro. Detalhes na Política de Privacidade (versão 1.3,
 > seção sobre contribuição de voz).
 >
-> **Privacidade e segurança:** o áudio da contribuição não vai ao Sentry nem a logs; o app não grava
-> em segundo plano e só envia quando você toca "Enviar contribuição".
+> **Privacidade e segurança:** o áudio da contribuição não vai ao Sentry nem a logs; o app não
+> grava em segundo plano e só envia quando você toca em “Enviar contribuição”.
 >
 > `[ ] Li e aceito contribuir com a minha voz nos termos acima.`
 
-Notas para o lead Lume: este texto é um rascunho; a redação final, a versão da política e a
-declaração de Data Safety são do lead (seção 13). As escolhas entre `[ESCOLHA DO USUÁRIO — ...]`
-só aparecem como cartões se os defaults forem alterados na seção 14; com os defaults (CC0 + áudio
-privado) o texto já sai fechado nesses dois pontos.
+O texto final é o de `strings_contribution.xml` (`contribution_consent_body`), com a ação **Ler a
+política de privacidade** no cartão apontando para `settings_about_privacy_url` (a política v1.3
+está publicada neste mesmo PR #103). As escolhas alternativas dos cartões (seção 14) exigem nova
+versão do consentimento e da política antes de qualquer mudança (ex.: áudio bruto público).
+Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete dataset/modelo abertos.
 
 ## 6. Dados pedidos na sessão
 
 | Ordem | Tipo | Texto/Frase | Condição | Qtde | Duração alvo/limite |
 | --- | --- | --- | --- | --- | --- |
-| 1–3 | positivo | "oi, lume" | perto (~30 cm) | 3 | ~0,8–1,5 s; máx. 5 s |
-| 4–5 | positivo | "oi, lume" | ~1 m | 2 | ~0,8–1,5 s; máx. 5 s |
+| 1–3 | positivo | "oi, Lume" | perto (~30 cm) | 3 | ~0,8–1,5 s; máx. 5 s |
+| 4–5 | positivo | "oi, Lume" | ~1 m | 2 | ~0,8–1,5 s; máx. 5 s |
 | 6–10 | negativo | "lume"; "volume"; "oi, Luma"; "oi, tudo bem"; "liga a luz" | perto (~30 cm), mesma voz/ritmo | 5 (1 de cada, nesta ordem) | máx. 5 s cada |
 | 11 (opcional) | ambiente | — | ambiente normal ou TV/música, sem falas de terceiros | 0–1 | ~3 s (2,5–3,5 s aceito) |
 
@@ -324,8 +355,9 @@ privado) o texto já sai fechado nesses dois pontos.
 }
 ```
 
-- `install_id`/`session_id`/`batch_id` são UUID v4 **aleatórios**; `install_id` serve só para
-  rate limit e agrupamento de splits, fica só no aparelho/servidor e nunca vai ao Sentry.
+- `install_id`/`session_id`/`batch_id` são UUID v4 **aleatórios**; `install_id` é persistente no
+  aparelho e serve só para limite de abuso/rate limit e para dividir os conjuntos
+  treino/validação/teste (splits), fica só no aparelho/servidor e nunca vai ao Sentry.
 - `device.model`/`android_api` são técnicos (como no Sentry); **não** entram serial, `ANDROID_ID`,
   IMEI, operadora, localização, IP, nome, e-mail, conta, contatos, textos digitados, histórico,
   URL do servidor LLM, API key ou qualquer conteúdo das Configurações. `accepted_at` é UTC.
@@ -386,7 +418,11 @@ privado) o texto já sai fechado nesses dois pontos.
   cookies, sem redirect para outro host, sem `Server`/stack trace nas respostas.
 - Sem CORS (app nativo); `Cache-Control: no-store`; limite de requisições: 10 envios/dia por
   `install_id`, 20/hora e 100/dia por IP (janela em memória, sem persistir IP), teto global do
-  piloto (ex.: 200 contribuições) com `503` explicativo.
+  piloto (ex.: 200 contribuições) com `503` explicativo. O envio não exige conta/login; o IP é
+  processado transitoriamente só para segurança/limite de abuso e fica **fora do lote/manifesto**;
+  o registro de acesso do NPM fica desativado ou com retenção curta, e o backend não persiste IP
+  nos metadados; se o ingresso usar Cloudflare Tunnel, a Cloudflare só processa metadados de
+  conexão como ingresso (condicional, declarado na política/Data Safety).
 - TLS termina no NPM (wildcard existente); o serviço só escuta na rede interna dos containers.
 
 ## 8. Validação local (no aparelho)
@@ -433,17 +469,20 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
      vira `rejected:duplicate` (apaga corpo ou mantém só hash);
    - se aprovado na estrutura: estado `quarantine` (aguardando checagem de conteúdo/moderação).
 3. **Checagem de conteúdo (quarentena):** rodar VAD (energia/Silero) e, opcionalmente, ASR leve
-   (Whisper no Mac ou outro local, sem nuvem) para sinalizar positivo sem "oi, lume", negativo que
+   (Whisper no Mac ou outro local, sem nuvem) para sinalizar positivo sem "oi, Lume", negativo que
    parece positivo, fala de terceiros ou conteúdo pessoal; resultado é **sinalizador para
    moderação**, não veredito automático; silêncio/junk/clipping grosseiro é rejeitado.
 4. **Moderação:** no piloto o responsável (lead/owner) revisa os lotes em quarentena (todos os
    lotes, dado o volume de 5–10 testadores) e marca `approved`/`rejected` com motivo curto; amostra
    do áudio é ouvida para confirmar frase/condição. Nada de áudio em logs, PRs, issues ou no repo.
-5. **Estados e diretórios** (em `/share/lume-voice-pilot/`, fora do git, `chmod` restrito):
-   `incoming/`, `quarantine/`, `approved/`, `rejected/`, `deleted/` (só tombstones com hash e
-   horário, sem áudio), `snapshots/<versão>/`, `index.sqlite` (metadados, hashes, estado, motivo,
-   `snapshot_id`). `rejected/` é apagado em 7 dias; `approved/` fica até snapshot + 90 dias após o
-   fim do piloto (ou conforme escolha de dataset público).
+5. **Estados, diretórios e limpeza automática (PR #104)** (em `/share/lume-voice-pilot/`, fora do
+   git, `chmod` restrito): `incoming/`, `quarantine/`, `approved/`, `rejected/`, `deleted/` (só
+   tombstones com `batch_id`/hash/horário, sem áudio), `snapshots/<versão>/`, `index.sqlite`
+   (metadados, hashes, estado, motivo, `snapshot_id`). Limpeza automática implementada no backend
+   (PR #104): `incoming/` incompleto/órfão **24 h**; `rejected/` **7 dias**; áudio de
+   `approved/`/snapshots **90 dias após o fim do piloto** (configurável); tombstones **2 anos**.
+   Não há mais retenção além desses prazos, salvo decisão explícita de dataset público (que muda a
+   política/Data Safety).
 6. **Operação administrativa:** `tools/voice-pilot/` no repo (código, sem dados): `server.py`
    (endpoint HTTP interno atrás do NPM), `validate.py` (regras acima), `ingest.py` (drena
    `incoming/`/`quarantine/`, roda validação/ASR opcional, gera fila de moderação), `snapshot.py`
@@ -458,19 +497,23 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
   `/share/lume-voice-pilot/snapshots/` no HA); só o código e os manifestos de proveniência
   (hashes/contagens, sem áudio) podem ser referenciados nos docs.
 - **Exclusão por lote (antes do snapshot):** o app guarda `batch_id` + `delete_token`; o botão
-  **Apagar contribuição enviada** chama `DELETE`; o servidor marca `deleted`, apaga ZIP/WAV/
-  manifesto de `quarantine/`, `approved/` ou `rejected/` e mantém só um tombstone com
-  `batch_id`/hash/horário (para o snapshot não incluir o lote e para dedupe futuro). Excluir é
-  possível até o lote entrar em um snapshot (`snapshot_id` nulo). Depois do snapshot: `409` e
-  explicação (“não dá para desaprender de um modelo já treinado”); pedidos por e-mail usam o
-  `batch_id` (sem PII).
+  **Apagar contribuição** chama `DELETE`; o servidor apaga ZIP/WAV/manifesto de `quarantine/`,
+  `approved/` ou `rejected/` e, no tombstone (PR #104), **anonimiza `install_id`, `session_id`,
+  `device_model` e `android_api`**, mantendo apenas `batch_id`, hash do token, hashes e timestamps
+  (sem áudio/PII). Excluir é possível até o lote entrar em um snapshot (`snapshot_id` nulo).
+  Depois do snapshot: `409` e explicação (“não dá para desaprender de um modelo já treinado”);
+  pedidos por e-mail usam o `batch_id` completo (sem PII).
 - **Snapshot:** `snapshot.py` congela um conjunto versionado (`snapshot-v1-AAAAAMMDD`) com
   `approved/` + índice (`sha256`, `batch_id`, `install_id` pseudônimo, `session_id`, `device`,
   `clips`) e **splits**; a partir daí é imutável; correções viram snapshot novo e o antigo é
   preservado para reprodutibilidade. Exclusão posterior só afeta snapshots futuros.
-- Retenção (recomendada): `quarantine`/`approved` até o snapshot + 90 dias após o fim do piloto;
-  `rejected` 7 dias; `incoming/` órfão 24 h; tombstones 2 anos; se o áudio bruto virar público
-  (decisão 2), a retenção e o Data Safety mudam junto.
+- **Retenção (explícita na política v1.3 e implementada no backend/PR #104):** `incoming/`
+  órfão **24 h**; `rejected/` **7 dias**; `approved/` e áudio de snapshots **snapshot + 90 dias
+  após o fim do piloto** (configurável), depois o áudio é removido; tombstones **2 anos** sem áudio
+  e sem `install_id`/`session_id`/modelo/API. Snapshot: imutável; exclusão posterior só afeta
+  snapshots futuros. Se o áudio bruto virar público (cartão 2) ou o ingresso usar Cloudflare
+  Tunnel (cartão 3), a retenção, a política e o Data Safety mudam junto — **condicional, cartões
+  ainda pendentes**.
 
 ## 11. Splits, dataset e plano v6e
 
@@ -510,7 +553,7 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
 
 | Risco/abuso | Mitigação |
 | --- | --- |
-| Spam/flood de uploads anônimos | convite do piloto opcional + rate limit por `install_id`/IP + teto global + 8 MB + timeout + `503`/`429`; disco em cota; logs sem IP persistido |
+| Spam/flood de uploads sem conta | convite do piloto opcional + rate limit por `install_id`/IP + teto global + 8 MB + timeout + `503`/`429`; disco em cota; logs sem IP persistido |
 | Zip bomb, path traversal, executáveis | limites de entradas/tamanho/razão, rejeição de symlink/`..`, só `manifest.json` + WAV PCM, extração controlada em diretório aleatório, nunca executar conteúdo |
 | Áudio vazio/junk/silêncio | validação local + VAD/clipping no servidor; rejeição com motivo; quarentena e moderação |
 | Frase errada ou fala de terceiros/menores | instrução clara, só 18+, revisão antes de enviar, ASR leve/sinalizador e revisão humana; rejeitar lote com terceiros |
@@ -611,23 +654,49 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
   conforme decisão 3); `/share/lume-voice-pilot/` com permissões restritas; **sem mudanças no HA
   nesta fase**.
 
-**PR C — privacidade, Play Store e docs (mesmo PR do app ou imediatamente antes do merge):**
+**PR C — privacidade, Play Store e docs (incluído no PR #103, revisão Lume):**
 
-- `docs/legal/privacy-policy.md` + regenerar `docs/legal/privacy-policy.html` (script
-  `docs/legal/build-html.py`): versão 1.3, seção nova de contribuição de voz (opt-in, finalidade,
-  dados/manifesto sem PII, backend do controlador, licença CC0, áudio privado, retenção, exclusão
-  por lote antes do snapshot, após treino não há "desaprendizado", Sentry/logs sem áudio, contato,
-  direitos LGPD); corrigir a frase atual "o app não envia áudio/o desenvolvedor não recebe…" para
-  distinguir conversa vs contribuição opt-in;
-- `docs/play-store/README.md` (e textos/screenshots): atualizar descrição/análise e screenshots
-  (Configurações → página nova); Data Safety: "Voice or sound recordings" coletado de forma
-  opcional/consentida, finalidade (funcionalidade/analytics? desenvolvimento do modelo — declarar
-  como "App functionality"/"Analytics"? decidir com o lead), compartilhamento = não se áudio bruto
-  privado (muda se dataset público), criptografia em trânsito sim, exclusão antes do snapshot e
-  explicação pós-treino; declarar que não há coleta em background; atualizar `docs/play-store`
-  conforme exigência da skill do repo;
-- `tools/wakeword/DATA_SOURCES.md` + ADR 0027/0035: registrar dataset do piloto, licença CC0,
-  snapshots e v6e; `docs/e2e-roteiro-device.md` com cenário novo; índice de ADRs.
+- **Feito:** `docs/legal/privacy-policy.md` **v1.3** + `docs/legal/privacy-policy.html` regenerado
+  com `docs/legal/build-html.py` (`--check` ok): corrige "não recebe áudio" para distinguir
+  conversa vs contribuição opt-in e cria a **seção 7 — Contribuição de voz opcional (piloto “oi,
+  Lume”)** com dados/manifesto enumerados, finalidade, base legal (consentimento + legítimo
+  interesse de segurança/rate limit), licença CC0 condicional a publicação futura (sem prometer
+  dataset/modelo abertos enquanto `libritts_r`/`lessac`/RIR não resolvidos), retenção explícita
+  (rejeitados 7 d; aprovados/snapshot 90 d pós-piloto; tombstones 2 anos; incoming 24 h), exclusão
+  antes do snapshot com anonimização de `install_id`/`session_id`/`device_model`/`android_api`
+  (PR #104), pós-snapshot sem exclusão/“desaprendizado”, Sentry/logs sem áudio, IP/proxy sem
+  acesso ao lote e condicional de Cloudflare Tunnel; referências de seção renumeradas (direitos
+  §11, crianças §12, alterações §14).
+- **Feito:** `docs/play-store/README.md` com análise da ficha/screenshots (só anunciar se o build
+  distribuído tiver endpoint configurado; sem prometer dataset/modelo abertos), **matriz de Data
+  Safety** (Audio files → Voice or sound recordings opcional/consentido, não compartilhado com áudio
+  privado — muda se dataset público —, App functionality, em trânsito, exclusão até snapshot;
+  Device or other IDs → `install_id` UUID aleatório persistente + modelo/API/versão do app,
+  opcional, App functionality/segurança; sem background; IP/metadados fora do lote; NPM sem access
+  log ou retenção curta; Cloudflare condicional) e passo manual do Play Console (publicar URL da
+  política v1.3 e revisar Data safety).
+- **Feito:** `tools/wakeword/DATA_SOURCES.md` com a seção condicional do piloto (consentimento,
+  CC0/áudio privado, splits, retenção, anonimização/limpeza do PR #104, dados fora do git); ADR
+  0027/0035/índice e `docs/design/crowdsourcing.md` atualizados; `docs/e2e-roteiro-device.md` com
+  U-21/U-22.
+- **Pendente (manual/`verificar`):** publicar a política v1.3 no GitHub Pages e salvar Data Safety
+  + URL no Play Console (passo a passo no `docs/play-store/README.md`); cartões do usuário podem
+  ajustar licença/áudio/backend antes do merge (condicionais na matriz); backend/ingestão PR #104
+  (não alterado aqui).
+
+**Matriz de Data Safety (condicional aos cartões do usuário; espelho no `docs/play-store/README.md`):**
+
+| Categoria Play | Dado | Coletado? | Compartilhado? | Finalidade | Observações |
+| --- | --- | --- | --- | --- | --- |
+| Audio files → Voice or sound recordings | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional 3 s; WAV 16 kHz mono) | Sim, opcional/consentido (opt-in off; só ao tocar Enviar; sem background) | Não com áudio privado (default); **Sim se dataset público** (condicional) | App functionality (melhorar a wake word “oi, Lume”) | Em trânsito (HTTPS); sem áudio no Sentry/logs; exclusão até o snapshot; rejeitados 7 d; aprovados/snapshot 90 d pós-piloto |
+| Device or other IDs | `install_id` UUID v4 aleatório persistente + dados técnicos do manifesto (modelo, API Android, versão do app/modelo) | Sim, opcional/consentido (só no lote enviado) | Não com áudio privado; **Sim se dataset público** (condicional) | App functionality + Security/fraud prevention (rate limit e splits) | Não é conta/publicidade/ID de hardware; anonimizado no DELETE (PR #104); tombstones sem ele |
+| Relatórios técnicos de erro (existente) | Dados técnicos/Sentry | Sim em release, sem áudio/conteúdo | Não | App functionality/Diagnostics | Sentry não recebe áudio da contribuição nem armazena IP |
+
+Notas: IP/metadados de conexão processados transitoriamente só para segurança/limite, fora do
+lote; NPM sem access log ou retenção curta; **Cloudflare Tunnel condicional**: se escolhido,
+declarar Cloudflare como provedor de ingresso/terceiro (metadados de conexão) na política e no Data
+Safety. Sem coleta em segundo plano. Criptografia em trânsito = Sim; exclusão = Sim (apagar pelo
+app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação pós-snapshot).
 
 **Fronteira do lead Lume (aprovação antes do merge):**
 
@@ -642,15 +711,25 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
 
 ## 14. Decisões abertas (cartões)
 
-1. **Licença dos lotes aceitos:** `CC0-1.0` (recomendado — mais simples para dataset público +
+> **Ainda pendentes com o usuário (26/12/2026):** os defaults recomendados estão implementados
+> (CC0, áudio bruto privado, backend próprio atrás do NPM), mas licença/áudio bruto/backend não
+> estão fechados como definitivos. Se o áudio bruto virar público (cartão 2) ou o ingresso usar
+> Cloudflare Tunnel (cartão 3), a política, o consentimento, `DATA_SOURCES.md` e a matriz de Data
+> Safety acima precisam ser atualizados antes do merge/publicação; nenhuma promessa de
+> dataset/modelo abertos deve ser publicada enquanto `libritts_r`/`lessac`/RIR não forem resolvidos.
+
+1. **Licença dos lotes aceitos:** `CC0-1.0` (recomendado — mais simples para publicação futura +
    modelo Apache-2.0) × `CC-BY-4.0` (atribuição obrigatória; precisa de registro de autoria sem
-   PII) × só uso interno (não redistribuir). Afeta consentimento, manifesto e `DATA_SOURCES.md`.
+   PII) × só uso interno (não redistribuir). Afeta consentimento, manifesto, política e
+   `DATA_SOURCES.md`.
 2. **Áudio bruto:** privado (recomendado — só modelo/snapshot privados no piloto) × dataset
-   público (ex.: Hugging Face; muda Data Safety, retenção e exclusão).
+   público (ex.: Hugging Face; muda Data Safety para "compartilhado", retenção, exclusão e
+   política).
 3. **Backend:** servidor próprio atrás do NPM (recomendado, R$ 0) × Firebase Blaze (exige cartão).
    Se próprio: ingresso externo por **Tailscale** (mais fechado, exige instalar/compartilhar nó) ×
    **Cloudflare Tunnel** gratuito (URL pública para testadores; exige autorizar na conta
-   Cloudflare) × piloto só de conhecidos na LAN/Tailscale.
+   Cloudflare e declarar Cloudflare como ingresso/terceiro que processa metadados de conexão) ×
+   piloto só de conhecidos na LAN/Tailscale.
 4. **Moderação:** lead/owner revisa todos os lotes do piloto (recomendado) × amostragem; quem
    revisa, prazo (ex.: semanal) e destino dos rejeitados.
 5. **Recrutamento/testadores e convite:** quem recruta os 5–10, se `X-Pilot-Invite` é exigido e
@@ -661,25 +740,38 @@ e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — 
 
 ## 15. Pendências (`verificar`)
 
-- Aprovação do lead para os cartões 1–6; então fechar o consentimento final e a política v1.3.
-- PR A (app) desta entrega: `mise run design-check` e testes JVM novos verdes; teste instrumentado
-  `VoiceContributionDeviceTest` (U-21) verde no emulador API 37; rodar no A32 (A32 estava com a tela
-  bloqueada na execução; o teste antigo `SettingsHubDeviceTest` também não abriu Activity nesse
-  estado) e validar os limiares locais/servidor com áudio real no A32 e em outro aparelho.
+- Cartões 1–6 ainda pendentes com o usuário; se algo mudar (licença/áudio público/Cloudflare),
+  atualizar consentimento/política/Data Safety/`DATA_SOURCES.md` antes do merge. O texto
+  atual/final do consentimento está em `strings_contribution.xml` e a política v1.3 no mesmo PR
+  #103; não fechar como definitivo enquanto os cartões estiverem abertos.
+- **Revisão do lead Lume aplicada (PR #103):** página movida para o grupo **Sobre** e oculta com
+  `VOICE_CONTRIBUTION_URL` vazio (sem "indisponível"); consentimento com manifesto enumerado,
+  "sem conta"/IP fora do lote, retenção explícita, CC0 condicional a publicação futura e link "Ler
+  a política de privacidade"; recibo mostra/copia `batch_id` completo; acessibilidade (liveRegion/
+  heading na rejeição, medidor rotulado, headings de revisão/envio); PR C incluído (política v1.3
+  + `.html`, play-store/README, DATA_SOURCES, matriz Data Safety). Prints/previews: hub (Sobre +
+  selos), rejeição, erro e enviando, Creme/Maré, em `docs/design/crowdsourcing/prints/`.
+- Testes desta revisão: `mise run check` e `mise run design-check` verdes; `VoiceContributionDeviceTest`
+  (U-21 fluxo com rejeição/recibo copiável/exclusão e U-22 endpoint vazio ocultando linha/página)
+  no emulador API 37; A32 ficou com a tela bloqueada na execução anterior — rodar no A32 e validar
+  limiares locais/servidor com áudio real no A32 e em outro aparelho.
 - Rascunho local da sessão: nesta entrega o rascunho vive no `SettingsViewModel` (sobrevive à
   rotação, à navegação e a erro/cancelamento de envio); persistir os clipes em `filesDir/contribute/draft`
   para sobreviver à morte do processo não foi implementado (fica como `verificar`/próximo).
-- Backend/ingestão (PR B): endpoint HTTPS real, limites/rate limit, validação de zip/áudio/manifesto,
-  quarentena/moderação/snapshot e exclusão por lote; deploy no HA/NPM e ingresso externo
-  (Tailscale × Cloudflare Tunnel) fora desta fase.
-- Privacidade/Play Store (PR C + lead Lume): política v1.3 + `.html` regenerado, Data Safety,
-  textos/screenshots e revisão única antes do merge; Data Safety atual ainda diz que o app não
-  coleta áudio.
+- Backend/ingestão (PR #104, outro owner): endpoint HTTPS real, limites/rate limit, validação de
+  zip/áudio/manifesto, quarentena/moderação/snapshot, exclusão por lote com anonimização de
+  `install_id`/`session_id`/`device_model`/`android_api` no DELETE (mantendo `batch_id`, token
+  hash, hashes e timestamps) e limpeza automática (incoming 24 h, rejected 7 d, approved/snapshot
+  áudio 90 d pós-piloto configurável, tombstones 2 anos); deploy no HA/NPM e ingresso externo
+  (Tailscale × Cloudflare Tunnel) — não alterado neste PR.
+- Play Console (manual): publicar `docs/legal/privacy-policy.html` v1.3 no GitHub Pages, colar a
+  URL da política em Configurar → Política do app/ficha e preencher/confirmar Data Safety com a
+  matriz do §13 (passo a passo em `docs/play-store/README.md`); revisão de privacidade do lead.
 - Configuração real do host/ingresso no NPM/HA (fora desta fase; só depois da aprovação): host
-  `voz.<domínio-interno>` (ou nome escolhido), TLS wildcard, container/serviço, volume em
-  `/share/lume-voice-pilot/`, cota/limites; testar de fora (Tailscale e/ou Cloudflare Tunnel).
+  `voz.<domínio-interno>` (ou nome escolhido), TLS wildcard, NPM sem access log ou retenção curta,
+  container/serviço, volume em `/share/lume-voice-pilot/`, cota/limites; testar de fora (Tailscale
+  e/ou Cloudflare Tunnel).
 - Teste de campo dos limiares locais/servidor no A32 e em outro aparelho (não só emulador).
 - Validação de que o `allowBackup=false`/Keystore/Network Security Config continuam válidos sem
   nova permissão (só `INTERNET`/`ACCESS_NETWORK_STATE`/`RECORD_AUDIO` já existentes; Wi-Fi-only usa
   `ConnectivityManager` sem nova permissão).
-- Atualizar `docs/play-store/` e Console após o merge; revisão de privacidade do lead.

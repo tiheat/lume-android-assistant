@@ -189,6 +189,20 @@ class VoiceContributionViewModelTest {
     }
 
     @Test
+    fun `sem endpoint configurado oculta pagina e ignora opt-in`() {
+        val fake = FakeContributionBackend().apply { configured = false }
+        val vm = SettingsViewModel(FakeSettingsBackend(), strings, SettingsPage.CONTRIBUTE, fake)
+        assertEquals(SettingsPage.HUB, vm.page)
+        vm.open(SettingsPage.CONTRIBUTE)
+        assertEquals(SettingsPage.HUB, vm.page)
+        vm.setContributionOptIn(true)
+        assertFalse(vm.form.contribution.optIn)
+        assertFalse(fake.state.optIn)
+        vm.acceptContributionConsent()
+        assertFalse(vm.form.contribution.consentCurrent)
+    }
+
+    @Test
     fun `opt-in desligado por padrao e consentimento versionado`() {
         val fake = FakeContributionBackend()
         val vm = viewModel(fake)

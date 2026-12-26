@@ -53,6 +53,41 @@ privados e não têm valores pessoais embutidos.
 | `dinner_party_eval` de [kahrendt/microwakeword](https://huggingface.co/datasets/kahrendt/microwakeword) | FA/h comparável aos números oficiais do microWakeWord | CC BY-NC 4.0 (por isso só avaliação) |
 | Modelos de referência: openWakeWord v0.5.1 `hey_jarvis_v0.1` e microWakeWord `hey_jarvis` v2 | baseline | CC BY-NC-SA 4.0 e Apache-2.0 |
 
+## Piloto de crowdsourcing (v6e, issue #75, ADR 0035) — condicional, dados ainda não coletados
+
+O piloto opt-in de voz “oi, Lume” (PR A/PR C no PR #103; backend/ingestão no PR #104) **ainda não
+tem lotes reais coletados nem dados no repositório**. O que for coletado seguirá este registro:
+
+- **Consentimento e licença (condicional):** consentimento versionado `piloto-2026-12-26-v1`, opt-in
+  desligado por padrão, só a própria voz (18+), sem terceiros. Defaults aprovados pelo lead em
+  26/12/2026: lotes aceitos com licença **CC0 1.0** caso haja publicação futura de dataset/modelo;
+  **áudio bruto privado** (não publicado). Os cartões do usuário (CC0 × CC-BY × uso interno; áudio
+  privado × público; backend próprio/NPM × Blaze) seguem pendentes: se o áudio bruto virar público
+  ou a licença mudar, atualizar consentimento, esta tabela, a política v1.3 e o Data Safety antes.
+  **Não prometer dataset/modelo abertos agora:** a base de treino do v3 ainda tem pendências de
+  licença (`libritts_r`/`lessac` restrito a pesquisa; RIR do MIT só por fontes secundárias) a
+  resolver antes de qualquer distribuição pública/comercial.
+- **Manifesto sem PII:** ZIP com 10 clipes obrigatórios + ambiente opcional (WAV PCM16 16 kHz mono)
+  e `manifest.json` com UUIDs aleatórios `batch_id`/`session_id`/`install_id` (`install_id`
+  persistente no aparelho, usado para rate limit e splits), versão do app/modelo, modelo do aparelho
+  e API Android, consentimento (versão/data) e métricas/hashes; sem nome/e-mail/conta/localização/IP/
+  IDs de hardware. O servidor recalcula métricas/VAD/hash conforme `ContributionAnalyzer.kt`.
+- **Splits (v6e):** por contribuidor (`install_id`) + aparelho + sessão, com held-out de
+  contribuidores/sessões congelado no snapshot; nunca dividir clipes da mesma contribuição entre
+  treino/validação/teste. Snapshot imutável gerado só de lotes aprovados, fora do git (ex.:
+  `$WW_DATA/crowd/` e cópia privada no servidor), com proveniência (hashes/contagens), sem áudio no
+  repositório/PR/issue.
+- **Retenção e exclusão (servidor, PR #104):** recepção incompleta 24 h; rejeitados apagados em até
+  7 dias; aprovados/áudio de snapshots removidos após snapshot + 90 dias do fim do piloto
+  (configurável); tombstones por 2 anos só com `batch_id`, hash do token, hashes e datas, sem áudio
+  nem `install_id`/`session_id`/modelo/API. `DELETE` pelo app (com token do recibo) antes do snapshot
+  anonimiza `install_id`/`session_id`/`device_model`/`android_api` mantendo `batch_id`, token hash,
+  hashes e timestamps; depois do snapshot não há exclusão/“desaprendizado”. IP fica fora do lote e
+  dos metadados (processado só para segurança/rate limit; proxy sem access log ou retenção curta).
+- **Uso:** treino/avaliação do v6e (positivos reais + negativas “lume”, “volume”, “oi, Luma”, “oi,
+  tudo bem”, “liga a luz” de várias vozes/aparelhos/sessões) no mesmo protocolo do ADR 0027.
+  Scripts em `tools/voice-pilot/` (PR B), dados e snapshots fora do git.
+
 ## Descartado de propósito
 
 - Features negativas pré-geradas do microWakeWord (`speech`, `dinner_party`, `no_speech`, HF

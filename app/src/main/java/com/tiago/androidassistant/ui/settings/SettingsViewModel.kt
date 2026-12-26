@@ -300,6 +300,7 @@ class SettingsViewModel(
     private var contributionUploadJob: Job? = null
 
     init {
+        if (page == SettingsPage.CONTRIBUTE && !contributionBackend.configured) page = SettingsPage.HUB
         viewModelScope.launch { form.load(backend.read(), backend.cleartextPolicy) }
         viewModelScope.launch {
             form.contribution.apply(contributionBackend.readState())
@@ -322,6 +323,10 @@ class SettingsViewModel(
     // ---------------------------------------------------------------------------------------
 
     fun open(target: SettingsPage) {
+        if (target == SettingsPage.CONTRIBUTE && !contributionBackend.configured) {
+            if (page == SettingsPage.CONTRIBUTE) page = SettingsPage.HUB
+            return
+        }
         page = target
     }
 
@@ -907,6 +912,7 @@ class SettingsViewModel(
     fun hasContributionMicPermission(): Boolean = contributionBackend.hasMicPermission()
 
     fun setContributionOptIn(enabled: Boolean) {
+        if (!contributionBackend.configured) return
         val state = form.contribution
         scope.launch {
             if (enabled) {
@@ -927,7 +933,7 @@ class SettingsViewModel(
 
     fun acceptContributionConsent() {
         val state = form.contribution
-        if (!state.optIn) return
+        if (!state.optIn || !contributionBackend.configured) return
         val acceptedAt = contributionBackend.nowIso()
         scope.launch {
             contributionBackend.acceptConsent(ContributionPolicy.CONSENT_VERSION, acceptedAt)

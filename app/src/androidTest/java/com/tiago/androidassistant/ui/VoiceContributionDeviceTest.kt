@@ -1,9 +1,13 @@
 package com.tiago.androidassistant.ui
 
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -62,7 +66,7 @@ class VoiceContributionDeviceTest {
 
     private class FakeContributionBackend : ContributionBackend {
         var state = ContributionPreferencesState(installId = "install-teste")
-        override val configured = true
+        override var configured = true
         var pcm = sinePcm()
         var uploads = 0
         var deletes = 0
@@ -110,7 +114,7 @@ class VoiceContributionDeviceTest {
         override suspend fun upload(batch: ContributionBatch, onProgress: (Float) -> Unit): ContributionUploadResult {
             uploads++
             onProgress(1f)
-            return ContributionUploadResult.Success("batch-teste", "token-teste")
+            return ContributionUploadResult.Success("6f1c2b7e-2a1d-4c55-9f3a-0b6f6f0e1a2b", "token-teste")
         }
         override suspend fun deleteReceipt(receipt: ContributionReceipt): ContributionDeleteResult {
             deletes++
@@ -175,6 +179,7 @@ class VoiceContributionDeviceTest {
         compose.waitForIdle()
         assertTrue(vm.form.contribution.optIn)
         waitText(str(R.string.contribution_consent_title))
+        compose.onNodeWithText(str(R.string.contribution_privacy_policy_action)).performScrollTo().assertExists()
         compose.onNodeWithText(str(R.string.contribution_consent_accept)).performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText(str(R.string.contribution_consent_checkbox_title)).performScrollTo().performClick()
         compose.waitForIdle()
@@ -182,9 +187,23 @@ class VoiceContributionDeviceTest {
         compose.waitForIdle()
         assertTrue(vm.form.contribution.consentCurrent)
 
-        // Sessão guiada: 5 "oi, lume" + 5 negativas; ambiente pulado.
+        // Sessão guiada: 5 "oi, Lume" + 5 negativas; ambiente pulado.
         compose.onNodeWithText(str(R.string.contribution_start)).performScrollTo().performClick()
         compose.waitForIdle()
+        // Medidor de nível rotulado para leitor de tela.
+        compose.onNodeWithContentDescription(str(R.string.contribution_level_cd, 0)).assertExists()
+        // Um clipe rejeitado (silêncio) é anunciado como região viva/heading e não avança.
+        fake.pcm = ShortArray(16_000)
+        compose.onNodeWithText(str(R.string.contribution_record)).performScrollTo().performClick()
+        compose.waitForIdle()
+        waitText(str(R.string.contribution_stop))
+        compose.onNodeWithText(str(R.string.contribution_stop)).performScrollTo().performClick()
+        compose.waitForIdle()
+        waitText(str(R.string.contribution_rejected_title))
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive)).assertExists()
+        compose.onNodeWithText(str(R.string.contribution_reject_silent), substring = true).assertExists()
+        assertEquals(0, vm.form.contribution.recorded.size)
+        fake.pcm = FakeContributionBackend.sinePcm()
         repeat(10) { index ->
             waitText(str(R.string.contribution_record))
             compose.onNodeWithText(str(R.string.contribution_record)).performScrollTo().performClick()
@@ -201,13 +220,19 @@ class VoiceContributionDeviceTest {
         compose.waitForIdle()
         assertTrue(vm.form.contribution.canSend)
 
-        // Revisão: envia e recebe recibo; nada em background.
+        // Revisão: envia e recebe recibo com o batch_id completo; nada em background.
         compose.onNodeWithText(str(R.string.contribution_send)).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, fake.uploads)
         waitText(str(R.string.contribution_sent_ok))
         assertEquals(1, vm.form.contribution.receipts.size)
         assertTrue(vm.form.contribution.recorded.isEmpty())
+        val fullBatchId = "6f1c2b7e-2a1d-4c55-9f3a-0b6f6f0e1a2b"
+        compose.onNodeWithText(str(R.string.contribution_receipt_id, fullBatchId)).performScrollTo().assertExists()
+        compose.onNodeWithText(str(R.string.contribution_copy_id)).performScrollTo().performClick()
+        compose.waitForIdle()
+        val clipboard = targetContext.getSystemService(ClipboardManager::class.java)
+        assertEquals(fullBatchId, clipboard?.primaryClip?.getItemAt(0)?.text?.toString())
 
         // Apaga a contribuição pelo app (diálogo de confirmação).
         compose.onNodeWithText(str(R.string.contribution_receipt_delete)).performScrollTo().performClick()
@@ -218,5 +243,42 @@ class VoiceContributionDeviceTest {
         assertEquals(1, fake.deletes)
         assertTrue(vm.form.contribution.receipts.isEmpty())
         waitText(str(R.string.contribution_delete_ok))
+    }
+
+    /** Sem endpoint configurado no build, a linha do hub e a página ficam ocultas. */
+    @Test
+    fun u22_semEndpointOcultaLinhaEPagina() {
+        wakeAndUnlock()
+        val fake = FakeContributionBackend().apply { configured = false }
+        lateinit var vm: SettingsViewModel
+        compose.setContent {
+            LumeTheme(reducedMotion = true) {
+                Box(Modifier.requiredSize(360.dp, 800.dp)) {
+                    vm = remember {
+                        SettingsViewModel(
+                            backend = PreviewSettingsBackend(AppSettings(baseUrl = "https://litellm.casa.lan", model = "medio"), mode = ListeningMode.OFF),
+                            strings = SettingsStrings { id, args -> targetContext.getString(id, *args) },
+                            initialPage = SettingsPage.CONTRIBUTE,
+                            contributionBackend = fake,
+                        )
+                    }
+                    SettingsContent(
+                        viewModel = vm,
+                        appearance = AppearanceSettings(),
+                        system = SettingsSystemState(),
+                        listeningMode = ListeningMode.OFF,
+                        listening = false,
+                        callbacks = SettingsCallbacks(),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(SettingsPage.HUB, vm.page)
+        val title = str(R.string.settings_page_contribute)
+        assertTrue(compose.onAllNodes(hasContentDescription(title, substring = true)).fetchSemanticsNodes().isEmpty())
+        compose.waitForIdle()
+        assertEquals(SettingsPage.HUB, vm.page)
     }
 }

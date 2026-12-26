@@ -1,5 +1,12 @@
 package com.tiago.androidassistant.ui.settings
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,8 +18,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.tiago.androidassistant.R
 import com.tiago.androidassistant.audio.contribution.ClipCondition
@@ -48,6 +59,7 @@ fun VoiceContributionPage(
     state: ContributionFormState,
     vm: SettingsViewModel,
     onRequestMicPermission: () -> Unit,
+    onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.section)) {
@@ -68,7 +80,7 @@ fun VoiceContributionPage(
         }
 
         if (state.optIn && !state.consentCurrent) {
-            ConsentCard(onAccept = vm::acceptContributionConsent)
+            ConsentCard(onAccept = vm::acceptContributionConsent, onOpenUrl = onOpenUrl)
         }
 
         if (state.optIn && state.consentCurrent) {
@@ -80,13 +92,6 @@ fun VoiceContributionPage(
                     onCheckedChange = vm::setContributionWifiOnly,
                     icon = LumeIcons.Link,
                     tone = LumeTone.SECONDARY,
-                )
-            }
-            if (!state.configured) {
-                LumeNotice(
-                    text = stringResource(R.string.contribution_unavailable),
-                    tone = LumeTone.WARNING,
-                    title = stringResource(R.string.contribution_offline_build_note),
                 )
             }
             when (state.phase) {
@@ -136,8 +141,9 @@ fun VoiceContributionPage(
 }
 
 @Composable
-private fun ConsentCard(onAccept: () -> Unit) {
+private fun ConsentCard(onAccept: () -> Unit, onOpenUrl: (String) -> Unit) {
     var checked by rememberSaveable(ContributionPolicy.CONSENT_VERSION) { mutableStateOf(false) }
+    val privacyUrl = stringResource(R.string.settings_about_privacy_url)
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
             LumeText(
@@ -158,6 +164,11 @@ private fun ConsentCard(onAccept: () -> Unit) {
                 stringResource(R.string.contribution_consent_license, ContributionPolicy.LICENSE),
                 AppTheme.typography.bodySmall,
                 color = AppTheme.colors.muted,
+            )
+            LumeTextAction(
+                stringResource(R.string.contribution_privacy_policy_action),
+                { onOpenUrl(privacyUrl) },
+                color = AppTheme.colors.primary,
             )
             LumeSwitchRow(
                 title = stringResource(R.string.contribution_consent_checkbox_title),
@@ -197,6 +208,8 @@ private fun SessionIntro(state: ContributionFormState, vm: SettingsViewModel) {
 @Composable
 private fun CaptureStep(state: ContributionFormState, vm: SettingsViewModel, onRequestMicPermission: () -> Unit) {
     val spec = state.currentSpec ?: return
+    val levelPercent = ((if (state.recording) state.recordingLevel else 0f) * 100).toInt().coerceIn(0, 100)
+    val levelDescription = stringResource(R.string.contribution_level_cd, levelPercent)
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
             LumeText(
@@ -208,7 +221,12 @@ private fun CaptureStep(state: ContributionFormState, vm: SettingsViewModel, onR
                 AppTheme.typography.labelMedium,
                 color = AppTheme.colors.muted,
             )
-            LumeText(clipPrompt(spec), AppTheme.typography.titleMedium, color = AppTheme.colors.onBackground)
+            LumeText(
+                clipPrompt(spec),
+                AppTheme.typography.titleMedium,
+                color = AppTheme.colors.onBackground,
+                modifier = Modifier.semantics { heading() },
+            )
             if (spec.kind == ClipKind.NEGATIVE) {
                 LumeText(stringResource(R.string.contribution_prompt_negative_hint), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
             }
@@ -221,7 +239,10 @@ private fun CaptureStep(state: ContributionFormState, vm: SettingsViewModel, onR
                 AppTheme.typography.bodySmall,
                 color = AppTheme.colors.muted,
             )
-            LumeProgressBar(progress = if (state.recording) state.recordingLevel else 0f)
+            LumeProgressBar(
+                progress = if (state.recording) state.recordingLevel else 0f,
+                modifier = Modifier.semantics { contentDescription = levelDescription },
+            )
             if (state.recording) {
                 LumeButton(
                     stringResource(R.string.contribution_stop),
@@ -243,6 +264,10 @@ private fun CaptureStep(state: ContributionFormState, vm: SettingsViewModel, onR
                     title = stringResource(R.string.contribution_rejected_title),
                     text = rejectionText(state.rejection),
                     tone = LumeTone.ERROR,
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Assertive
+                        heading()
+                    },
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +287,11 @@ private fun ReviewClip(state: ContributionFormState, vm: SettingsViewModel) {
     val playing = state.playingId == id
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
-            LumeText(stringResource(R.string.contribution_review_clip_title), AppTheme.typography.titleMedium)
+            LumeText(
+                stringResource(R.string.contribution_review_clip_title),
+                AppTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
             LumeText(clipLabel(pending.spec), AppTheme.typography.bodyMedium, color = AppTheme.colors.onBackground)
             LumeText(
                 stringResource(R.string.contribution_clip_ready, secondsOf(pending.stats.durationMs)),
@@ -350,12 +379,21 @@ private fun ReviewAll(state: ContributionFormState, vm: SettingsViewModel) {
 
 @Composable
 private fun Uploading(state: ContributionFormState, vm: SettingsViewModel) {
+    val percent = (state.uploadProgress * 100).toInt().coerceIn(0, 100)
+    val progressDescription = stringResource(R.string.contribution_sending_cd, percent)
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
-            LumeText(stringResource(R.string.contribution_sending), AppTheme.typography.titleMedium)
-            LumeProgressBar(progress = state.uploadProgress)
             LumeText(
-                stringResource(R.string.contribution_progress_percent, (state.uploadProgress * 100).toInt().coerceIn(0, 100)),
+                stringResource(R.string.contribution_sending),
+                AppTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            LumeProgressBar(
+                progress = state.uploadProgress,
+                modifier = Modifier.semantics { contentDescription = progressDescription },
+            )
+            LumeText(
+                stringResource(R.string.contribution_progress_percent, percent),
                 AppTheme.typography.bodySmall,
                 color = AppTheme.colors.muted,
             )
@@ -386,6 +424,9 @@ private fun Receipts(state: ContributionFormState, vm: SettingsViewModel) {
 
 @Composable
 private fun ReceiptRow(receipt: ContributionReceipt, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    val label = stringResource(R.string.contribution_receipt_id_label)
+    val copied = stringResource(R.string.contribution_copied)
     Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xxs)) {
         LumeText(
             stringResource(R.string.contribution_receipt_date, receipt.submittedAt),
@@ -393,12 +434,29 @@ private fun ReceiptRow(receipt: ContributionReceipt, onDelete: () -> Unit) {
             color = AppTheme.colors.onBackground,
         )
         LumeText(
-            stringResource(R.string.contribution_receipt_id, receipt.batchId.take(8)),
+            stringResource(R.string.contribution_receipt_id, receipt.batchId),
             AppTheme.typography.bodySmall,
             color = AppTheme.colors.muted,
         )
-        LumeTextAction(stringResource(R.string.contribution_receipt_delete), onDelete, color = AppTheme.colors.error)
+        Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            LumeTextAction(
+                stringResource(R.string.contribution_copy_id),
+                { copyBatchId(context, label, receipt.batchId, copied) },
+            )
+            LumeTextAction(stringResource(R.string.contribution_receipt_delete), onDelete, color = AppTheme.colors.error)
+        }
     }
+}
+
+private fun copyBatchId(context: Context, label: String, batchId: String, copiedMessage: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    val clip = ClipData.newPlainText(label, batchId).apply {
+        description.extras = PersistableBundle().apply {
+            putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
+    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
 }
 
 @Composable
