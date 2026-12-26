@@ -2,7 +2,8 @@
 # Smoke do APK de release (IDs R-xx em docs/e2e-roteiro-device.md):
 #   R-01 APK release tem as libs nativas das duas ABIs (arm64-v8a, x86_64) e nada de x86/armv7
 #   R-02 instala por cima (install -r) e abre a tela principal sem crash
-#   R-03 "Iniciar escuta" sobe o serviço e chega a "ouvindo" (motores nativos carregados)
+#   R-03 Configurações › Sistema e permissões › "Com o app aberto" sobe o serviço e chega a "ouvindo"
+#        (motores nativos carregados); depois volta a "Desligada"
 #   R-04 invocação do assistente (KEYCODE_ASSIST) abre a captura (sherpa-onnx: Silero) sem crash
 #
 # O APK é assinado com a chave de DEBUG (-PreleaseDebugSigning=true, ADR 0019) só para instalar;
@@ -85,9 +86,9 @@ else
   result R-02 FAIL "adb install -r recusou o APK"
 fi
 
-# R-03: escuta real pelo botão
+# R-03: escuta real pelo modo "Com o app aberto" em Configurações (a principal não tem botão, #95)
 listening="$(app_string assistant_service_listening)"
-if tap_text "$(app_string assistant_start_listening)" 30; then
+if choose_listening_mode "$(app_string settings_listen_app_open)"; then
   end=$((SECONDS + LISTEN_TIMEOUT)); text=""
   while [ "$SECONDS" -lt "$end" ]; do
     text="$(service_notification_text "$PKG")"
@@ -104,8 +105,11 @@ if tap_text "$(app_string assistant_start_listening)" 30; then
   else
     result R-03 FAIL "notificação ficou em '${text:-<nenhuma>}' em ${LISTEN_TIMEOUT}s"
   fi
+  # Deixa como estava: modo Desligada (o "Parar escuta agora" só aparece ouvindo).
+  tap_text "$(app_string settings_listen_off)" 20 || true
+  adb_sh input keyevent KEYCODE_BACK; adb_sh input keyevent KEYCODE_BACK
 else
-  result R-03 FAIL "botão Iniciar escuta não encontrado"
+  result R-03 FAIL "modo 'Com o app aberto' não encontrado em Configurações"
 fi
 
 # R-04: invocação do assistente (só Android 12+, onde o app é o assistente)

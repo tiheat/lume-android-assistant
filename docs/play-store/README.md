@@ -19,10 +19,10 @@ Ordem de upload dos screenshots: 01 → 05.
 
 ## O que cada screenshot mostra
 
-1. **Escuta** – “Diga ‘oi, Lume’”: tela principal ouvindo a wake word (selo **Experimental**), com “Sempre ouvindo” ligado.
+1. **Escuta** – “Diga ‘oi, Lume’”: tela principal ouvindo a wake word (selo **Experimental**); o modo de escuta fica em Configurações (ADR 0034).
 2. **Conversa** – pergunta e resposta por voz (“Que horas são em Tóquio?”, dado fictício).
 3. **Aparência** – modo claro/escuro/sistema e os 4 temas (Creme, Maré, Lavanda, Floresta).
-4. **Assistente** – Configurações → Sistema: assistente padrão do Android e painel em tela cheia.
+4. **Escuta** – Configurações → Sistema e permissões: modo de escuta (Desligada, Com o app aberto, Sempre), Parar escuta agora e bateria; assistente padrão logo abaixo (ADR 0034).
 5. **Voz** – Configurações → Voz: voz no aparelho ou via LiteLLM e estilos (Lume, Suave, Animado).
 
 Origem: as telas são os previews do Design System em `docs/design/lume-v2/previews/` (540×1200, dados

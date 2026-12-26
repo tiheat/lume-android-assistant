@@ -14,7 +14,7 @@ Vídeo de demonstração para a declaração de **serviços em primeiro plano** 
 `AndroidManifest.xml`: `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` e
 `<service android:name=".service.AssistantService" android:foregroundServiceType="microphone" />`.
 O serviço só entra em primeiro plano quando o usuário liga **Sempre ouvindo** (ou toca em
-*Iniciar escuta*) e mostra uma notificação persistente com a ação **Parar**.
+*Iniciar escuta*; desde o ADR 0034 o usuário liga a escuta em Configurações › Sistema e permissões) e mostra uma notificação persistente com a ação **Parar**.
 
 ## Roteiro (legendas do vídeo, tempos conferidos nos quadros)
 

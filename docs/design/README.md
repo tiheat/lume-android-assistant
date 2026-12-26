@@ -6,8 +6,10 @@ Este documento define como o design do app é aplicado, verificado e documentado
 [lume-v2-especificacao.md](lume-v2/lume-v2-especificacao.md)), mapa da implementação, padrão de
 Configurações extensíveis e prints.
 
-**Em validação:** [redesign de Configurações em hub + páginas](configuracoes.md) (proposta da
-issue #86, com mockups; ainda não implementado).
+**Configurações:** [hub + páginas](configuracoes.md) (issues #86 e #95, aprovado em 26/12/2026 e
+implementado no [ADR 0034](../decisions/0034-configuracoes-hub-e-escuta.md)): especificação,
+mockups, componentes novos do DS e prints das telas reais em
+[`configuracoes/prints/`](configuracoes/prints/).
 
 ## Regra principal
 
@@ -163,7 +165,8 @@ componente Composer.
   um turno a mensagem o interrompe e substitui); sem texto, **microfone** (começa a captura de um
   comando falado, pedindo a permissão se faltar), **ouvindo** (mini ondas do selo animadas) enquanto
   captura/transcreve/confirma — tocar cancela — e **Parar** pensando/gerando/falando. Não há
-  Parar/Cancelar na base (lá só iniciar/tentar de novo/“Parar escuta”). A notificação mantém
+  Parar/Cancelar na base (lá só “Tentar de novo” no erro; ligar/parar a escuta fica só em
+  Configurações › Sistema e permissões, ADR 0034). A notificação mantém
   “Parar”/“Cancelar”.
 - **Fala no composer, um só jeito (issue #98):** wake word e microfone têm a mesma apresentação.
   Transcrevendo sem texto, o hint do campo é “Transcrevendo…” (o TalkBack o lê); chegando a fala,

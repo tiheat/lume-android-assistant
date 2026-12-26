@@ -22,6 +22,7 @@ import com.tiago.androidassistant.voice.LegacyAssistantCleanup
 import com.tiago.androidassistant.audio.AudioCapture
 import com.tiago.androidassistant.core.AssistantController
 import com.tiago.androidassistant.core.AssistantState
+import com.tiago.androidassistant.data.ListeningMode
 import com.tiago.androidassistant.core.ModelDownloadMode
 import com.tiago.androidassistant.core.isTurnActive
 import com.tiago.androidassistant.observability.Attr
@@ -157,7 +158,7 @@ class AssistantService : Service() {
      * Restauração automática em rede medida com modelos faltando: não baixa ~104 MB sem o
      * usuário ver. Mantém a notificação de espera e tenta de novo com espera crescente
      * (30 s … 10 min); quando o Wi-Fi/rede não medida voltar, baixa e escuta. O usuário pode
-     * tocar Iniciar escuta na UI (ALLOW_METERED) quando quiser baixar na rede atual.
+     * abrir o app ou escolher um modo de escuta em Configurações (ALLOW_METERED) quando quiser baixar na rede atual.
      */
     private fun scheduleDeferredRestore() {
         val delayMs = ListeningPolicy.retryDelayMs(
@@ -197,13 +198,16 @@ class AssistantService : Service() {
         }
     }
 
-    /** "Parar" (notificação): desliga também o modo sempre ligada, senão voltaria no boot. */
+    /**
+     * "Parar" (notificação ou "Parar escuta agora" em Configurações): o modo de escuta vira
+     * Desligada, senão o "Sempre" voltaria no boot e o "Com o app aberto" na próxima abertura.
+     */
     private fun stopByUser() {
         stoppedByUser = true
         retryJob?.cancel()
         controller.stop()
         scope.launch {
-            settings.setAlwaysListening(false)
+            settings.setListeningMode(ListeningMode.OFF)
             shutdown(ServiceReason.STOP_BY_USER)
         }
     }

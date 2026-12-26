@@ -14,6 +14,7 @@ import com.tiago.androidassistant.core.PendingUnlock
 import com.tiago.androidassistant.core.UnlockSource
 import com.tiago.androidassistant.core.isTurnActive
 import com.tiago.androidassistant.data.AppSettings
+import com.tiago.androidassistant.data.ListeningMode
 import com.tiago.androidassistant.data.ListeningPreference
 import com.tiago.androidassistant.net.LocalNetwork
 import com.tiago.androidassistant.service.AssistantService
@@ -28,7 +29,6 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class AssistantUiState(
@@ -42,6 +42,8 @@ data class AssistantUiState(
     val micPermissionDenied: Boolean = false,
     /** Modo "sempre ouvindo" (persistido; restaurado no boot/atualização). */
     val alwaysListening: Boolean = false,
+    /** Modo de escuta escolhido em Configurações › Sistema e permissões (issue #95). */
+    val listeningMode: ListeningMode = ListeningMode.OFF,
     /** Há um pedido esperando o desbloqueio do celular (ADR 0026). */
     val awaitingUnlock: Boolean = false,
     /** Fala já transcrita (wake word ou microfone) que o composer mostra antes do envio automático (issue #98). */
@@ -58,7 +60,7 @@ interface ListeningService {
     fun stop()
 }
 
-private class AndroidListeningService(private val appContext: Context) : ListeningService {
+class AndroidListeningService(private val appContext: Context) : ListeningService {
     override fun start(): String? = AssistantService.start(appContext)
     override fun invoke(): String? = AssistantService.invoke(appContext)
     override fun stop() = AssistantService.stop(appContext)
@@ -81,19 +83,20 @@ class AssistantViewModel(
         controller.notice,
         settings.map<AppSettings, Boolean?> { it.isConfigured }.catch { emit(false) },
         combine(
-            combine(local, preference.alwaysListening.catch { emit(false) }, controller.pendingUnlock, ::Triple),
+            combine(local, preference.listeningMode.catch { emit(ListeningMode.OFF) }, controller.pendingUnlock, ::Triple),
             controller.voiceDraft,
             ::Pair,
         ),
     ) { status, messages, notice, configured, (triple, draft) ->
-        val (ui, always, pending) = triple
+        val (ui, mode, pending) = triple
         AssistantUiState(
             status = status,
             messages = messages,
             notice = ui.startError ?: notice,
             configured = configured,
             micPermissionDenied = ui.micDenied,
-            alwaysListening = always,
+            alwaysListening = mode == ListeningMode.ALWAYS,
+            listeningMode = mode,
             awaitingUnlock = pending != null,
             voiceDraft = draft,
         )
@@ -150,20 +153,6 @@ class AssistantViewModel(
     /** Chamado depois de RECORD_AUDIO concedida. */
     fun startListening() {
         local.value = LocalUi(startError = service.start())
-    }
-
-    /** Parar escuta: desliga também o modo sempre ouvindo (senão voltaria no boot). */
-    fun stopListening() {
-        viewModelScope.launch { preference.setAlwaysListening(false) }
-        service.stop()
-    }
-
-    /** Liga/desliga o modo sempre ouvindo; ligar já inicia a escuta (com RECORD_AUDIO concedida). */
-    fun setAlwaysListening(enabled: Boolean) {
-        viewModelScope.launch {
-            preference.setAlwaysListening(enabled)
-            if (enabled) startListening() else service.stop()
-        }
     }
 
     fun cancelTurn() = controller.cancelTurn()

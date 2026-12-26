@@ -6,7 +6,7 @@ package com.tiago.androidassistant.service
  * - Sempre ligada: sobrevive a fechar o app (recentes), volta depois de boot, atualização
  *   do app e processo morto pelo sistema (START_STICKY), e tenta de novo se a sessão falhar
  *   (ex.: microfone ocupado por uma ligação).
- * - Sob demanda ("Iniciar escuta" com o modo desligado): vale enquanto o app está em uso;
+ * - Com o app aberto (Configurações › Sistema e permissões; não há mais botão na principal): vale enquanto o app está em uso;
  *   tirar o app dos recentes para a escuta e nada é restaurado.
  */
 /** Decisão da restauração automática (boot, atualização, sticky, nova tentativa). */
