@@ -1,11 +1,13 @@
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cleanup  # noqa: E402
 import helpers  # noqa: E402
 import ingest  # noqa: E402
+import server  # noqa: E402
 import snapshot  # noqa: E402
 import storage  # noqa: E402
 import validate  # noqa: E402
@@ -30,18 +33,18 @@ def ts(dt: datetime) -> float:
     return dt.timestamp()
 
 
-def add_batch(
+def add_batch_with_zip(
     root: Path,
     key: str,
     seed: int,
     *,
     include_ambient: bool = False,
     received_at: str = "2026-12-01T00:00:00Z",
-) -> tuple[str, str]:
+) -> tuple[str, str, bytes]:
     manifest, files = helpers.make_batch_parts(key=key, seed=seed, include_ambient=include_ambient)
     data = helpers.build_zip(manifest, files)
     light = validate.read_manifest_from_zip(data)
-    token = f"token:{key}"
+    token = ("tok_" + key.replace(":", "_") + "_" + "x" * 48)[:64]
     storage.receive_batch(
         root,
         light,
@@ -50,7 +53,54 @@ def add_batch(
         storage.token_hash(token),
         received_at=received_at,
     )
-    return light["batch_id"], token
+    return light["batch_id"], token, data
+
+
+def add_batch(
+    root: Path,
+    key: str,
+    seed: int,
+    *,
+    include_ambient: bool = False,
+    received_at: str = "2026-12-01T00:00:00Z",
+) -> tuple[str, str]:
+    batch_id, token, _ = add_batch_with_zip(
+        root, key, seed, include_ambient=include_ambient, received_at=received_at
+    )
+    return batch_id, token
+
+
+def retry_post_status(root: Path, data: bytes, token: str) -> tuple[int, dict]:
+    """POST de retentativa com X-Delete-Token contra um servidor real (in-memory)."""
+    cfg = server.ServerConfig(
+        data_dir=root,
+        invite=None,
+        global_cap=10_000,
+        install_day_limit=10_000,
+        ip_hour_limit=10_000,
+        ip_day_limit=10_000,
+    )
+    srv = server.create_server(cfg, "127.0.0.1", 0)
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+        try:
+            conn.request(
+                "POST",
+                "/v1/voice-contributions",
+                body=data,
+                headers={"Content-Type": "application/zip", "X-Delete-Token": token},
+            )
+            resp = conn.getresponse()
+            raw = resp.read()
+            return resp.status, json.loads(raw)
+        finally:
+            conn.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        thread.join(3)
 
 
 class CleanupTests(unittest.TestCase):
@@ -59,7 +109,7 @@ class CleanupTests(unittest.TestCase):
         storage.ensure_layout(root)
 
         # rejected: um >7d (via DB updated_at), um recente e órfãos por mtime
-        rej_old_id, _ = add_batch(root, "rej-old", seed=1)
+        rej_old_id, rej_old_token, rej_old_zip = add_batch_with_zip(root, "rej-old", seed=1)
         rej_new_id, _ = add_batch(root, "rej-new", seed=2)
         ingest.run_ingest(root, now="2026-11-01T10:00:00Z")
         ingest.moderate(root, rej_old_id, "rejected", reason="moderation_old", now="2026-12-10T10:00:00Z")
@@ -113,6 +163,7 @@ class CleanupTests(unittest.TestCase):
         summary = cleanup.run_cleanup(root, now=NOW)
         self.assertEqual(summary["incoming_removed"], 1)
         self.assertEqual(summary["rejected_removed"], 2)  # lote antigo + órfão antigo
+        self.assertEqual(summary["rejected_anonymized"], 1)
         self.assertEqual(summary["tombstones_removed"], 2)  # tombstone antigo + órfão antigo
         self.assertEqual(summary["deleted_batches_expired"], 1)
         self.assertGreaterEqual(summary["tombstone_hashes_removed"], 10)
@@ -131,10 +182,25 @@ class CleanupTests(unittest.TestCase):
 
         conn = storage.connect(root)
         try:
-            # rejected mantém a linha/metadados (só o áudio foi apagado)
+            # rejected >7d: áudio apagado, linha anonimizada, clips removidos e SHAs no dedupe.
             row_rej = conn.execute("SELECT * FROM batches WHERE batch_id=?", (rej_old_id,)).fetchone()
             self.assertEqual(row_rej["state"], "rejected")
             self.assertEqual(row_rej["reason"], "moderation_old")
+            self.assertEqual(row_rej["install_id"], "")
+            self.assertEqual(row_rej["session_id"], "")
+            self.assertIsNone(row_rej["device_model"])
+            self.assertIsNone(row_rej["android_api"])
+            self.assertIsNotNone(row_rej["zip_sha256"])
+            self.assertIsNotNone(row_rej["received_at"])
+            self.assertEqual(row_rej["consent_version"], "piloto-2026-12-26-v1")
+            self.assertEqual(row_rej["consent_license"], "CC0-1.0")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (rej_old_id,)).fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (rej_old_id,)).fetchone()[0], 10)
+            # rejected recente (<7d) permanece com identificador/clips (ainda no prazo).
+            row_recent = conn.execute("SELECT * FROM batches WHERE batch_id=?", (rej_new_id,)).fetchone()
+            self.assertEqual(row_recent["state"], "rejected")
+            self.assertNotEqual(row_recent["install_id"], "")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (rej_new_id,)).fetchone()[0], 10)
             # tombstone antigo expirou completamente (linha, clips e hashes)
             self.assertIsNone(conn.execute("SELECT 1 FROM batches WHERE batch_id=?", (tomb_old_id,)).fetchone())
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (tomb_old_id,)).fetchone()[0], 0)
@@ -152,6 +218,10 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (tomb_new_id,)).fetchone()[0], 10)
         finally:
             conn.close()
+        # retry de rejeitado expirado: 409 DUPLICATE
+        status, payload = retry_post_status(root, rej_old_zip, rej_old_token)
+        self.assertEqual(status, 409)
+        self.assertEqual(payload, {"error": "DUPLICATE"})
 
     def test_post_pilot_approved_and_snapshot_audio_purge_preserves_metadata(self):
         root = helpers.temp_data_dir(self)
@@ -167,6 +237,11 @@ class CleanupTests(unittest.TestCase):
         snap_version = "snapshot-v1-20261226"
         snapshot.create_snapshot(root, version=snap_version, now="2026-12-26T19:00:00Z")
         ingest.moderate(root, ids[3], "approved")
+        # Rejeitado recente (<7d): ainda cru no s1; na purga pós-90d também é
+        # anonimizado, tem áudio/clips removidos e SHAs copiados para dedupe.
+        rej_id, rej_token, rej_zip = add_batch_with_zip(root, "post-reject", seed=24)
+        ingest.run_ingest(root)
+        ingest.moderate(root, rej_id, "rejected", reason="moderation_recent", now=NOW_ISO)
 
         approved_files = sorted((root / "approved").glob("*.zip"))
         self.assertEqual(len(approved_files), 4)
@@ -206,6 +281,9 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(s2["approved_audio_removed"], 4)
         self.assertEqual(s2["snapshot_audio_removed"], 3)
         self.assertEqual(s2["manifests_saved"], 4)
+        self.assertEqual(s2["post_pilot_rejected_audio_removed"], 1)
+        self.assertEqual(s2["approved_metadata_anonymized"], 4)
+        self.assertEqual(s2["metadata_anonymized"], 5)  # 4 approved + 1 rejected expirado
         self.assertEqual(list((root / "approved").glob("*.zip")), [])
         self.assertEqual(list((snap_dir / "batches").glob("*.zip")), [])
         for name, (before, mode_before) in meta_before.items():
@@ -235,7 +313,6 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(preserved.stat().st_mode), 0o600)
         self.assertEqual(s2["metadata_expired"], False)
         self.assertEqual(s2["metadata_cutoff"], "2028-09-01T00:00:00Z")
-        self.assertEqual(s2["approved_metadata_anonymized"], 4)
 
         conn = storage.connect(root)
         try:
@@ -243,6 +320,22 @@ class CleanupTests(unittest.TestCase):
             self.assertIsNotNone(snap_row)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM batches WHERE state='approved'").fetchone()[0], 4)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips").fetchone()[0], 40)
+            rej_row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (rej_id,)).fetchone()
+            self.assertEqual(rej_row["state"], "rejected")
+            self.assertEqual(rej_row["reason"], "moderation_recent")
+            self.assertEqual(rej_row["install_id"], "")
+            self.assertEqual(rej_row["session_id"], "")
+            self.assertIsNone(rej_row["device_model"])
+            self.assertIsNone(rej_row["android_api"])
+            self.assertEqual(rej_row["consent_version"], "piloto-2026-12-26-v1")
+            self.assertEqual(rej_row["consent_license"], "CC0-1.0")
+            self.assertIsNotNone(rej_row["zip_sha256"])
+            self.assertIsNotNone(rej_row["received_at"])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (rej_id,)).fetchone()[0], 0)
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (rej_id,)).fetchone()[0],
+                10,
+            )
             for row in conn.execute("SELECT * FROM batches WHERE state='approved'").fetchall():
                 self.assertEqual(row["state"], "approved")
                 self.assertIsNotNone(row["zip_sha256"])
@@ -271,11 +364,19 @@ class CleanupTests(unittest.TestCase):
 
         # DELETE continua bloqueado antes do snapshot expirar (não foi tocado).
         self.assertEqual(storage.delete_batch(root, ids[0], tokens[0]), "snapshotted")
+        # Retry do rejected pós-purga: 409 DUPLICATE.
+        status, payload = retry_post_status(root, rej_zip, rej_token)
+        self.assertEqual(status, 409)
+        self.assertEqual(payload, {"error": "DUPLICATE"})
 
     def test_quarantine_expires_30_days_and_post_pilot_purges_remaining(self):
         root = helpers.temp_data_dir(self)
-        old_id, _ = add_batch(root, "q-old", seed=40, received_at="2026-11-01T00:00:00Z")
-        new_id, _ = add_batch(root, "q-new", seed=41, received_at="2026-12-10T00:00:00Z")
+        old_id, old_token, old_zip_data = add_batch_with_zip(
+            root, "q-old", seed=40, received_at="2026-11-01T00:00:00Z"
+        )
+        new_id, new_token, new_zip_data = add_batch_with_zip(
+            root, "q-new", seed=41, received_at="2026-12-10T00:00:00Z"
+        )
         ingest.run_ingest(root, now="2026-12-20T00:00:00Z")
         conn = storage.connect(root)
         try:
@@ -298,7 +399,14 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(old_row["state"], "rejected")
             self.assertEqual(old_row["reason"], "quarantine_expired")
             self.assertIsNotNone(old_row["zip_sha256"])
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (old_id,)).fetchone()[0], 10)
+            self.assertIsNotNone(old_row["received_at"])
+            self.assertEqual(old_row["install_id"], "")
+            self.assertEqual(old_row["session_id"], "")
+            self.assertIsNone(old_row["device_model"])
+            self.assertIsNone(old_row["android_api"])
+            self.assertEqual(old_row["consent_version"], "piloto-2026-12-26-v1")
+            self.assertEqual(old_row["consent_license"], "CC0-1.0")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (old_id,)).fetchone()[0], 0)
             self.assertEqual(
                 conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (old_id,)).fetchone()[0],
                 10,
@@ -306,10 +414,16 @@ class CleanupTests(unittest.TestCase):
             new_row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (new_id,)).fetchone()
             self.assertEqual(new_row["state"], "quarantine")
             self.assertEqual(new_row["validated"], 1)
+            self.assertNotEqual(new_row["install_id"], "")
         finally:
             conn.close()
+        # Retry de lote que expirou em quarentena: 409 DUPLICATE.
+        status, payload = retry_post_status(root, old_zip_data, old_token)
+        self.assertEqual(status, 409)
+        self.assertEqual(payload, {"error": "DUPLICATE"})
 
-        # 90d após o fim do piloto: qualquerZIP ainda em quarentena é apagado e vira rejected.
+        # 90d após o fim do piloto: qualquer ZIP ainda em quarentena é apagado,
+        # a linha vira rejected/anonimizada, clips saem e SHAs ficam no dedupe.
         s2 = cleanup.run_cleanup(root, now=NOW_ISO, pilot_ended_at="2026-09-01")
         self.assertEqual(s2["post_pilot_quarantine_rejected"], 1)
         self.assertEqual(s2["post_pilot_quarantine_audio_removed"], 1)
@@ -319,10 +433,25 @@ class CleanupTests(unittest.TestCase):
             new_row = conn.execute("SELECT * FROM batches WHERE batch_id=?", (new_id,)).fetchone()
             self.assertEqual(new_row["state"], "rejected")
             self.assertEqual(new_row["reason"], "quarantine_expired")
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (new_id,)).fetchone()[0], 10)
+            self.assertEqual(new_row["install_id"], "")
+            self.assertEqual(new_row["session_id"], "")
+            self.assertIsNone(new_row["device_model"])
+            self.assertIsNone(new_row["android_api"])
+            self.assertEqual(new_row["consent_version"], "piloto-2026-12-26-v1")
+            self.assertEqual(new_row["consent_license"], "CC0-1.0")
+            self.assertIsNotNone(new_row["zip_sha256"])
+            self.assertIsNotNone(new_row["received_at"])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM clips WHERE batch_id=?", (new_id,)).fetchone()[0], 0)
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM deleted_clip_hashes WHERE batch_id=?", (new_id,)).fetchone()[0],
+                10,
+            )
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM batches WHERE state='quarantine'").fetchone()[0], 0)
         finally:
             conn.close()
+        status, payload = retry_post_status(root, new_zip_data, new_token)
+        self.assertEqual(status, 409)
+        self.assertEqual(payload, {"error": "DUPLICATE"})
 
     def test_metadata_expiry_two_years_removes_manifests_snapshots_and_hashes(self):
         root = helpers.temp_data_dir(self)
@@ -361,6 +490,16 @@ class CleanupTests(unittest.TestCase):
         finally:
             conn.close()
 
+        # Um lote rejected já sem clips (removidos na retenção de 7d) não pode
+        # atrapalhar a expiração de metadados de 2 anos.
+        rej_id, _ = add_batch(
+            root, "meta-rej", seed=70, received_at="2025-12-01T00:00:00Z"
+        )
+        ingest.run_ingest(root, now="2025-12-20T00:00:00Z")
+        ingest.moderate(
+            root, rej_id, "rejected", reason="moderation_test", now="2025-12-20T00:00:00Z"
+        )
+
         # 2 anos após o fim do piloto: remove manifestos/índices/hashes.
         s2 = cleanup.run_cleanup(root, now=NOW_ISO, pilot_ended_at="2024-12-26")
         self.assertTrue(s2["metadata_expired"])
@@ -368,8 +507,8 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(s2["manifests_removed"], 3)
         self.assertEqual(s2["snapshot_metadata_removed"], 1)
         self.assertEqual(s2["snapshots_db_removed"], 1)
-        self.assertEqual(s2["metadata_batches_removed"], 3)
-        self.assertEqual(s2["metadata_clips_removed"], 30)
+        self.assertEqual(s2["metadata_batches_removed"], 4)  # 3 approved + 1 rejected
+        self.assertEqual(s2["metadata_clips_removed"], 30)  # rejected já tinha clips=0
         self.assertEqual(list((root / "manifests").glob("*")), [])
         self.assertEqual(list((root / "snapshots").glob("*")), [])
         conn = storage.connect(root)

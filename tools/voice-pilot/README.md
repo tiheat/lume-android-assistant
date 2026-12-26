@@ -51,10 +51,10 @@ $LUME_VOICE_DATA/                  # 0700, fora do git
   | Dado | Prazo | O que a limpeza faz |
   | --- | --- | --- |
   | `incoming/` órfão | > 24 h | remove o `.part`/arquivo sem vínculo |
-  | `rejected/` áudio | > 7 dias | remove o ZIP; mantém linha `rejected`, `clips`/hashes e motivo para auditoria/dedupe |
-  | `quarantine/` sem moderação | > 30 dias | marca `state='rejected'`, `reason='quarantine_expired'`, remove o ZIP/áudio e mantém registro/hashes (se `rejected`, o áudio já está apagado) |
+  | `rejected/` áudio | > 7 dias | remove o ZIP, copia os SHAs dos clipes/manifesto para `deleted_clip_hashes`, **remove as linhas de `clips`** e anonimiza a linha (`install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`); mantém `batch_id`, `state='rejected'`, `reason`, hashes, timestamps, `consent_version`/`consent_license` |
+  | `quarantine/` sem moderação | > 30 dias | marca `state='rejected'`, `reason='quarantine_expired'`, remove o ZIP/áudio, copia SHAs para `deleted_clip_hashes`, remove `clips` e anonimiza a linha (`install_id`/`session_id` vazios, `device_model`/`android_api` NULL), mantendo `batch_id`/hashes/timestamps/consentimento |
   | áudio de `approved/` + `snapshots/<versão>/batches/` | > 90 dias após `pilot_ended_at` | remove ZIP/áudio; salva manifest sanitizado em `manifests/<batch_id>.json`; anonimiza no SQLite as linhas `approved` (`install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`), mantendo `batch_id`, hashes, timestamps, `consent_version`/`consent_license`, `snapshot_id` e estado; metadados imutáveis do snapshot (`snapshot.json`, `index.json`, `splits.json`, `SHA256SUMS`) ficam intactos |
-  | qualquer áudio ainda em `quarantine/` | > 90 dias após `pilot_ended_at` | remove o ZIP e marca `rejected`/`quarantine_expired` (mantém registro/hashes) |
+  | qualquer áudio ainda em `quarantine/` ou `rejected/` | > 90 dias após `pilot_ended_at` | remove o ZIP, copia SHAs para `deleted_clip_hashes`, remove `clips`, marca quarentena como `rejected`/`quarantine_expired` e anonimiza **todas** as linhas `state <> 'deleted'` (`approved`, `rejected`, `quarantine_expired`), mantendo `batch_id`, hashes, timestamps, `consent_version`/`consent_license`, `snapshot_id`, estado e motivo |
   | manifestos sanitizados, diretórios de snapshot (metadados/índices), tabelas `snapshots` e hashes de `approved`/`rejected`/`quarantine` | > 2 anos após `pilot_ended_at` | remove `manifests/*`, remove os diretórios em `snapshots/`, limpa `snapshots`, `clips` e `batches` não `deleted` (tombstones expiram pelo prazo próprio de 2 anos desde a exclusão) |
   | tombstones (`deleted/*.json`) | > 2 anos desde a exclusão | remove JSON, `deleted_clip_hashes` e a linha `deleted` de `batches` (as linhas de `clips` já saíram no próprio `DELETE`) |
   | backups privados | mesmos prazos | backups/rotação seguem a mesma retenção: áudio expurgado/rotacionado em até 90 dias após o fim do piloto e metadados em até 2 anos; não manter áudio além disso |
@@ -121,19 +121,21 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
 O `RateLimiter` mantém só janelas em memória, sem IP em disco; chaves (>24 h) são expiradas e
-varridas periodicamente (`sweep_interval`/`sweep()`), evitando crescimento indefinido. Sem
-`X-Delete-Token` (requisição nova), o IP é pré-checado antes de ler/parsear o corpo de até 8 MB;
-com `X-Delete-Token` a checagem ocorre após o manifesto para permitir retry idempotente sem
-consumir cota. Se `receive_batch` falhar (`DUPLICATE`/teto global/erro), a reserva feita é
-liberada (`RateLimiter.release`).
+varridas periodicamente (`sweep_interval`/`sweep()`), evitando crescimento indefinido. O IP é
+pré-checado antes de ler/parsear o corpo de até 8 MB: sem `X-Delete-Token` (requisição nova) um
+IP bloqueado recebe `429` na hora; com `X-Delete-Token` bem-formado, o IP bloqueado só segue para
+o parse se o hash pertencer a algum lote existente (retry ativo devolve `200`; `rejected`/`deleted`
+devolve `409 DUPLICATE`), e token desconhecido recebe `429` antes do corpo. Se `receive_batch`
+falhar (`DUPLICATE`/teto global/erro), a reserva feita é liberada (`RateLimiter.release`).
 
 No app, a URL base desse endpoint é configurável no build por
 `-PvoiceContributionUrl=https://voz.exemplo.interno` ou pela variável de ambiente
 `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`; vazia = recurso de contribuição
 desligado). O app acrescenta `/v1/voice-contributions` à base e usa HTTPS em release. O convite
 opcional do piloto é configurado no build por `-PvoiceContributionInvite=...` ou
-`VOICE_CONTRIBUTION_INVITE` (`BuildConfig.VOICE_CONTRIBUTION_INVITE`; já implementado no app em
-b4b1ae6; o app envia `X-Pilot-Invite` só quando não vazio). No servidor o convite continua
+`VOICE_CONTRIBUTION_INVITE` (`BuildConfig.VOICE_CONTRIBUTION_INVITE`; já implementado no app HEAD
+e577e8d — que também sanitiza `device.model`; o app envia `X-Pilot-Invite` só quando não vazio).
+No servidor o convite continua
 **desligado por padrão**: só é exigido se `LUME_VOICE_INVITE` estiver definido; nesse caso o
 header precisa bater (ausente/errado → `403 INVITE_REQUIRED`), e sem `LUME_VOICE_INVITE` qualquer
 header de convite é ignorado.
@@ -319,10 +321,11 @@ python3 -I tools/voice-pilot/cleanup.py --pilot-ended-at 2026-12-31
 ```
 
 `cleanup.py` imprime um JSON só com contagens (`incoming_removed`, `quarantine_rejected`,
-`quarantine_audio_removed`, `rejected_removed`, `tombstones_removed`, `manifests_saved`,
-`manifests_removed`, `approved_audio_removed`, `snapshot_audio_removed`,
+`quarantine_audio_removed`, `rejected_removed`, `rejected_anonymized`, `tombstones_removed`,
+`manifests_saved`, `manifests_removed`, `approved_audio_removed`, `snapshot_audio_removed`,
 `post_pilot_quarantine_rejected`, `post_pilot_quarantine_audio_removed`,
-`approved_metadata_anonymized`, `snapshot_metadata_removed`, `snapshots_db_removed`,
+`post_pilot_rejected_audio_removed`, `approved_metadata_anonymized`, `metadata_anonymized`,
+`snapshot_metadata_removed`, `snapshots_db_removed`,
 `metadata_batches_removed`, `metadata_clips_removed`, `metadata_clip_hashes_removed`,
 `metadata_expired`, `post_pilot_purged`, datas de corte), sem IP, token, áudio ou nomes de arquivo.
 `--now` existe apenas para
@@ -402,8 +405,9 @@ Cobrem schema fechado/limites/zip bomb/symlink/traversal, qualidade e tolerânci
 HTTP (limites, rate limit, convite opcional/header forjado, proxy confiável e XFF forjado, sem
 CORS/Server, token só em hash, `X-Delete-Token` + retry idempotente 200/409, sem IP em disco),
 limpeza/expiração de chaves do `RateLimiter` (pré-checagem de IP sem header e liberação de
-reserva em falha), exclusão/tombstone com anonimização e remoção de `clips`, dedupe/`global_cap`
-só com `quarantine`/`approved`, vetor golden fixo WAV PCM/métricas/VAD do app, ASR opcional sem
+reserva em falha), exclusão/tombstone com anonimização e remoção de `clips`, anonimização de
+rejeitados (7d)/quarentena expirada (30d e 90d) com `clips=0`/hashes em `deleted_clip_hashes` e
+retry `409`, dedupe/`global_cap` só com `quarantine`/`approved`, vetor golden fixo WAV PCM/métricas/VAD do app, ASR opcional sem
 transcrição, fila/moderação, retry idempotente só em `quarantine`/`approved` (409 em
 `rejected`/`deleted`), snapshots imutáveis com splits/held-out e metadados sanitizados
 (`session_key`, sem `session_id`/`device`/`consent.accepted_at`) e a rotina `cleanup.py` (incoming/rejected/tombstones, quarentena de 30d, purga pós-piloto de 90d com
@@ -427,7 +431,7 @@ Checklist de privacidade/operação:
   encaminhar `X-Forwarded-For $proxy_add_x_forwarded_for` e configurar
   `LUME_VOICE_TRUSTED_PROXIES` com o IP/CIDR do NPM; sem isso o header é ignorado (usa o IP do
   proxy). Nunca usar `LUME_VOICE_TRUST_PROXY=1` com o serviço acessível fora do proxy.
-- [ ] **App (já implementado no PR A, b4b1ae6):** verificar o build config opcional
+- [ ] **App (já implementado no PR A, HEAD e577e8d):** verificar o build config opcional
   `VOICE_CONTRIBUTION_INVITE` (`-PvoiceContributionInvite`/env) que envia `X-Pilot-Invite`; o
   servidor só exige se `LUME_VOICE_INVITE` estiver definido (padrão desligado). O app já gera e
   envia `X-Delete-Token` (32–128 chars) para retry idempotente `200`; sem o header segue compatível

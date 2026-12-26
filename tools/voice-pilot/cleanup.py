@@ -145,41 +145,95 @@ def cleanup_incoming(data_dir: Path, now: datetime, *, max_age: timedelta = INCO
     return removed
 
 
+def _batch_clip_hashes(conn: sqlite3.Connection, batch_id: str, zip_path: Path) -> list[str]:
+    """SHAs dos clipes (tabela `clips` + manifesto do ZIP, se existir) para dedupe."""
+    hashes = [
+        row["sha256"]
+        for row in conn.execute(
+            "SELECT sha256 FROM clips WHERE batch_id=? ORDER BY rowid", (batch_id,)
+        ).fetchall()
+    ]
+    if zip_path.is_file():
+        hashes.extend(_manifest_clip_hashes(zip_path))
+    return hashes
+
+
+def _anonymize_batch_row(
+    conn: sqlite3.Connection, batch_id: str, state: str, extra_set: str = ""
+) -> int:
+    """Limpa install/sessão/aparelho da linha preservando batch_id/hashes/consent/estado."""
+    cur = conn.execute(
+        f"""
+        UPDATE batches
+        SET install_id='', session_id='', device_model=NULL, android_api=NULL{extra_set}
+        WHERE batch_id=? AND state=? AND (
+            install_id<>'' OR session_id<>'' OR device_model IS NOT NULL OR android_api IS NOT NULL
+        )
+        """,
+        (batch_id, state),
+    )
+    return max(cur.rowcount, 0)
+
+
 def cleanup_rejected(
     data_dir: Path,
     now: datetime,
     conn: sqlite3.Connection,
     *,
     retention: timedelta = REJECTED_RETENTION,
-) -> int:
+) -> dict[str, int]:
+    """Rejeitados >7d: remove ZIP, anonimiza linha, indexa SHAs e apaga `clips`."""
     cutoff = now - retention
     rejected = data_dir / "rejected"
-    if not rejected.is_dir():
-        return 0
-    rows = conn.execute("SELECT storage_id, updated_at FROM batches WHERE state='rejected'").fetchall()
-    by_storage = {row["storage_id"]: row for row in rows}
+    now_iso = _iso(now)
+    rows = conn.execute("SELECT * FROM batches WHERE state='rejected'").fetchall()
     removed = 0
-    for path in sorted(rejected.glob("*.zip")):
-        if not path.is_file():
+    anonymized = 0
+    changed = False
+    for row in rows:
+        zip_path = storage.batch_zip_path(data_dir, "rejected", row["storage_id"])
+        stamps = [_db_time(row["updated_at"])]
+        if zip_path.is_file():
+            mtime = _safe_mtime(zip_path)
+            if mtime is not None:
+                stamps.append(mtime)
+        if not any(stamp is not None and stamp <= cutoff for stamp in stamps):
             continue
-        expired = False
-        mtime = _safe_mtime(path)
-        if mtime is not None and mtime <= cutoff:
-            expired = True
-        row = by_storage.get(path.stem)
-        if row is not None:
-            updated = _db_time(row["updated_at"])
-            if updated is not None and updated <= cutoff:
-                expired = True
-        if expired:
+        hashes = _batch_clip_hashes(conn, row["batch_id"], zip_path)
+        if zip_path.is_file():
             try:
-                path.unlink()
+                zip_path.unlink()
                 removed += 1
+                changed = True
             except OSError:
+                pass
+        _index_quarantine_hashes(conn, row["batch_id"], hashes, now_iso)
+        cur_clips = conn.execute("DELETE FROM clips WHERE batch_id=?", (row["batch_id"],))
+        anonymized += _anonymize_batch_row(conn, row["batch_id"], "rejected")
+        if cur_clips.rowcount or hashes:
+            changed = True
+    # Arquivos órfãos em rejected/ com >7d (sem linha em batches).
+    if rejected.is_dir():
+        remaining = {
+            r["storage_id"]
+            for r in conn.execute("SELECT storage_id FROM batches WHERE state='rejected'").fetchall()
+        }
+        for path in sorted(rejected.glob("*.zip")):
+            if not path.is_file() or path.stem in remaining:
                 continue
-    if removed:
+            mtime = _safe_mtime(path)
+            if mtime is not None and mtime <= cutoff:
+                try:
+                    path.unlink()
+                    removed += 1
+                    changed = True
+                except OSError:
+                    continue
+    if removed and rejected.is_dir():
         storage.fsync_dir(rejected)
-    return removed
+    if changed or anonymized:
+        conn.commit()
+    return {"rejected_removed": removed, "rejected_anonymized": anonymized}
 
 
 def _manifest_clip_hashes(zip_path: Path) -> list[str]:
@@ -231,7 +285,7 @@ def cleanup_quarantine(
     audio_removed = 0
     for row in expired:
         src = storage.batch_zip_path(data_dir, "quarantine", row["storage_id"])
-        hashes = _manifest_clip_hashes(src) if src.is_file() else []
+        hashes = _batch_clip_hashes(conn, row["batch_id"], src)
         if src.is_file():
             try:
                 src.unlink()
@@ -240,8 +294,14 @@ def cleanup_quarantine(
             except OSError:
                 pass
         _index_quarantine_hashes(conn, row["batch_id"], hashes, _iso(now))
+        conn.execute("DELETE FROM clips WHERE batch_id=?", (row["batch_id"],))
         conn.execute(
-            "UPDATE batches SET state='rejected', reason='quarantine_expired' WHERE batch_id=? AND state='quarantine'",
+            """
+            UPDATE batches
+            SET state='rejected', reason='quarantine_expired',
+                install_id='', session_id='', device_model=NULL, android_api=NULL
+            WHERE batch_id=? AND state='quarantine'
+            """,
             (row["batch_id"],),
         )
     remaining = conn.execute("SELECT storage_id FROM batches WHERE state='quarantine'").fetchall()
@@ -517,10 +577,12 @@ def cleanup_post_pilot(
         "post_pilot_cutoff": _iso(cutoff),
         "post_pilot_quarantine_rejected": 0,
         "post_pilot_quarantine_audio_removed": 0,
+        "post_pilot_rejected_audio_removed": 0,
         "approved_audio_removed": 0,
         "snapshot_audio_removed": 0,
         "manifests_saved": 0,
         "approved_metadata_anonymized": 0,
+        "metadata_anonymized": 0,
     }
     if now < cutoff:
         return result
@@ -532,7 +594,7 @@ def cleanup_post_pilot(
     seen_q_names: set[str] = set()
     for row in q_rows:
         src = storage.batch_zip_path(data_dir, "quarantine", row["storage_id"])
-        hashes = _manifest_clip_hashes(src) if src.is_file() else []
+        hashes = _batch_clip_hashes(conn, row["batch_id"], src)
         if src.is_file():
             try:
                 src.unlink()
@@ -541,6 +603,16 @@ def cleanup_post_pilot(
             except OSError:
                 pass
         _index_quarantine_hashes(conn, row["batch_id"], hashes, _iso(now))
+        conn.execute("DELETE FROM clips WHERE batch_id=?", (row["batch_id"],))
+        conn.execute(
+            """
+            UPDATE batches
+            SET state='rejected', reason='quarantine_expired',
+                install_id='', session_id='', device_model=NULL, android_api=NULL
+            WHERE batch_id=? AND state='quarantine'
+            """,
+            (row["batch_id"],),
+        )
     if quarantine_dir.is_dir():
         for qpath in sorted(quarantine_dir.iterdir()):
             if not qpath.is_file() or qpath.name in seen_q_names:
@@ -552,12 +624,38 @@ def cleanup_post_pilot(
                 continue
     if q_audio_removed and quarantine_dir.is_dir():
         storage.fsync_dir(quarantine_dir)
-    cur_q = conn.execute(
-        "UPDATE batches SET state='rejected', reason='quarantine_expired' WHERE state='quarantine'"
-    )
     result["post_pilot_quarantine_audio_removed"] = q_audio_removed
-    result["post_pilot_quarantine_rejected"] = max(cur_q.rowcount, 0)
-    if q_audio_removed or cur_q.rowcount:
+    result["post_pilot_quarantine_rejected"] = len(q_rows)
+    if q_audio_removed or q_rows:
+        conn.commit()
+
+    # Todo áudio restante de rejected também cumpre o prazo máximo pós-piloto+90d.
+    rejected_dir = data_dir / "rejected"
+    rej_audio_removed = 0
+    for row in conn.execute("SELECT * FROM batches WHERE state='rejected'").fetchall():
+        zpath = storage.batch_zip_path(data_dir, "rejected", row["storage_id"])
+        hashes = _batch_clip_hashes(conn, row["batch_id"], zpath)
+        if zpath.is_file():
+            try:
+                zpath.unlink()
+                rej_audio_removed += 1
+            except OSError:
+                pass
+        _index_quarantine_hashes(conn, row["batch_id"], hashes, _iso(now))
+        conn.execute("DELETE FROM clips WHERE batch_id=?", (row["batch_id"],))
+    if rejected_dir.is_dir():
+        for rpath in sorted(rejected_dir.iterdir()):
+            if not rpath.is_file():
+                continue
+            try:
+                rpath.unlink()
+                rej_audio_removed += 1
+            except OSError:
+                continue
+        if rej_audio_removed:
+            storage.fsync_dir(rejected_dir)
+    result["post_pilot_rejected_audio_removed"] = rej_audio_removed
+    if rej_audio_removed:
         conn.commit()
 
     # (2) Approved: salva manifesto sanitizado e apaga o ZIP/áudio.
@@ -597,9 +695,10 @@ def cleanup_post_pilot(
     # Manifestos já existentes (inclusive legados) também ficam sanitizados.
     result["manifests_saved"] += _sanitize_existing_manifests(manifests_dir)
 
-    # (4) Anonimiza as linhas approved/snapshot no SQLite, preservando
-    # batch_id, hashes, timestamps, consent_version/license, snapshot_id e estado.
-    cur = conn.execute(
+    # (4) Anonimiza todas as linhas não deleted (approved/snapshot, rejected e
+    # quarantine_expired), preservando batch_id, hashes, timestamps,
+    # consent_version/license, snapshot_id, estado e motivo.
+    cur_approved = conn.execute(
         """
         UPDATE batches
         SET install_id='', session_id='', device_model=NULL, android_api=NULL
@@ -608,8 +707,20 @@ def cleanup_post_pilot(
         )
         """
     )
-    result["approved_metadata_anonymized"] = max(cur.rowcount, 0)
-    if cur.rowcount:
+    cur_rest = conn.execute(
+        """
+        UPDATE batches
+        SET install_id='', session_id='', device_model=NULL, android_api=NULL
+        WHERE state <> 'deleted' AND state <> 'approved' AND (
+            install_id<>'' OR session_id<>'' OR device_model IS NOT NULL OR android_api IS NOT NULL
+        )
+        """
+    )
+    approved_anonymized = max(cur_approved.rowcount, 0)
+    total_anonymized = approved_anonymized + max(cur_rest.rowcount, 0)
+    result["approved_metadata_anonymized"] = approved_anonymized
+    result["metadata_anonymized"] = total_anonymized
+    if total_anonymized:
         conn.commit()
     result["post_pilot_purged"] = True
     return result
@@ -715,6 +826,7 @@ def run_cleanup(
         "quarantine_rejected": 0,
         "quarantine_audio_removed": 0,
         "rejected_removed": 0,
+        "rejected_anonymized": 0,
         "tombstones_removed": 0,
         "deleted_batches_expired": 0,
         "tombstone_hashes_removed": 0,
@@ -723,7 +835,9 @@ def run_cleanup(
         "snapshot_audio_removed": 0,
         "post_pilot_quarantine_rejected": 0,
         "post_pilot_quarantine_audio_removed": 0,
+        "post_pilot_rejected_audio_removed": 0,
         "approved_metadata_anonymized": 0,
+        "metadata_anonymized": 0,
         "post_pilot_purged": False,
         "pilot_ended_at": None,
         "post_pilot_cutoff": None,
@@ -744,9 +858,11 @@ def run_cleanup(
         )
         summary["quarantine_rejected"] = quarantine["quarantine_rejected"]
         summary["quarantine_audio_removed"] = quarantine["quarantine_audio_removed"]
-        summary["rejected_removed"] = cleanup_rejected(
+        rejected = cleanup_rejected(
             root, current, conn, retention=rejected_retention
         )
+        summary["rejected_removed"] = rejected["rejected_removed"]
+        summary["rejected_anonymized"] = rejected["rejected_anonymized"]
         tomb = cleanup_tombstones(root, current, conn, retention=tombstone_retention)
         summary["tombstones_removed"] = tomb["tombstones_removed"]
         summary["deleted_batches_expired"] = tomb["deleted_batches_expired"]
@@ -767,7 +883,9 @@ def run_cleanup(
             summary["manifests_saved"] = post["manifests_saved"]
             summary["post_pilot_quarantine_rejected"] = post["post_pilot_quarantine_rejected"]
             summary["post_pilot_quarantine_audio_removed"] = post["post_pilot_quarantine_audio_removed"]
+            summary["post_pilot_rejected_audio_removed"] = post["post_pilot_rejected_audio_removed"]
             summary["approved_metadata_anonymized"] = post["approved_metadata_anonymized"]
+            summary["metadata_anonymized"] = post["metadata_anonymized"]
             meta = cleanup_metadata_expiry(
                 root,
                 current,

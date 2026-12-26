@@ -454,11 +454,27 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
 
         ip = self._effective_client_ip()
         limiter: RateLimiter = self.server.limiter  # type: ignore[attr-defined]
-        # Requisição nova (sem X-Delete-Token): pré-checagem de IP antes de ler/parsear
-        # até 8 MB. Com X-Delete-Token pode ser retry idempotente, então a checagem
-        # fica para depois do manifesto (retry não consome rate limit).
-        if provided_token is None and not limiter.ip_allowed(ip):
-            return self._error(429, "RATE_LIMITED")
+        config: ServerConfig = self.server.config  # type: ignore[attr-defined]
+        provided_hash = storage.token_hash(provided_token) if provided_token is not None else None
+        # Pré-checagem de IP antes de ler/parsear até 8 MB. Sem X-Delete-Token é
+        # sempre requisição nova. Com X-Delete-Token bem-formado, só deixa passar
+        # se o hash pertencer a algum lote existente (retry ativo devolve 200;
+        # rejected/deleted segue para o parse e devolve 409); token desconhecido
+        # com IP bloqueado recebe 429 sem ler o corpo.
+        if not limiter.ip_allowed(ip):
+            allow_existing_token = False
+            if provided_hash is not None:
+                conn = storage.connect(config.data_dir)
+                try:
+                    row = conn.execute(
+                        "SELECT 1 FROM batches WHERE delete_token_hash=? LIMIT 1",
+                        (provided_hash,),
+                    ).fetchone()
+                    allow_existing_token = row is not None
+                finally:
+                    conn.close()
+            if not allow_existing_token:
+                return self._error(429, "RATE_LIMITED")
 
         data = self._read_body(content_length)
         if len(data) != content_length:
@@ -468,8 +484,6 @@ class VoicePilotHandler(BaseHTTPRequestHandler):
         except validate.ValidationError as exc:
             return self._validation_error(exc)
         zip_sha = hashlib.sha256(data).hexdigest()
-        provided_hash = storage.token_hash(provided_token) if provided_token is not None else None
-        config: ServerConfig = self.server.config  # type: ignore[attr-defined]
 
         # Retentativa idempotente do app (mesmo batch_id/ZIP/clipes + token que
         # confere): devolve 200 sem reservar rate limit nem gravar novo arquivo.
