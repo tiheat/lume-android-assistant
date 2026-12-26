@@ -36,7 +36,7 @@ class MicrophoneException(message: String) : Exception(message)
 /**
  * Quando o download dos modelos é permitido.
  *
- * - [ALLOW_METERED]: caminho manual (usuário tocou Iniciar escuta/invocação visível) — baixa
+ * - [ALLOW_METERED]: caminho manual (usuário escolheu um modo de escuta em Configurações, abriu o app, tocou Tentar de novo ou invocou o assistente) — baixa
  *   também em rede medida, sem bloquear a UI.
  * - [UNMETERED_ONLY]: restauração/serviço em segundo plano — se faltar modelo e a rede ativa
  *   for medida, não baixa; adia com aviso e nova tentativa (força o download só quando já

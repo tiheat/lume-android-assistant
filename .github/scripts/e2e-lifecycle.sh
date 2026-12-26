@@ -91,11 +91,11 @@ else
   result C-01 FAIL "receiver não restaurou depois do install -r"
 fi
 
-# Garante o serviço de pé pela tela (início em primeiro plano é sempre permitido).
+# Garante o serviço de pé pela tela: com o modo Sempre, abrir o app religa a escuta (início em
+# primeiro plano é sempre permitido; a principal não tem botão de escuta, issue #95).
 if ! service_running "$PKG"; then
   adb_sh am start -W -n "$PKG/com.tiago.androidassistant.MainActivity" >/dev/null
-  tap_text "$(app_string assistant_start_listening)" 30 || true
-  sleep 5
+  sleep 8
 fi
 
 # adb root (emulador google_apis/userdebug) uma vez para C-02 e C-04; o cleanup desfaz.

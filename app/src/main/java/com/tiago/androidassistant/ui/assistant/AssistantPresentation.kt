@@ -32,11 +32,12 @@ data class HeroCopy(
 data class ErrorCopy(@StringRes val title: Int, @StringRes val body: Int)
 
 /**
- * Botões da base da tela principal ([START], [RETRY], [STOP] = parar a escuta) e ação do turno na
- * notificação ([CANCEL] ouvindo/transcrevendo/confirmando, [STOP_REPLY] = **Parar** pensando/falando).
- * Na tela, a ação do turno fica só no botão do composer (issue #94), nunca duplicada na base.
+ * Botões da base da tela principal ([RETRY] no erro da sessão) e ação do turno na notificação
+ * ([CANCEL] ouvindo/transcrevendo/confirmando, [STOP_REPLY] = **Parar** pensando/falando). Ligar e
+ * parar a escuta ficam só em Configurações › Sistema e permissões (issue #95); a ação do turno na
+ * tela fica só no botão do composer (issue #94), nunca duplicada na base.
  */
-enum class MainAction { START, RETRY, STOP, CANCEL, STOP_REPLY }
+enum class MainAction { RETRY, CANCEL, STOP_REPLY }
 
 /** Mapeamento puro estado → apresentação (testável na JVM). */
 object AssistantPresentation {
@@ -111,14 +112,12 @@ object AssistantPresentation {
     }
 
     /**
-     * Ações da base: só uma fora de sessão (iniciar/tentar de novo) e parar a escuta com sessão. Parar e
-     * cancelar o turno ficam no botão do composer ([composerButton]), sem botão extra abaixo do input.
+     * Ações da base: só "Tentar de novo" no erro da sessão. Nenhum controle de escuta (ligar/parar fica
+     * em Configurações › Sistema e permissões, issue #95); Parar e cancelar o turno ficam no botão do
+     * composer ([composerButton]).
      */
-    fun actions(status: AssistantState): List<MainAction> = when {
-        status is AssistantState.Error -> listOf(MainAction.RETRY)
-        !status.isSessionActive -> listOf(MainAction.START)
-        else -> listOf(MainAction.STOP)
-    }
+    fun actions(status: AssistantState): List<MainAction> =
+        if (status is AssistantState.Error) listOf(MainAction.RETRY) else emptyList()
 
     /**
      * Ação do turno na notificação: **Parar** pensando/falando ([canStopReply]), Cancelar ouvindo o
@@ -166,10 +165,6 @@ object AssistantPresentation {
         LumeComposerButton.LISTENING -> R.string.assistant_listening_cancel
         LumeComposerButton.STOP -> R.string.assistant_stop_reply_description
     }
-
-    /** Cartão "Sempre ouvindo" fica nos estados calmos (sem turno, sem erro/permissão). */
-    fun showAlwaysListening(status: AssistantState, micDenied: Boolean): Boolean =
-        !micDenied && (status == AssistantState.Stopped || status is AssistantState.Preparing || status == AssistantState.Listening)
 
     /**
      * Selo de estado no cabeçalho compacto (com conversa, issue #83): o "Ouvindo 'oi, Lume'" de

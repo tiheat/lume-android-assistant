@@ -3,7 +3,13 @@ package com.tiago.androidassistant.e2e
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
+import com.tiago.androidassistant.AppContainer
+import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -26,8 +32,9 @@ import org.junit.runner.RunWith
 import java.util.regex.Pattern
 
 /**
- * U-04: microfone **negado** no diálogo do sistema (UiAutomator): a tela avisa e oferece abrir os
- * ajustes, sem crash nem serviço. Revogar a permissão mata o processo do app (e o do teste), então
+ * U-04: microfone **negado** no diálogo do sistema (UiAutomator) ao escolher o modo de escuta
+ * "Sempre" em Configurações › Sistema e permissões (a principal não tem botão de escuta, #95): a
+ * área de resultado avisa e oferece abrir os ajustes, o modo não muda e nada sobe. Revogar a permissão mata o processo do app (e o do teste), então
  * este teste só roda num passe próprio com a permissão já revogada antes de o processo subir:
  *
  * ```
@@ -67,10 +74,20 @@ class E2ePermissionDeniedDeviceTest {
         wakeAndUnlock()
         val h = E2eHarness().also { harness = it }
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        val start = targetContext.getString(R.string.assistant_start_listening)
+        val settings = AppContainer.get(targetContext).settingsRepository
+        val modeBefore = runBlocking { settings.readListeningMode() }
+        val gear = targetContext.getString(R.string.action_open_settings)
         // A hierarquia do Compose só existe depois da splash (ADR 0021).
-        compose.waitUntil(30_000) { runCatching { compose.onAllNodesWithText(start).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
-        compose.onNodeWithText(start).performClick()
+        compose.waitUntil(30_000) {
+            runCatching { compose.onAllNodesWithContentDescription(gear).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
+        compose.onNodeWithContentDescription(gear).performClick()
+        val system = targetContext.getString(R.string.settings_page_system)
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription(system, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription(system, substring = true)).performScrollTo().performClick()
+        val always = targetContext.getString(R.string.settings_listen_always)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(always).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(always).performScrollTo().performClick()
 
         // Diálogo do sistema (permissioncontroller no Android 10+, packageinstaller antes).
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -78,9 +95,10 @@ class E2ePermissionDeniedDeviceTest {
         assertNotNull("diálogo de permissão não apareceu", deny)
         deny.click()
 
-        val denied = targetContext.getString(R.string.assistant_denied_notice)
+        val denied = targetContext.getString(R.string.settings_result_mic_denied)
         compose.waitUntil(15_000) { compose.onAllNodesWithText(denied, substring = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(targetContext.getString(R.string.assistant_open_app_settings)).assertExists()
+        compose.onNodeWithText(targetContext.getString(R.string.settings_result_open_settings)).assertExists()
+        assertEquals("o modo não muda sem microfone", modeBefore, runBlocking { settings.readListeningMode() })
         assertEquals("escuta não começa sem microfone", AssistantState.Stopped, h.controller.state.value)
         assertEquals(0, h.mic.opens)
         e2eLog("U-04: aviso de permissão negada exibido")

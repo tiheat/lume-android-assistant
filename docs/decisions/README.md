@@ -4,7 +4,7 @@ Registro versionado das decisões, planos, validações e pendências do projeto
 o que antes ficava espalhado entre README, `docs/design/`, `AGENTS.md`, descrições de PRs e notas
 de sessão.
 
-**Estado consultado em:** 26/12/2026 (horário local, UTC-3), `main` em `0b93404` (rotação/ADR 0029;
+**Estado consultado em:** 26/12/2026 (horário local, UTC-3), `main` em `ca98426` (proposta de Configurações do PR #88 mergeada; implementação no ADR 0034); antes, `main` em `0b93404` (rotação/ADR 0029;
 ADRs 0028/0029 já na `main`, validação do v5 no PR #96 em revisão).
 **Fontes:** código e docs da `main`, PRs e runs (`gh`), notas de estado do projeto (Project
 knowledge, 26/12/2026) e a especificação aprovada do Lume v2, versionada em
@@ -69,6 +69,7 @@ versionado junto do código.
 | [0030](0030-transparencia-modo-agentico.md) | Modo agêntico transparente (issues #79/#80): fala intermediária, cartão de ações (descrição natural + desfecho, sem JSON/argumentos/resultados) e resposta final em itens separados; histórico do LLM e privacidade da tela bloqueada inalterados; uma voz por turno no TTS LiteLLM (troca remota → aparelho no máximo uma vez, só por falha) | em andamento (JVM, guardrail e prints no emulador; voz LiteLLM e telas no S23/A32 `verificar`) |
 | [0031](0031-interacao-continua-e-modalidade.md) | Interação contínua (issues #84/#85/#94/#98; slot único no composer: Enviar/microfone/ouvindo/Parar; painel sem botões): turno liberado quando o texto completa (fala em cauda, `SpeakingListening`), novo pedido interrompe a fala, Parar (composer/base/notificação), modalidade da entrada (só voz fala; texto digitado nunca usa TTS), fala transcrita no campo do composer com hint "Transcrevendo…" e envio automático (#98), estratégia de eco e orelhas = disponível para ouvir/receber mensagem (issues #84/#85) | em andamento (JVM e e2e no emulador; eco real, fone/Bluetooth e teclado no aparelho `verificar`) |
 | [0032](0032-estado-na-rotacao.md) | Estado sobrevive à rotação sem `configChanges`: principal por altura disponível (deitado: coluna do Lume + conversa com campo; avisos abaixo do Lume; sem selo de espera com conversa; teclado esconde avisos/botões só com < 600 dp livres — #83), rascunho e ações de Configurações num `SettingsViewModel` (lido uma vez, `viewModelScope`), conversa sem pular ao fim ao recriar, `LumeExpandable` saveable, painel não repede o desbloqueio | em andamento (check e `E2eRotationDeviceTest` no emulador API 37; A32 `verificar`) |
+| [0034](0034-configuracoes-hub-e-escuta.md) | Configurações em hub + páginas (issues #86/#95): hub com resumo e selo, salvar por página com rascunho compartilhado e diálogo ao sair, área de resultado com Detalhes (sem chave/corpo HTTP), seletor de modelos do servidor (`/v1/models` + tipo, pré-filtro, só "Mostrar todos"), lista e detalhe ≥ 600 dp; escuta em Sistema e permissões com modo em 3 opções (Desligada/Com o app aberto/Sempre) e "Parar escuta agora", fora da principal | em andamento (JVM, guardrail, check e e2e no emulador API 37; LiteLLM real, A32 e Play Console `verificar`) |
 
 ¹ Wake surface em background e continuidade da conversa validadas no A32; tela bloqueada validada
 em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper tiny medida offline no
@@ -164,6 +165,10 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   testes e licenças removidos (modelos antigos apagados do aparelho na 1ª carga). Paridade Kotlin ×
   Python em JVM e no emulador; A32 `verificar` (passos no
   [ADR 0027](0027-wake-word-oi-lume-microwakeword.md#integração-no-app-issue-90)). Retreino na #91.
+- **Configurações em hub + páginas e escuta em Sistema e permissões** (issues #86 e #95): implementado
+  conforme o design aprovado ([configuracoes.md](../design/configuracoes.md)); principal sem nenhum
+  controle de escuta ("Sempre ouvindo", "Iniciar escuta", "Parar escuta"). LiteLLM real do seletor, A32 e screenshots da Play `verificar`.
+  [ADR 0034](0034-configuracoes-hub-e-escuta.md).
 
 - **Telemetria do pipeline de voz no Sentry** (`openchamber/feat-observabilidade-sentry`): porta
   `Telemetry` em `observability/` (no-op sem DSN, `safe()` nunca quebra o fluxo) com spans

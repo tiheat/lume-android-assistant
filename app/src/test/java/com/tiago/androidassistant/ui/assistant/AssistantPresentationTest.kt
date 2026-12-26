@@ -88,14 +88,15 @@ class AssistantPresentationTest {
     }
 
     @Test
-    fun `acoes da base por estado`() {
-        assertEquals(listOf(MainAction.START), AssistantPresentation.actions(AssistantState.Stopped))
+    fun `acoes da base por estado, sem controle de escuta (issue 95)`() {
+        assertEquals("parada: sem botão de escuta", emptyList<MainAction>(), AssistantPresentation.actions(AssistantState.Stopped))
         assertEquals(listOf(MainAction.RETRY), AssistantPresentation.actions(AssistantState.Error("x")))
-        assertEquals(listOf(MainAction.STOP), AssistantPresentation.actions(AssistantState.Listening))
-        assertEquals(listOf(MainAction.STOP), AssistantPresentation.actions(AssistantState.Preparing(null)))
-        // Issue #94: a base nunca repete Parar/Cancelar do turno; só parar a escuta.
-        for (state in listOf(AssistantState.Speaking, AssistantState.Thinking, AssistantState.SpeakingListening, AssistantState.Capturing(), AssistantState.Transcribing, AssistantState.Confirming())) {
-            assertEquals(state.toString(), listOf(MainAction.STOP), AssistantPresentation.actions(state))
+        // Issue #95: sem controle de escuta na base; issue #94: nunca repete Parar/Cancelar do turno.
+        for (state in listOf(
+            AssistantState.Listening, AssistantState.Preparing(null), AssistantState.Speaking, AssistantState.Thinking,
+            AssistantState.SpeakingListening, AssistantState.Capturing(), AssistantState.Transcribing, AssistantState.Confirming(),
+        )) {
+            assertEquals(state.toString(), emptyList<MainAction>(), AssistantPresentation.actions(state))
         }
     }
 
@@ -158,10 +159,7 @@ class AssistantPresentationTest {
     }
 
     @Test
-    fun `cartao sempre ouvindo e envio de texto`() {
-        assertTrue(AssistantPresentation.showAlwaysListening(AssistantState.Listening, micDenied = false))
-        assertFalse(AssistantPresentation.showAlwaysListening(AssistantState.Thinking, micDenied = false))
-        assertFalse(AssistantPresentation.showAlwaysListening(AssistantState.Stopped, micDenied = true))
+    fun `envio de texto`() {
         assertTrue(AssistantPresentation.canSend(AssistantState.Error("x")))
         assertTrue("texto durante a fala interrompe", AssistantPresentation.canSend(AssistantState.Speaking))
     }

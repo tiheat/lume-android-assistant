@@ -53,7 +53,6 @@ import com.tiago.androidassistant.ui.designsystem.AppTheme
 import com.tiago.androidassistant.ui.designsystem.LumeBackground
 import com.tiago.androidassistant.ui.designsystem.LumeButton
 import com.tiago.androidassistant.ui.designsystem.LumeButtonVariant
-import com.tiago.androidassistant.ui.designsystem.LumeCard
 import com.tiago.androidassistant.ui.designsystem.LumeComposer
 import com.tiago.androidassistant.ui.designsystem.LumeComposerButton
 import com.tiago.androidassistant.ui.designsystem.LumeIconButton
@@ -68,7 +67,6 @@ import com.tiago.androidassistant.ui.designsystem.LumeOrbPhase
 import com.tiago.androidassistant.ui.designsystem.LumeProgressBar
 import com.tiago.androidassistant.ui.designsystem.LumeRichText
 import com.tiago.androidassistant.ui.designsystem.LumeStatusChip
-import com.tiago.androidassistant.ui.designsystem.LumeSwitchRow
 import com.tiago.androidassistant.ui.designsystem.LumeText
 import com.tiago.androidassistant.ui.designsystem.LumeTextAction
 import com.tiago.androidassistant.ui.designsystem.LumeTone
@@ -79,14 +77,15 @@ import com.tiago.androidassistant.ui.settings.rememberIgnoringBatteryOptimizatio
 /** Ações da tela principal (separadas do ViewModel para as previews). */
 data class AssistantActions(
     val onOpenSettings: () -> Unit = {},
-    val onStart: () -> Unit = {},
-    val onStop: () -> Unit = {},
+    /** Aviso "não configurado": abre direto Configurações › Conexão. */
+    val onOpenConnection: () -> Unit = onOpenSettings,
+    /** "Tentar de novo" depois de um erro da sessão (recuperação; o modo de escuta fica em Configurações). */
+    val onRetry: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onSend: (String) -> Unit = {},
     /** Microfone do composer: captura um comando falado agora (issue #94). */
     val onVoice: () -> Unit = {},
     val onClear: () -> Unit = {},
-    val onAlwaysListening: (Boolean) -> Unit = {},
     val onAllowBattery: () -> Unit = {},
     val onOpenAppSettings: () -> Unit = {},
     val onDismissNotice: () -> Unit = {},
@@ -96,15 +95,15 @@ data class AssistantActions(
 fun AssistantScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenConnection: () -> Unit = onOpenSettings,
     viewModel: AssistantViewModel = viewModel(factory = AssistantViewModel.Factory),
 ) {
     val context = LocalContext.current
     val ui by viewModel.uiState.collectAsState()
     val needsLocalNetwork by viewModel.needsLocalNetwork.collectAsState()
 
-    // Pedido de permissão em curso foi para ligar o modo sempre ouvindo (não só a escuta) ou para o
-    // microfone do composer (comando falado).
-    var pendingAlways by rememberSaveable { mutableStateOf(false) }
+    // Pedido de permissão em curso foi para o microfone do composer (comando falado) ou para o
+    // "Tentar de novo" (o modo de escuta é escolhido em Configurações, issue #95).
     var pendingVoice by rememberSaveable { mutableStateOf(false) }
     val permissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -112,30 +111,27 @@ fun AssistantScreen(
         // POST_NOTIFICATIONS e ACCESS_LOCAL_NETWORK são opcionais; o microfone não.
         when {
             !AudioCapture.hasRecordPermission(context) -> viewModel.onMicPermissionDenied()
-            pendingAlways -> viewModel.setAlwaysListening(true)
             pendingVoice -> viewModel.startVoiceCommand()
             else -> viewModel.startListening()
         }
-        pendingAlways = false
         pendingVoice = false
     }
 
-    fun withPermissions(always: Boolean, voice: Boolean = false, action: () -> Unit) {
+    fun withPermissions(voice: Boolean = false, action: () -> Unit) {
         val missing = AssistantService.missingPermissions(context, needsLocalNetwork)
         if (missing.isEmpty()) {
             action()
         } else {
-            pendingAlways = always
             pendingVoice = voice
             permissions.launch(missing.toTypedArray())
         }
     }
 
-    fun startListening() = withPermissions(always = false) { viewModel.startListening() }
-
-    fun setAlwaysListening(enabled: Boolean) {
-        if (enabled) withPermissions(always = true) { viewModel.setAlwaysListening(true) } else viewModel.setAlwaysListening(false)
-    }
+    /**
+     * "Tentar de novo" depois de um erro: refaz a sessão pelo serviço, pedindo o microfone se faltar.
+     * Ligar e parar a escuta é só em Configurações › Sistema e permissões (issue #95).
+     */
+    fun retry() = withPermissions { viewModel.startListening() }
 
     val ignoringBattery = rememberIgnoringBatteryOptimizations()
 
@@ -145,13 +141,12 @@ fun AssistantScreen(
         modifier = modifier,
         actions = AssistantActions(
             onOpenSettings = onOpenSettings,
-            onStart = ::startListening,
-            onStop = viewModel::stopListening,
+            onOpenConnection = onOpenConnection,
+            onRetry = ::retry,
             onCancel = viewModel::cancelTurn,
             onSend = viewModel::sendText,
-            onVoice = { withPermissions(always = false, voice = true) { viewModel.startVoiceCommand() } },
+            onVoice = { withPermissions(voice = true) { viewModel.startVoiceCommand() } },
             onClear = viewModel::clearConversation,
-            onAlwaysListening = ::setAlwaysListening,
             onAllowBattery = { BatteryOptimization.requestExemption(context) },
             onOpenAppSettings = {
                 context.startActivity(
@@ -169,10 +164,10 @@ fun AssistantScreen(
  * Tela principal sem estado: o mesmo conteúdo nas previews e no app (ADR 0032, issue #83).
  *
  * - Retrato: Lume (orbe e estado) em cima, avisos logo abaixo dele, depois a conversa; embaixo
- *   "Sempre ouvindo", o campo e os botões.
+ *   o campo e os botões (o modo de escuta e o Parar ficam em Configurações, issue #95).
  * - Janela baixa (celular deitado, [AssistantLayout.sideBySide]): coluna do Lume (orbe/estado, avisos
- *   abaixo, "Sempre ouvindo", botões) ao lado da coluna do chat (conversa + campo juntos).
- * - Teclado aberto: avisos, "Sempre ouvindo" e botões saem só se a altura livre ficar abaixo de
+ *   abaixo, botões) ao lado da coluna do chat (conversa + campo juntos).
+ * - Teclado aberto: avisos e botões saem só se a altura livre ficar abaixo de
  *   `AppTheme.sizes.typingRoomyHeight` ([AssistantLayout.hideSecondary]); tablet/janela alta mantém.
  *
  * [typing] é o teclado aberto (parâmetro para as previews simularem).
@@ -223,21 +218,6 @@ fun AssistantContent(
             buttonEnabled = button != LumeComposerButton.SEND || AssistantPresentation.canSend(ui.status),
         )
     }
-    val alwaysListening: @Composable () -> Unit = {
-        if (AssistantPresentation.showAlwaysListening(ui.status, ui.micPermissionDenied)) {
-            LumeCard {
-                LumeSwitchRow(
-                    title = stringResource(R.string.assistant_always_title),
-                    description = stringResource(if (ui.alwaysListening) R.string.assistant_always_on else R.string.assistant_always_off),
-                    checked = ui.alwaysListening,
-                    onCheckedChange = actions.onAlwaysListening,
-                    icon = LumeIcons.Headphones,
-                    tone = LumeTone.PRIMARY,
-                )
-            }
-        }
-    }
-
     LumeBackground(modifier) {
         // Altura da janela (sem o teclado): decide o lado a lado; abrir o teclado não troca o layout.
         BoxWithConstraints(
@@ -280,12 +260,10 @@ fun AssistantContent(
                                     ) {
                                         CompactHeader(ui, phase)
                                         Notices(ui, ignoringBattery, actions)
-                                        alwaysListening()
                                     }
                                 } else {
                                     Hero(ui, phase, actions, Modifier.weight(1f)) {
                                         Notices(ui, ignoringBattery, actions)
-                                        alwaysListening()
                                     }
                                 }
                                 MainActions(ui.status, actions)
@@ -320,7 +298,6 @@ fun AssistantContent(
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(spacing.cardGap), modifier = Modifier.padding(bottom = spacing.sm)) {
-                            if (showSecondary) alwaysListening()
                             composer()
                             if (showSecondary) MainActions(ui.status, actions)
                         }
@@ -505,7 +482,7 @@ private fun Notices(ui: AssistantUiState, ignoringBattery: Boolean, actions: Ass
             text = stringResource(R.string.assistant_error_not_configured),
             tone = LumeTone.WARNING,
             actionLabel = stringResource(R.string.assistant_open_settings),
-            onAction = actions.onOpenSettings,
+            onAction = actions.onOpenConnection,
         )
     }
     val notice = ui.notice
@@ -524,22 +501,9 @@ private fun MainActions(status: AssistantState, actions: AssistantActions) {
     Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm), modifier = Modifier.fillMaxWidth()) {
         for (action in AssistantPresentation.actions(status)) {
             when (action) {
-                MainAction.START -> LumeButton(
-                    stringResource(R.string.assistant_start_listening),
-                    actions.onStart,
-                    icon = LumeIcons.Mic,
-                    modifier = Modifier.weight(1f),
-                )
-                MainAction.RETRY -> LumeButton(stringResource(R.string.assistant_retry), actions.onStart, modifier = Modifier.weight(1f))
+                MainAction.RETRY -> LumeButton(stringResource(R.string.assistant_retry), actions.onRetry, modifier = Modifier.weight(1f))
                 // Ação do turno só no composer (issue #94); a base não repete Parar/Cancelar.
                 MainAction.CANCEL, MainAction.STOP_REPLY -> Unit
-                MainAction.STOP -> LumeButton(
-                    stringResource(R.string.assistant_stop_listening),
-                    actions.onStop,
-                    variant = LumeButtonVariant.SOFT,
-                    icon = LumeIcons.Stop,
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
     }

@@ -347,7 +347,7 @@ No Compose, usar `Modifier.shadow(elevation, shape, ambientColor, spotColor)` ou
 - Estilo: linha arredondada, traço 1,8–2 dp, cantos e pontas arredondados, grade 24×24 dp; tamanho visual 20–22 dp em botões, 17–19 dp em avisos/ações, 15–16 dp em status bar.
 - Área de toque: 48×48 dp (mesmo que o círculo desenhado tenha 44 dp).
 - Conjunto mínimo (implementar como `VectorDrawable`/`ImageVector` locais — hoje o app só tem `Icons.Filled.Settings`/`ArrowBack` do core; **não** adicionar `material-icons-extended`): `settings`, `mic`, `mic_off`, `send`, `arrow_up` (swipe), `stop`, `close`, `delete` (limpar), `arrow_back`, `expand_more`, `check`, `warning`, `sparkle`, `headphones`, `battery`, `lock`, `contrast` (sistema), `sun` (claro), `moon` (escuro).
-- Sempre `contentDescription` em pt-BR (ex.: “Configurações”, “Parar escuta”, “Abrir ajustes”, “Alternar tema para Maré”); ícones decorativos vão com `null`.
+- Sempre `contentDescription` em pt-BR (ex.: “Configurações”, “Parar a resposta”, “Abrir ajustes”, “Alternar tema para Maré”); ícones decorativos vão com `null`.
 
 ## 11. Componentes e estados
 

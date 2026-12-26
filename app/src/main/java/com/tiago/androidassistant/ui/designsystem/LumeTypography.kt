@@ -56,7 +56,7 @@ data class LumeTypography(
     val labelSmall: TextStyle = style(11f, 15f, 800, 0.06f),
     /** Caixa alta: kicker de seção. */
     val overline: TextStyle = style(10.5f, 14f, 800, 0.1f),
-    /** Destaque em texto corrido (ex.: "Iniciar escuta" no subtítulo). */
+    /** Destaque em texto corrido (ex.: "Configurações › Sistema e permissões" no subtítulo). */
     val emphasis: TextStyle = style(13.5f, 20f, 800),
 )
 
