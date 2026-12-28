@@ -15,8 +15,9 @@
   Google Cloud pelo usuário; **PR #104 (endpoint HTTPS próprio/NPM/Cloudflare/Tailscale) fechado
   como superado**, preservado como referência histórica; convite opcional desligado por padrão
   (campo `invite` do `prepare`, não mais header HTTP); `schema_version=1`.
-- **Pendências:** conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (owner B) e o backend
-  Firebase no branch `openchamber/crowdsourcing-75-firebase`; projeto/ID Firebase real e billing
+- **Backend Firebase (owner B):** implementado no branch `openchamber/crowdsourcing-75-firebase`
+  (head `a0f48d3`, PR draft #105), com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` já conferido
+  contra a política v1.4/consentimento v2/ADR; **pendências** de projeto/deploy: projeto/ID Firebase real e billing
   ainda a entregar pelo usuário; passos manuais da Play Console (publicar política v1.4/URL, Data
   Safety, Play Integrity/faixa interna, SHA-256 do Play App Signing, e-mail/site/política);
   validação real no A32 via faixa interna (release-smoke com sideload não passa no App Check);
@@ -63,10 +64,12 @@
   git), **Cloud Functions 2nd gen** Python 3.12 em `southamerica-east1` (`prepareContribution`,
   `completeContribution`, `deleteContribution`; retenção por função agendada), **Cloud Firestore**
   Native em `southamerica-east1`, **Cloud Storage** dedicado em `southamerica-east1` (Uniform access,
-  PAP enforced, **sem soft delete**, sem versionamento/retention), **Cloud Logging** com retenção
-  curta, sem corpo/áudio/ZIP/token/URL assinada/convite, e logs de requisição do Cloud Run/Functions
-  com `remoteIp` excluídos/desativados; **PITR/backups de Firestore desligados** (sem áudio em
-  backup); billing/cartão do Google Cloud assumidos pelo usuário, alerta de orçamento (ex.: US$
+  PAP enforced, **sem soft delete (retenção 0)**, sem versionamento/retention), **Cloud Logging** de aplicação em bucket dedicado de **1 dia**, sem
+  corpo/áudio/ZIP/token/URL assinada/convite, e logs de requisição do Cloud Run/Functions com
+  `remoteIp` excluídos do sink `_Default` (Data Access audit logs não habilitados; Admin
+  Activity/internos do Google seguem prazos próprios, até 400 dias); **PITR/backups agendados de
+  Firestore desligados** (sem áudio em backup); GCS sem soft delete (retenção 0) nem versionamento;
+  IP de rate limit só em HMAC com validade de 48 h; billing/cartão do Google Cloud assumidos pelo usuário, alerta de orçamento (ex.: US$
   5/mês) e guardrails de custo no backend.
 - **Contrato único do app (sem SDK Firebase Storage):** consentimento → `signInAnonymously`
   preguiçoso (só após opt-in/consentimento, no primeiro envio) → App Check → `prepareContribution`
@@ -107,7 +110,7 @@
   hashes 2 anos, backups/export local com a mesma purga, canal manual LGPD pós-snapshot (apaga áudio
   bruto na nuvem/export local e exclui de snapshots futuros, sem “desaprendizado”), CC0 1.0 × áudio
   bruto privado coerentes, Sentry sem áudio. Data Safety atualizado no `docs/play-store/README.md` e
-  §13; `PRIVACY_FACTS.md` do backend a conferir ao final.
+  §13; `PRIVACY_FACTS.md` do backend conferido (head `a0f48d3`).
 - **Histórico:** o backend próprio/NPM/Tailscale/Cloudflare e o PR #104 (fechado como superado)
   permanecem apenas como referência nas seções marcadas como históricas abaixo.
 
@@ -316,9 +319,10 @@ texto v2:
 - retenção: incompleto 24 h; rejeitado 7 d; quarentena 30 d; **todo áudio** 90 d pós-fim do piloto
   (teto de 90 d → ≤180 d do início); +90 d apaga usuários anônimos do Auth e destrói/rotaciona o
   HMAC do UID; manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe 2 anos pós-piloto
-  (tombstones 2 anos da exclusão); backups/export local com a mesma purga; GCS sem soft delete/
-  versionamento, Firestore sem PITR, logs sem corpo/áudio/token/URL/convite e `remoteIp` excluído/
-  desativado; Google/Firebase processa metadados de conexão;
+  (tombstones 2 anos da exclusão); backups/export local com a mesma purga; GCS sem soft delete (0)/
+  versionamento, Firestore sem PITR/backups agendados, logs de app sem corpo/áudio/token/URL/
+  convite em bucket de 1 dia e `remoteIp` excluído do sink `_Default` (Admin Activity/internos do
+  Google até 400 dias); IP só em HMAC temporário de 48 h; Google/Firebase processa metadados de conexão;
 - direitos: apagar pelo app antes do snapshot; **depois do snapshot**, canal manual por e-mail com
   `batch_id` apaga o áudio bruto (nuvem/export local) e exclui de snapshots futuros, sem
   “desaprendizado” de modelo treinado; revogar consentimento; Sentry continua sem áudio.
@@ -566,9 +570,11 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
    sanitizados, snapshots/índices, tombstones e hashes de dedupe; tombstones têm 2 anos da exclusão.
    Teto de duração do piloto: `pilot_ended_at` ou auto-fim em `pilot_started_at + 90 d` (então áudio
    ≤ 180 d do início). GCS lifecycle e TTL do Firestore são segunda linha de defesa. Backups/export
-   local seguem a mesma retenção. `runRetention` é função agendada privada; retenção curta de logs;
-   `remoteIp` dos logs de requisição das funções excluído/desativado; GCS sem soft delete/
-   versionamento; Firestore sem PITR/backup de áudio.
+   local seguem a mesma retenção. `runRetention` é função agendada horária privada;
+   `remoteIp` dos logs de requisição das funções excluído do sink `_Default`; logs de aplicação em
+   bucket de 1 dia; Data Access audit logs não habilitados; Admin Activity/internos do Google
+   seguem prazos próprios (até 400 dias); GCS sem soft delete (0)/versionamento; Firestore sem
+   PITR/backups agendados/backup de áudio; IP de rate limit em HMAC de 48 h.
 5. **Segurança/regras:** Firestore e Storage rules `allow read, write: if false` (cliente só usa
    callables e URL V4 assinada); App Check enforcement em Auth/Functions; segredos em Secret
    Manager/fora do repo; logs só com IDs/códigos/contagens; sem áudio/corpo/ZIP/token/URL assinada/
@@ -587,9 +593,9 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
   Export local privado fora do repo (ex.: `~/.cache/lume-wakeword/crowd/<snapshot_id>/`), com a
   mesma retenção: áudio até 90 d pós-piloto; metadados/hashes sanitizados até 2 anos; nada além.
 - **Cloud Storage/Firestore (Firebase/Google Cloud, `southamerica-east1`):** bucket privado dedicado
-  (Uniform access, Public Access Prevention, sem website/CORS público, **sem soft delete** e sem
-  versionamento/retention); objetos `incoming/`, `quarantine/`, `approved/`, `rejected/`; Firestore
-  Native sem PITR/backups de áudio; metadados técnicos sem UID/install_id/session_id crus (só HMACs
+  (Uniform access, Public Access Prevention, sem website/CORS público, **sem soft delete
+  (retenção 0)** e sem versionamento/retention); objetos `incoming/`, `quarantine/`, `approved/`, `rejected/`; Firestore
+  Native sem PITR e sem backups agendados/backup de áudio; metadados técnicos sem UID/install_id/session_id crus (só HMACs
   e campos sanitizados); logs de aplicação sem corpo/áudio/ZIP/token/URL/convite e com retenção
   curta; logs de requisição do Cloud Run/Functions com `remoteIp` excluídos/desativados no projeto;
   logs internos do Google seguem os prazos do provedor.
@@ -608,14 +614,17 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
 - **Retenção e limpeza:** incoming 24 h; rejeitados 7 d; quarentena sem moderação 30 d; **todo
   áudio** (inclusive quarentena/aceitos/snapshots) 90 d após o fim do piloto (teto de piloto 90 d →
   ≤ 180 d do início); em +90 d também apaga usuários anônimos do Auth e destrói/rotaciona o segredo
-  HMAC do UID; manifesto sanitizado (`manifests/<batch_id>.json` sem `install_id`/`session_id`/
-  `device`/`accepted_at`; mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`,
-  métricas/hashes e `consent.version`/`license`), índices de snapshot com `contributor_id`/
+  HMAC do UID; manifesto sanitizado já na validação (`manifests/<batch_id>.json` com `install_id`/`session_id`
+  substituídos por `install_key`/`session_key` em HMAC, sem `device`/`accepted_at`; mantém
+  `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes e
+  `consent.version`/`license`; na purga de +90 d os HMACs de install/session saem do manifesto), índices de snapshot com `contributor_id`/
   `session_key` HMAC (sem IDs crus/device/`accepted_at`), tombstones e hashes de dedupe ficam até
   2 anos após o fim do piloto (tombstones 2 anos da exclusão) e então são removidos pelo cleanup;
   backups privados e export local têm a mesma retenção (áudio ≤ 90 d pós-piloto; metadados ≤ 2 anos)
   com expurgo/rotação. A remoção nos sistemas internos do Google segue os prazos do provedor; o
-  projeto desliga soft delete/versionamento/PITR e exclui `remoteIp` dos logs de requisição.
+  projeto desliga soft delete (0)/versionamento/PITR/backups e exclui `remoteIp` dos logs de
+  requisição do sink `_Default`; logs de aplicação ficam em bucket de 1 dia; Admin Activity/internos
+  do Google seguem prazos próprios (até 400 dias).
 - **Canal manual LGPD pós-snapshot:** mesmo depois do snapshot, o contato de privacidade (e-mail
   com `batch_id`) pode acionar o `withdraw` administrativo: apaga o áudio bruto na nuvem e no export
   local, exclui o lote de snapshots futuros e mantém os metadados/índices pseudonimizados já
@@ -673,7 +682,7 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
 | Falha transitória/upload truncado | `UPLOAD_INCOMPLETE`/`sha_mismatch` mantêm `pending_upload`, apagam objeto inválido e permitem retry do mesmo `batch_id`; validação de conteúdo leva a `rejected` |
 | Duplicata/retry | idempotência por `batch_id`/token hash/hash ZIP no `prepare`/`complete`; `rejected`/`deleted` → `DUPLICATE`; token divergente → `FORBIDDEN`/`DUPLICATE` |
 | Regras/isolamento | Firestore/Storage rules `allow read, write: if false`; cliente só acessa callables e PUT assinado; IAM mínimo das funções/admin; segredos em Secret Manager/fora do repo |
-| Logs/PII | sem corpo/áudio/ZIP/token/URL assinada/convite em logs; retenção curta; `remoteIp` dos logs de requisição excluído/desativado; nenhum UID/install/session cru no Firestore (só HMAC); Sentry sem áudio |
+| Logs/PII | sem corpo/áudio/ZIP/token/URL assinada/convite em logs; bucket de aplicação de 1 dia; `remoteIp` dos logs de requisição excluído do sink `_Default`; Data Access audit logs não habilitados; Admin Activity/internos do Google até 400 dias; nenhum UID/install/session cru no Firestore (só HMAC); Sentry sem áudio |
 | Voz re-identificável/privacidade | opt-in/consentimento v2; áudio privado; exclusão por lote antes do snapshot; canal manual LGPD pós-snapshot; retenção 90 d/2 anos; sem áudio em backup/PITR/soft delete |
 | Frase errada/terceiros/menores | só 18+, revisão antes de enviar, moderação humana na quarentena, rejeição de terceiros/ASR sinalizador |
 | Custo/abuso de billing | alerta de orçamento + teto/quotas + limites de instâncias/timeouts + monitoramento; billing assumido pelo usuário |
@@ -698,8 +707,9 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
 3. Backend Firebase (owner B, PR próprio): callables com Auth/App Check enforced; URL V4 assinada
    com `if-generation-match: 0`/range; validação portada do #104; quarentena/moderação/snapshot;
    rules negando acesso direto; rate limits/teto/kill switch; retenção automatizada
-   (24 h/7 d/30 d/90 d pós-fim/2 anos, teto de 90 d, +90 d Auth/HMAC), GCS sem soft delete/
-   versionamento, Firestore sem PITR, logs sem `remoteIp`/corpo/áudio/token/URL/convite; canal manual
+   (24 h/7 d/30 d/90 d pós-fim/2 anos, teto de 90 d, +90 d Auth/HMAC), GCS sem soft delete (0)/
+   versionamento, Firestore sem PITR/backups agendados, logs de app em bucket de 1 dia e sem
+   `remoteIp`/corpo/áudio/token/URL/convite (sink `_Default`); IP de rate limit em HMAC de 48 h; canal manual
    pós-snapshot; `PRIVACY_FACTS.md`.
 4. Privacidade/Play: política **v1.4** + `.html` (`build-html.py --check`), consentimento v2
    coerente, Data Safety (Play README + §13 abaixo), prints atualizados se textos/UI mudarem,
@@ -772,8 +782,9 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
   `southamerica-east1`/transferência internacional, UID pseudônimo/HMAC, “não recebe áudio” e
   “sem conta” explicados, retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d), +90 d Auth/
   HMAC, sanitizados/HMAC 2 anos, backups/export local com mesma purga, canal manual pós-snapshot,
-  CC0 × áudio privado, GCS sem soft delete/PITR off, logs sem `remoteIp`/corpo/áudio/token/URL/
-  convite, Sentry sem áudio.
+  CC0 × áudio privado, GCS sem soft delete (0)/versionamento/PITR/backups off, logs de app em bucket de 1 dia sem
+  `remoteIp`/corpo/áudio/token/URL/convite (sink `_Default`), IP em HMAC 48 h, Admin Activity até
+  400 dias; Sentry sem áudio. **Conferido com `PRIVACY_FACTS.md` (head `a0f48d3`).**
 - **Feito:** consentimento v2 (`piloto-2026-12-28-v2`) em `strings_contribution.xml`; mensagens
   pt-BR de erros novos; Play Store README com Data Safety e passos manuais (política v1.4/URL +
   e-mail/site, Data Safety, Play Integrity/faixa interna, SHA-256 Play App Signing, conferência do
@@ -785,14 +796,14 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
   + URL/e-mail/site no Play Console; vincular Play Integrity API ao projeto Firebase/Google Cloud e
   registrar SHA-256 do Play App Signing/App Check; configurar projeto/ID Firebase real e billing;
   deploy do backend; validação real no A32 via faixa interna (release-smoke sideload não passa no
-  App Check); conferir `PRIVACY_FACTS.md`; revisão única final do Lume.
+  App Check); `PRIVACY_FACTS.md` conferido (head `a0f48d3`); revisão única final do Lume.
 
 **Matriz de Data Safety (espelho no `docs/play-store/README.md`):**
 
 | Categoria Play | Dado | Coletado? | Compartilhado? | Finalidade | Observações |
 | --- | --- | --- | --- | --- | --- |
 | Audio files → Voice or sound recordings | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional 3 s; WAV 16 kHz mono) | Sim, opcional/consentido (opt-in off; só ao tocar Enviar; sem background) | **Não** (Google/Firebase como subprocessador em nome do desenvolvedor; muda só se dataset público futuro) | App functionality (melhorar a wake word “oi, Lume”) | Em trânsito (HTTPS/TLS; URL V4 assinada); sem áudio no Sentry/logs; exclusão pelo app até o snapshot e depois explicada no canal manual (áudio apagado nuvem/export local; futuros snapshots excluem; modelo treinado não desaprende); 24 h/7 d/30 d; **todo áudio** 90 d pós-fim do piloto (teto 90 d → ≤180 d do início); +90 d apaga Auth anônimo/HMAC; snapshot só metadados/índices sem áudio além de 90 d |
-| Device or other IDs | UID anônimo persistente do Firebase Auth (pseudônimo/HMAC), App Check/Play Integrity, identificadores técnicos das SDKs Firebase (ex.: Firebase Installations/FID), `install_id` UUID v4 persistente, modelo sanitizado/API/versão do app/modelo | Sim, opcional/consentido (só no fluxo da contribuição enviada; conta anônima criada após consentimento no 1º envio) | **Não** para finalidade própria; Google/Firebase como subprocessador/SDK de terceiro (conferir “Firebase data disclosure”) | App functionality (envio/limite/splits) + Security/fraud prevention (App Check/Play Integrity/rate limit) | Não é login/e-mail/perfil nem ID de publicidade/hardware; HMAC no servidor, sem UID cru em metadados/export; anonimizado no DELETE/quarentena/rejeição/purga; Google processa metadados de conexão; logs de apps sem corpo/áudio/token/URL/convite e retenção curta; `remoteIp` de request logs excluído/desativado; GCS sem soft delete/versionamento; Firestore sem PITR/backup de áudio; após cleanup: manifesto sanitizado/índices HMAC/tombstones/hashes até 2 anos pós-piloto (tombstones 2 anos da exclusão); backups/export local com mesma retenção |
+| Device or other IDs | UID anônimo persistente do Firebase Auth (pseudônimo/HMAC), App Check/Play Integrity, identificadores técnicos das SDKs Firebase (ex.: Firebase Installations/FID), `install_id` UUID v4 persistente, modelo sanitizado/API/versão do app/modelo | Sim, opcional/consentido (só no fluxo da contribuição enviada; conta anônima criada após consentimento no 1º envio) | **Não** para finalidade própria; Google/Firebase como subprocessador/SDK de terceiro (conferir “Firebase data disclosure”) | App functionality (envio/limite/splits) + Security/fraud prevention (App Check/Play Integrity/rate limit) | Não é login/e-mail/perfil nem ID de publicidade/hardware; HMAC no servidor, sem UID cru em metadados/export; anonimizado no DELETE/quarentena/rejeição/purga; Google processa metadados de conexão; logs de aplicação em bucket de 1 dia sem corpo/áudio/token/URL/convite; `remoteIp` de request logs excluído do sink `_Default`; Data Access audit logs não habilitados; Admin Activity/internos do Google até 400 dias; GCS sem soft delete (0)/versionamento; Firestore sem PITR/backups agendados/backup de áudio; IP em HMAC temporário de 48 h; após cleanup: manifesto sanitizado já na validação (IDs substituídos por HMACs, retirados em +90 d; sem device/accepted_at)/índices HMAC/tombstones/hashes até 2 anos pós-piloto (tombstones 2 anos da exclusão); backups/export local com mesma retenção |
 | Dados técnicos do aparelho/app | Versão do app, wake model/hash, modelo sanitizado/API, métricas/hashes dos clipes | Sim, opcional/consentido (manifesto da contribuição) | Não para finalidade própria; Google/Firebase subprocessador | App functionality + Security/fraud prevention (integridade/limite) | Sem nome/e-mail/conta/localização/contatos/publicidade/IMEI/serial/`ANDROID_ID`; sem background |
 | Relatórios técnicos de erro (existente) | Dados técnicos/Sentry | Sim em release, sem áudio/conteúdo | Não | App functionality/Diagnostics | Sentry não recebe áudio da contribuição nem armazena IP |
 
@@ -801,9 +812,10 @@ e-mail com `batch_id` apaga áudio bruto nuvem/export local e exclui de snapshot
 desaprender modelo treinado); sem coleta em segundo plano; Google/Firebase (Google LLC)
 subprocessador para Auth anônimo/App Check+Play Integrity/Storage/Functions/Firestore/Logging;
 IP/metadados processados pelo Google fora do lote; projeto sem logs de request com `remoteIp`,
-logs de aplicação sem corpo/áudio/token/URL/convite e retenção curta; região `southamerica-east1` +
-transferência internacional; conferir `PRIVACY_FACTS.md` e “Firebase data disclosure” no Play
-Console.
+logs de aplicação em bucket de 1 dia sem corpo/áudio/token/URL/convite; IP em HMAC temporário de
+48 h; Admin Activity/internos do Google até 400 dias; região `southamerica-east1` +
+transferência internacional; `PRIVACY_FACTS.md` conferido (head `a0f48d3`) e “Firebase data
+disclosure” a conferir no Play Console.
 
 **Fronteira do lead Lume (aprovação antes do merge):**
 
@@ -846,8 +858,9 @@ política/Data Safety/consentimento.
 - **Backend Firebase (owner B, branch `openchamber/crowdsourcing-75-firebase`):** implementar
   callables/rules/validador/admin/cleanup/PRIVACY_FACTS; deploy no projeto Firebase real (Blaze,
   região `southamerica-east1`, bucket dedicado sem soft delete/versionamento, PITR off, logs com
-  `remoteIp` excluído/desativado, retention scheduler, Auth/HMAC purge +90 d) e conferir os fatos
-  contra política v1.4/Data Safety/ADR; sem áudio real no repo.
+  logs de app em bucket de 1 dia, PITR/backups off, `remoteIp` excluído do sink, retention
+  scheduler horário, Auth/HMAC purge +90 d) e fatos já conferidos contra política v1.4/Data
+  Safety/ADR (`PRIVACY_FACTS.md`, head `a0f48d3`); sem áudio real no repo.
 - **Projeto/credenciais:** criar/confirmar projeto Firebase/Google Cloud, billing/cartão/alerta de
   orçamento, configurar `VOICE_FIREBASE_*` em CI/local (sem versionar config/segredos), SHA-256 do
   Play App Signing no Firebase, Play Integrity API vinculada, debug token em secret/allowlist;

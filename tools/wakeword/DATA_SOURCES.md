@@ -96,17 +96,20 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
   duração do piloto de 90 dias (áudio ≤ 180 dias desde o início); o snapshot é congelado nos
   metadados/índices, sem guardar áudio além de 90 dias. Em +90 dias pós-fim, as contas anônimas do
   Auth são apagadas e o segredo HMAC que liga o UID é destruído/rotacionado. Após o cleanup,
-  `manifests/<batch_id>.json` é o manifesto sanitizado (sem `install_id`/`session_id`/`device`/
-  `accepted_at`; mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes
-  e `consent.version`/`license`); `snapshots/*/index.json` tem `contributor_id`/`session_key` HMAC,
+  `manifests/<batch_id>.json` é o manifesto sanitizado já na validação (`install_id`/`session_id`
+  substituídos por `install_key`/`session_key` em HMAC; sem `device`/`accepted_at`; mantém
+  `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes e
+  `consent.version`/`license`; na purga de +90 d os HMACs de install/session saem do manifesto); `snapshots/*/index.json` tem `contributor_id`/`session_key` HMAC,
   `batch_id`, `split`, `received_at`, `app`/`wake_model`/`capture`, `clips`/`ambient` (métricas/
   hashes) e `consent.version`/`license`, sem IDs crus/device/`accepted_at`; manifestos sanitizados,
   índices, tombstones e hashes de dedupe ficam até 2 anos após o fim do piloto (tombstones por 2 anos
   da exclusão) e são removidos pelo cleanup; backups privados e export local têm a mesma retenção
-  (áudio ≤ 90 d pós-piloto; metadados até 2 anos). Cloud Storage sem soft delete/versionamento,
-  Firestore sem PITR/backup de áudio, logs de aplicação sem corpo/áudio/token/URL/convite e retenção
-  curta, logs de requisição com `remoteIp` excluídos/desativados (logs internos do Google seguem os
-  prazos do provedor). `deleteContribution` pelo app (batch_id + token) antes do snapshot apaga o
+  (áudio ≤ 90 d pós-piloto; metadados até 2 anos). Cloud Storage sem soft delete (retenção 0)/versionamento,
+  Firestore sem PITR/backups agendados/backup de áudio, logs de aplicação em bucket com retenção de
+  **1 dia** e sem corpo/áudio/token/URL/convite, logs de requisição com `remoteIp` excluídos do
+  sink `_Default`, Data Access audit logs não habilitados; Admin Activity/internos do Google seguem
+  os prazos do provedor (até 400 dias para Admin Activity). IP de rate limit só em HMAC temporário
+  (validade 48 h). Conferido com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (branch Firebase `a0f48d3`). `deleteContribution` pelo app (batch_id + token) antes do snapshot apaga o
   áudio e anonimiza `install_id`/`session_id`/`device_model`/`android_api`/`owner_hmac` mantendo
   `batch_id`, token hash, hashes e timestamps; depois do snapshot o app devolve `SNAPSHOTTED` e o
   canal manual de privacidade (e-mail com `batch_id`) apaga o áudio bruto na nuvem/export local e

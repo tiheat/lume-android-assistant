@@ -44,8 +44,10 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    metadados/índices; manifestos sanitizados/índices HMAC/tombstones/hashes de dedupe ≤ 2 anos
    pós-piloto, tombstones 2 anos da exclusão; backups/export local com a mesma purga; pós-snapshot
    canal manual por e-mail apaga áudio nuvem/export local e exclui de snapshots futuros, sem
-   “desaprendizado”); GCS sem soft delete/versionamento, Firestore sem PITR, logs sem corpo/áudio/
-   token/URL/convite e `remoteIp` excluído/desativado; CC0 **caso haja publicação futura** (sem
+   “desaprendizado”; em +90 d os HMACs de install/session saem do manifesto; GCS sem soft delete (0)/versionamento, Firestore sem PITR/backups agendados, logs de
+   aplicação em bucket de 1 dia sem corpo/áudio/token/URL/convite e `remoteIp` excluído do sink
+   `_Default`; Admin Activity/internos do Google seguem prazos próprios (até 400 dias); IP só em
+   HMAC temporário de 48 h; CC0 **caso haja publicação futura** (sem
    prometer dataset/modelo abertos enquanto `libritts_r`/`lessac`/`RIR` não resolvidos); Sentry sem
    áudio. Texto final em `strings_contribution.xml` (`contribution_consent_body`), espelhado no ADR
    0035 §5.
@@ -166,8 +168,8 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   em `docs/play-store/README.md` e ADR 0035 §13. Firebase/Google LLC (Auth anônimo/UID, App
   Check/Play Integrity, Storage, Functions, Firestore, Logging) como subprocessador, região
   `southamerica-east1`/transferência internacional, UID pseudônimo/HMAC, logs de request sem
-  `remoteIp`/app sem corpo/áudio/token/URL/convite e retenção curta, GCS sem soft delete/
-  versionamento, Firestore sem PITR, retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do
+  `remoteIp`/app sem corpo/áudio/token/URL/convite e bucket de 1 dia, GCS sem soft delete (0)/
+  versionamento, Firestore sem PITR/backups agendados, retenção 24 h (efetiva ~25 h)/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do
   início), +90 d Auth/HMAC, sanitizados/HMAC 2 anos, backups/export local com mesma purga e canal
   manual LGPD pós-snapshot; projetar/conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do
   owner B. Firebase real, deploy, Play Console e A32/faixa interna ainda pendentes (`verificar`).
