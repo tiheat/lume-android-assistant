@@ -46,7 +46,7 @@ gcloud config set project "${PROJECT_ID}" >/dev/null
 # 1) APIs
 log "habilitando APIs"
 gcloud services enable \
-  firebase.googleapis.com firebaseauth.googleapis.com identitytoolkit.googleapis.com \
+  firebase.googleapis.com identitytoolkit.googleapis.com cloudbilling.googleapis.com \
   firestore.googleapis.com storage.googleapis.com \
   cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com eventarc.googleapis.com cloudscheduler.googleapis.com \
@@ -57,14 +57,14 @@ gcloud services enable \
   --project="${PROJECT_ID}" >/dev/null
 
 # 2) Firestore Native em southamerica-east1 + PITR desligado
-if ! gcloud firestore databases describe --project="${PROJECT_ID}" --database=default >/dev/null 2>&1; then
+if ! gcloud firestore databases describe --project="${PROJECT_ID}" --database='(default)' >/dev/null 2>&1; then
   log "criando Firestore Native em ${REGION}"
-  gcloud firestore databases create --project="${PROJECT_ID}" --location="${REGION}" --type=firestore-native --database=default >/dev/null
+  gcloud firestore databases create --project="${PROJECT_ID}" --location="${REGION}" --type=firestore-native --database='(default)' >/dev/null
 else
   log "Firestore já existe (localização imutável; confirme ${REGION} no verify.sh)"
 fi
 log "desligando PITR/backups do Firestore"
-gcloud firestore databases update --project="${PROJECT_ID}" --database=default --no-enable-pitr >/dev/null || \
+gcloud firestore databases update --project="${PROJECT_ID}" --database='(default)' --no-enable-pitr >/dev/null || \
   log "AVISO: não foi possível desligar PITR automaticamente; confira no console (deve ficar off)"
 
 # 3) Bucket privado dedicado: soft delete 0, sem versionamento, PAP enforced, uniform access
@@ -144,11 +144,24 @@ gcloud secrets add-iam-policy-binding VOICE_UID_HMAC_SECRET --project="${PROJECT
 gcloud iam service-accounts add-iam-policy-binding "${FN_SA}" --project="${PROJECT_ID}" \
   --member="serviceAccount:${FN_SA}" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 
+# O deploy das Functions via firebase-tools@13.35.1 usa a SA default do Compute como runtime;
+# ela precisa acessar Firestore/Auth e assinar (signBlob) como a SA dedicada (URL V4).
+PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --project="${PROJECT_ID}" --format='value(projectNumber)')"
+if [[ -n "${PROJECT_NUMBER}" ]]; then
+  COMPUTE_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+  for role in roles/datastore.user roles/firebaseauth.admin; do
+    gcloud projects add-iam-policy-binding "${PROJECT_ID}" --project="${PROJECT_ID}" \
+      --member="serviceAccount:${COMPUTE_SA}" --role="${role}" --condition=None >/dev/null
+  done
+  gcloud iam service-accounts add-iam-policy-binding "${FN_SA}" --project="${PROJECT_ID}" \
+    --member="serviceAccount:${COMPUTE_SA}" --role=roles/iam.serviceAccountTokenCreator >/dev/null
+fi
+
 # 6) TTL Firestore (rate_limits e uid_limits expiram via expire_at)
 log "configurando TTL Firestore (expire_at)"
-gcloud firestore fields ttls update expire_at --collection-group=rate_limits --enable-ttl --project="${PROJECT_ID}" >/dev/null 2>&1 || \
+gcloud firestore fields ttls update expire_at --collection-group=rate_limits --enable-ttl --project="${PROJECT_ID}" --database='(default)' --async >/dev/null 2>&1 || \
   log "AVISO: TTL rate_limits precisa ser habilitado no console (campo expire_at)"
-gcloud firestore fields ttls update expire_at --collection-group=uid_limits --enable-ttl --project="${PROJECT_ID}" >/dev/null 2>&1 || \
+gcloud firestore fields ttls update expire_at --collection-group=uid_limits --enable-ttl --project="${PROJECT_ID}" --database='(default)' --async >/dev/null 2>&1 || \
   log "AVISO: TTL uid_limits precisa ser habilitado no console (campo expire_at)"
 
 # 7) Logs: bucket de aplicação 1 dia + sink + exclusões no _Default (sem remoteIp)
@@ -183,7 +196,7 @@ fi
 
 # 8) Budget alert (US$ 5/mês; requer conta de faturamento; alerta NÃO corta gasto)
 if [[ -n "${BILLING_ACCOUNT_ID}" ]]; then
-  if ! gcloud billing budgets list --billing-account="${BILLING_ACCOUNT_ID}" --format='value(displayName)' 2>/dev/null | grep -qx "lume-voice-pilot-${BUDGET_AMOUNT_USD}"; then
+  if ! gcloud billing budgets list --billing-account="${BILLING_ACCOUNT_ID}" --billing-project="${PROJECT_ID}" --format='value(displayName)' 2>/dev/null | grep -qx "lume-voice-pilot-${BUDGET_AMOUNT_USD}"; then
     log "criando budget alert ${BUDGET_AMOUNT_USD} (moeda da conta de faturamento) com avisos 50/90/100%"
     gcloud billing budgets create \
       --billing-account="${BILLING_ACCOUNT_ID}" \
@@ -191,7 +204,7 @@ if [[ -n "${BILLING_ACCOUNT_ID}" ]]; then
       --budget-amount="${BUDGET_AMOUNT_USD}" \
       --calendar-period=month \
       --filter-projects="projects/${PROJECT_ID}" \
-      --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 >/dev/null || \
+      --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 --billing-project="${PROJECT_ID}" --quiet >/dev/null || \
       log "AVISO: criação do budget falhou; crie o alerta de ${BUDGET_AMOUNT_USD} manualmente no console"
   fi
 else
@@ -212,6 +225,24 @@ if [[ ! -x functions/venv/bin/python ]]; then
   python3 -m venv functions/venv
 fi
 functions/venv/bin/pip install -q --disable-pip-version-check -r functions/requirements.txt
+log "garantindo bucket default do Firebase Storage (regras deny; sem dados do piloto)"
+if ! curl -fsS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://firebasestorage.googleapis.com/v1alpha/projects/${PROJECT_ID}/defaultBucket" >/dev/null 2>&1; then
+  curl -fsS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+    -H "Content-Type: application/json" \
+    -d "{\"location\":\"${REGION}\"}" \
+    "https://firebasestorage.googleapis.com/v1alpha/projects/${PROJECT_ID}/defaultBucket" >/dev/null && \
+    log "bucket default do Firebase Storage criado em ${REGION}" || \
+    log "AVISO: crie o Storage no Console (Get Started) antes do deploy de storage rules"
+fi
+DEFAULT_STORAGE_BUCKET="${PROJECT_ID}.firebasestorage.app"
+if gcloud storage buckets describe "gs://${DEFAULT_STORAGE_BUCKET}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  gcloud storage buckets update "gs://${DEFAULT_STORAGE_BUCKET}" --project="${PROJECT_ID}" \
+    --uniform-bucket-level-access --public-access-prevention \
+    --soft-delete-duration=0s --no-versioning >/dev/null 2>&1 || \
+    log "AVISO: não foi possível endurecer o bucket default do Firebase Storage (${DEFAULT_STORAGE_BUCKET})"
+fi
+
 log "deploy Firebase (functions/rules; sem app Android)"
 export VOICE_SERVICE_ACCOUNT="${FN_SA}"
 export VOICE_STORAGE_BUCKET="${BUCKET}"

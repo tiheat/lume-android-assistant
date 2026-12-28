@@ -103,7 +103,11 @@ O script (idempotente; não imprime segredos) faz:
    `roles/datastore.user`, `roles/firebaseauth.admin`, `roles/storage.objectAdmin` só no bucket,
    `roles/secretmanager.secretAccessor` nos três segredos,
    `roles/secretmanager.secretVersionManager` só em `VOICE_UID_HMAC_SECRET` e
-   `roles/iam.serviceAccountTokenCreator` nela mesma (URL V4 sem chave JSON);
+   `roles/iam.serviceAccountTokenCreator` nela mesma (URL V4 sem chave JSON). O
+   `firebase-tools@13.35.1` ainda implanta as Functions com a SA default do Compute
+   (`<project-number>-compute@developer.gserviceaccount.com`), que por isso recebe
+   `roles/datastore.user`, `roles/firebaseauth.admin` e `roles/iam.serviceAccountTokenCreator`
+   na SA dedicada para o `signBlob` da URL V4 (em vez de rodar como a SA dedicada);
 6. habilita TTL Firestore no campo `expire_at` de `rate_limits` e `uid_limits` (48 h);
 7. logs: bucket dedicado **`voice-pilot-app-logs`** em `southamerica-east1` com **1 dia** de
    retenção, sink das Functions para ele, e **exclusões no sink `_Default`** para
@@ -112,11 +116,16 @@ O script (idempotente; não imprime segredos) faz:
 8. cria budget alert **`lume-voice-pilot-5`** (US$ 5/mês, avisos 50/90/100%) na conta de
    faturamento (se `BILLING_ACCOUNT_ID` não for identificado, o script avisa para criar no
    console); alerta **não** corta gasto — o corte é `admin.py config --enabled false`/teto global;
-9. cria `functions/venv` local (gitignored), instala `requirements.txt`, gera `functions/.env`
+9. garante o bucket default do Firebase Storage (`<projeto>.firebasestorage.app`, criado via
+   REST `defaultBucket` se ausente, endurecido com soft delete 0/PAP/uniform access), cria
+   `functions/venv` local (gitignored), instala `requirements.txt`, gera `functions/.env`
    local (gitignored) com bucket/SA e faz `firebase deploy --only
    functions,firestore:rules,firestore:indexes,storage:rules` via `firebase-tools@13.35.1`
-   (ajustável por `FB_TOOLS_VERSION`; versões novas exigem JDK 25). O Cloud Scheduler horário
-   `runRetention` é criado pelo `scheduler_fn.on_schedule` (sem HTTP público/OIDC manual);
+   (ajustável por `FB_TOOLS_VERSION`; versões novas exigem JDK 25). Se o primeiro deploy de
+   Functions falhar com `409 Could not create bucket gcf-v2-sources-...` (corrida na criação
+   simultânea do bucket de fontes), rode `firebase deploy --only functions` de novo. O Cloud
+   Scheduler horário `runRetention` é criado pelo `scheduler_fn.on_schedule` (sem HTTP
+   público/OIDC manual);
 10. roda `scripts/init_config.py` criando `config/pilot` com `enabled=false`, `global_cap=200`,
     `accepted_consent_versions=["piloto-2026-12-28-v2"]`, `pilot_started_at` UTC atual e
     `pilot_ended_at=null`.
@@ -131,17 +140,22 @@ VOICE_BUCKET=lume-android-assistant-voice-pilot-audio \
   python3 admin.py --project lume-android-assistant config --enabled true   # só após smoke/convite ok
 ```
 
-**Estado atual (projeto `lume-android-assistant`, Blaze ativo):** restam o deploy real
-(`scripts/deploy.sh`), o smoke real (`verify.sh`, upload/complete/delete, debug token e build da
-faixa interna com Play Integrity no A32) e a configuração do Play Console/faixa interna
-(SHA-256 do Play App Signing + vínculo do projeto Cloud no Play Console). Nada disso foi
-executado neste branch; nenhum merge/deploy foi feito.
+**Estado em 28/12/2026 (projeto `lume-android-assistant`, Blaze ativo):** `scripts/deploy.sh` e
+`scripts/verify.sh` executados com sucesso — APIs, Firestore `(default)` em
+`southamerica-east1` (PITR off), bucket dedicado, bucket default do Storage com rules deny,
+segredos, SA, TTLs ACTIVE, logs/exclusões, budget `lume-voice-pilot-5`, Functions
+(`prepareContribution`, `completeContribution`, `deleteContribution`, `runRetention`) +
+Scheduler, Firestore rules/indexes, `config/pilot` (`enabled=false`, consent v2) e Auth
+Anonymous habilitado. **Restam:** smoke real (upload/complete/delete com build da faixa interna
+e Play Integrity no A32; sideload/debug usam debug token) e Play Console (política v1.4/URL,
+Data Safety, SHA-256 do Play App Signing + vínculo do projeto Cloud no Play Integrity/App
+Check); `config/pilot.enabled` segue `false` até a validação.
 
 **Verificação manual mínima** (o `verify.sh` cobre a maior parte):
 `gcloud storage buckets describe gs://<bucket> --format=json` (location `SOUTHAMERICA-EAST1`,
 `softDeletePolicy.retentionDurationSeconds=0`, `publicAccessPrevention=enforced`,
 `uniformBucketLevelAccess.enabled=true`, sem `versioning.enabled`); `gcloud firestore databases
-describe --database=default` (`southamerica-east1`, PITR off);
+describe --database='(default)'` (`southamerica-east1`, PITR off);
 `gcloud logging sinks describe _Default --format=json` (exclusões
 `exclude-run-requests-remote-ip` e `exclude-voice-pilot-app-logs`); Logs Explorer sem `remoteIp`
 das Functions; `gcloud logging buckets describe voice-pilot-app-logs --location=southamerica-east1`

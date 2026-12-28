@@ -27,10 +27,10 @@ import json,sys
 d=json.load(sys.stdin)
 loc=d.get("location","").upper()
 ok = loc in ("SOUTHAMERICA-EAST1","SOUTHAMERICA_EAST1")
-sd=d.get("softDeletePolicy",{}).get("retentionDurationSeconds")
-pap=d.get("publicAccessPrevention") or d.get("iamConfiguration",{}).get("publicAccessPrevention")
-ver=d.get("versioning",{}).get("enabled",False)
-uni=d.get("iamConfiguration",{}).get("uniformBucketLevelAccess",{}).get("enabled",False)
+sd=(d.get("softDeletePolicy") or d.get("soft_delete_policy") or {}).get("retentionDurationSeconds")
+pap=d.get("publicAccessPrevention") or d.get("public_access_prevention") or d.get("iamConfiguration",{}).get("publicAccessPrevention")
+ver=d.get("versioning",{}).get("enabled") if isinstance(d.get("versioning"),dict) else d.get("versioning_enabled",False)
+uni=d.get("iamConfiguration",{}).get("uniformBucketLevelAccess",{}).get("enabled") if isinstance(d.get("iamConfiguration"),dict) else d.get("uniform_bucket_level_access",False)
 print("bucket location:",loc)
 print("bucket soft_delete_seconds:",sd)
 print("bucket public_access_prevention:",pap)
@@ -40,7 +40,7 @@ raise SystemExit(0 if (ok and str(sd)=="0" and pap=="enforced" and not ver and u
 ' || { echo "FALHA bucket (esperado location=${REGION}, softDelete=0, PAP=enforced, uniform=true, versioning=false)"; FAIL=1; }
 
 # Firestore: localização e PITR
-fs_json="$(gcloud firestore databases describe --project="${PROJECT_ID}" --database=default --format=json 2>/dev/null || echo '{}')"
+fs_json="$(gcloud firestore databases describe --project="${PROJECT_ID}" --database='(default)' --format=json 2>/dev/null || echo '{}')"
 printf '%s' "${fs_json}" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
@@ -88,7 +88,7 @@ raise SystemExit(0 if rd==1 else 1)
 
 # TTL habilitado no Firestore (estado ENABLED, não "disabled")
 for coll in rate_limits uid_limits; do
-  ttl_json="$(gcloud firestore fields ttls list --collection-group="${coll}" --project="${PROJECT_ID}" --format=json 2>/dev/null || echo '[]')"
+  ttl_json="$(gcloud firestore fields ttls list --collection-group="${coll}" --project="${PROJECT_ID}" --database='(default)' --format=json 2>/dev/null || echo '[]')"
   printf '%s' "${ttl_json}" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
@@ -102,7 +102,7 @@ def states(x):
     elif isinstance(x,list):
         for v in x:
             yield from states(v)
-found="ENABLED" in set(states(d))
+found=bool(set(states(d)) & {"ENABLED","ACTIVE"})
 print("ttl", sys.argv[1], "ENABLED" if found else "not enabled")
 raise SystemExit(0 if found else 1)
 ' "${coll}" || { echo "FALHA TTL ${coll}.expire_at (esperado estado ENABLED)"; FAIL=1; }
@@ -111,7 +111,7 @@ done
 # Budget alert (nome lume-voice-pilot-5)
 BILLING_ACCOUNT_ID="${BILLING_ACCOUNT_ID:-$(gcloud billing projects describe "${PROJECT_ID}" --format='value(billingAccountName)' 2>/dev/null | sed 's#^billingAccounts/##' || true)}"
 if [[ -n "${BILLING_ACCOUNT_ID}" ]]; then
-  if gcloud billing budgets list --billing-account="${BILLING_ACCOUNT_ID}" --format='value(displayName)' 2>/dev/null | grep -q '^lume-voice-pilot-'; then
+  if gcloud billing budgets list --billing-account="${BILLING_ACCOUNT_ID}" --billing-project="${PROJECT_ID}" --format='value(displayName)' 2>/dev/null | grep -q '^lume-voice-pilot-'; then
     echo "OK   budget alert"
   else
     echo "FALHA budget alert (crie lume-voice-pilot-5 no console)"
