@@ -23,6 +23,7 @@ enum class SettingsPage(val parent: SettingsPage?) {
     PROFILES(AGENT),
     SYSTEM(HUB),
     APPEARANCE(HUB),
+    CONTRIBUTE(HUB),
     ABOUT(HUB),
     ;
 

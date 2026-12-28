@@ -565,3 +565,14 @@ Gerados no emulador API 37 (Pixel 7, 1080×2400, 420 dpi) com a `DesignPreviewAc
 | Tablet 1280×800 (lista e detalhe) | ![](configuracoes/prints/tablet-agente-creme-claro.webp) | ![](configuracoes/prints/tablet-sistema-mare-escuro.webp) |
 | App real: Conexão com o teclado / principal sem controles de escuta | ![](configuracoes/prints/app-conexao-teclado-creme-claro.webp) | ![](configuracoes/prints/principal-ouvindo-mare-escuro.webp) |
 | Principal parada (sem botão de escuta; dica aponta para Configurações) | ![](configuracoes/prints/principal-parada-creme-claro.webp) | |
+
+## 13. Piloto de voz "oi, lume" (issue #75)
+
+A página **Ajude a melhorar o “oi, Lume”** fica no grupo **Sobre** do hub (junto de "Sobre o
+Lume"; oculta sem configuração Firebase completa no build) e é especificada em
+[crowdsourcing.md](crowdsourcing.md): opt-in desligado por padrão, consentimento versionado com
+link da política v1.4, sessão guiada de 10 clipes + ambiente opcional, validação local, revisão,
+upload Firebase em primeiro plano (Auth anônimo + App Check/Play Integrity + Functions + URL V4
+assinada) e recibos com `batch_id` completo/cópia e exclusão. Prints em
+[`crowdsourcing/prints/`](crowdsourcing/prints/). A tela principal continua sem controles de
+escuta/contribuição.

@@ -142,6 +142,22 @@ fun SettingsHubContent(status: SettingsHubStatus, selected: SettingsPage?, onOpe
             },
         ),
     )
+    val contributionSummary = stringResource(
+        when {
+            !status.contributionOptIn -> R.string.settings_summary_contribute_off
+            !status.contributionConsentCurrent -> R.string.settings_summary_contribute_pending
+            status.contributionUploading -> R.string.settings_summary_contribute_uploading
+            status.contributionReceipts > 0 -> R.string.settings_summary_contribute_sent
+            else -> R.string.settings_summary_contribute_ready
+        },
+    )
+    val contributionBadge = when {
+        !status.contributionOptIn -> LumeBadgeSpec(stringResource(R.string.settings_badge_contribute_off), LumeTone.NEUTRAL)
+        !status.contributionConsentCurrent -> LumeBadgeSpec(stringResource(R.string.settings_badge_contribute_pending), LumeTone.WARNING, dot = true)
+        status.contributionUploading -> LumeBadgeSpec(stringResource(R.string.settings_badge_contribute_uploading), LumeTone.SECONDARY, dot = true)
+        status.contributionReceipts > 0 -> LumeBadgeSpec(stringResource(R.string.settings_badge_contribute_sent), LumeTone.SUCCESS, dot = true)
+        else -> LumeBadgeSpec(stringResource(R.string.settings_badge_contribute_ready), LumeTone.SUCCESS)
+    }
 
     LumeNavGroup(
         stringResource(R.string.settings_group_assistant),
@@ -158,10 +174,13 @@ fun SettingsHubContent(status: SettingsHubStatus, selected: SettingsPage?, onOpe
             { row(SettingsPage.APPEARANCE, LumeIcons.Contrast, LumeTone.SECONDARY, appearanceSummary, null) },
         ),
     )
-    LumeNavGroup(
-        stringResource(R.string.settings_group_about),
-        listOf { row(SettingsPage.ABOUT, LumeIcons.Info, LumeTone.NEUTRAL, stringResource(R.string.settings_summary_about, BuildConfig.VERSION_NAME), null) },
-    )
+    val aboutRows: List<@Composable () -> Unit> = buildList {
+        if (status.contributionAvailable) {
+            add { row(SettingsPage.CONTRIBUTE, LumeIcons.Sparkle, LumeTone.SECONDARY, contributionSummary, contributionBadge) }
+        }
+        add { row(SettingsPage.ABOUT, LumeIcons.Info, LumeTone.NEUTRAL, stringResource(R.string.settings_summary_about, BuildConfig.VERSION_NAME), null) }
+    }
+    LumeNavGroup(stringResource(R.string.settings_group_about), aboutRows)
     LumeNote(stringResource(R.string.settings_hub_note))
 }
 
@@ -306,6 +325,14 @@ fun SettingsPageContent(
         )
         SettingsPage.SYSTEM -> SystemPage(status, actions, listening, ignoringBattery)
         SettingsPage.APPEARANCE -> AppearanceSection(status.appearance, actions.onAppearanceMode, actions.onTheme)
+        SettingsPage.CONTRIBUTE -> if (status.contributionAvailable) {
+            VoiceContributionPage(
+                state = form.contribution,
+                vm = vm,
+                onRequestMicPermission = actions.onRequestContributionMicPermission,
+                onOpenUrl = actions.onOpenUrl,
+            )
+        }
         SettingsPage.ABOUT -> AboutPage(actions.onOpenUrl)
     }
 }

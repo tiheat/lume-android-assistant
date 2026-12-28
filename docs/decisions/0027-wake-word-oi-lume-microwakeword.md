@@ -330,7 +330,9 @@ aquecem com piso sintético):**
   passos (ou congelar camadas iniciais) para não perder o recall `say`/voz desconhecida; selecionar
   checkpoint com FA/h em validação que inclua TV/fala real (não só ambient pública); comparar sempre
   v3/v5/v6 e Hey Jarvis no mesmo protocolo. O v5 **não** deve substituir o motor padrão, e o modelo
-  treinado com mídia privada não é publicável como está (ver `DATA_SOURCES.md`).
+  treinado com mídia privada não é publicável como está (ver `DATA_SOURCES.md`). O piloto opt-in
+  de crowdsourcing de voz para o v6e (issue #75) está especificado no
+  [ADR 0035](0035-crowdsourcing-voz-oi-lume.md).
 
 ## Plano de integração no app (registro original; o executado está em [Integração no app](#integração-no-app-issue-90))
 

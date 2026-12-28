@@ -232,6 +232,9 @@ fun SettingsContent(
     val uiScope = rememberCoroutineScope()
     val previewText = stringResource(R.string.settings_voice_preview_text)
     val openConnectionLabel = stringResource(R.string.settings_open_connection)
+    val contributionMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.onContributionMicPermissionResult(granted)
+    }
     val feedbackLabels = LumeFeedbackLabels(
         details = stringResource(R.string.settings_feedback_details),
         detailsErrorDescription = stringResource(R.string.settings_feedback_details_error_cd),
@@ -263,6 +266,11 @@ fun SettingsContent(
         ),
         appearance = appearance,
         dirty = SettingsPage.drafts.filter(form::isDirty).toSet(),
+        contributionAvailable = form.contribution.configured,
+        contributionOptIn = form.contribution.optIn,
+        contributionConsentCurrent = form.contribution.consentCurrent,
+        contributionReceipts = form.contribution.receipts.size,
+        contributionUploading = form.contribution.uploading,
     )
 
     LumeBackground(modifier) {
@@ -289,6 +297,7 @@ fun SettingsContent(
                 onOpenUrl = callbacks.onOpenUrl,
                 onAppearanceMode = callbacks.onAppearanceMode,
                 onTheme = callbacks.onTheme,
+                onRequestContributionMicPermission = { contributionMicLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 previewText = previewText,
             )
 
@@ -467,6 +476,7 @@ internal fun pageTitle(page: SettingsPage): String = stringResource(
         SettingsPage.PROFILES -> R.string.settings_page_profiles
         SettingsPage.SYSTEM -> R.string.settings_page_system
         SettingsPage.APPEARANCE -> R.string.settings_page_appearance
+        SettingsPage.CONTRIBUTE -> R.string.settings_page_contribute
         SettingsPage.ABOUT -> R.string.settings_page_about
     },
 )
@@ -650,6 +660,7 @@ class SettingsPageActions(
     val onOpenUrl: (String) -> Unit,
     val onAppearanceMode: (AppearanceMode) -> Unit,
     val onTheme: (LumeThemeId) -> Unit,
+    val onRequestContributionMicPermission: () -> Unit,
     val previewText: String,
 )
 
@@ -666,4 +677,9 @@ data class SettingsHubStatus(
     val warnings: List<SystemWarning>,
     val appearance: AppearanceSettings,
     val dirty: Set<SettingsPage>,
+    val contributionAvailable: Boolean = false,
+    val contributionOptIn: Boolean = false,
+    val contributionConsentCurrent: Boolean = false,
+    val contributionReceipts: Int = 0,
+    val contributionUploading: Boolean = false,
 )
