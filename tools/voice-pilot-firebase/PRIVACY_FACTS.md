@@ -9,6 +9,8 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
 
 - **Controlador/operador do piloto:** o responsável pelo app Lume (desenvolvedor do app, pessoa
   física; contato na política de privacidade do app). O piloto é privado/interno (faixa interna).
+  Projeto Firebase: **`lume-android-assistant`** (plano **Blaze ativo**; deploy/smoke e Play
+  Console/faixa interna ainda pendentes).
 - **Subprocessador de infraestrutura:** **Google LLC / Google Cloud / Firebase** (Firebase Auth,
   App Check, Play Integrity, Cloud Firestore, Cloud Storage, Cloud Functions/Cloud Run, Cloud
   Scheduler, Cloud Logging, Secret Manager, Cloud Billing), sob os termos/DPA do Google Cloud
@@ -25,7 +27,7 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
 
 | Serviço | Uso | Região/configuração |
 | --- | --- | --- |
-| Firebase Auth (Anonymous) | login anônimo; `uid` pseudônimo estável por instalação | global (Google); provedor Anonymous habilitado; App Check enforcement |
+| Firebase Auth (Anonymous) | login anônimo; `uid` pseudônimo estável por instalação | global (Google); provedor **Anonymous** habilitado manualmente no Console Firebase/Identity Platform (`deploy.sh` não habilita; sem ele `signInAnonymously` falha); App Check enforcement |
 | App Check / Play Integrity | atestação de integridade do app em release (Play) | global; Play Integrity só aceita app instalado pela Play (`PLAY_RECOGNIZED`); debug provider só debug/emulador |
 | Cloud Firestore (Native) | metadados técnicos, quarentena, snapshots, rate limit, config | **`southamerica-east1`** (São Paulo; localização imutável); **PITR off**; sem backups agendados |
 | Cloud Storage | ZIPs (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | bucket dedicado **`southamerica-east1`**; privado; Uniform access; Public Access Prevention enforced; **sem versionamento**; **soft delete 0** (desligado); sem retention lock; sem CORS/website; criptografia padrão Google; lifecycle `incoming/` 1 dia e `rejected/` 7 dias |
@@ -138,8 +140,8 @@ Rotina horária (`runRetention` via Cloud Scheduler `on_schedule`, `America/Sao_
 | Dado | Prazo | Ação |
 | --- | --- | --- |
 | upload incompleto `incoming/` (`pending_upload`) | **24 h** (rotina horária; remoção efetiva em até ~25 h; lifecycle `incoming/` 1 dia como fallback) | apaga objeto, lote e hash do ZIP; libera cota/contador |
-| áudio rejeitado `rejected/` | **7 dias** (rotina horária; lifecycle `rejected/` 7 dias) | apaga áudio; anonimiza `device_model`/`android_api`/HMACs; remove manifesto/clipes; indexa hashes dos clipes em `clip_hashes` (dedupe); mantém `batch_id`, `zip_sha256`, hashes, timestamps, consent version/license |
-| quarentena sem moderação | **30 dias** | vira rejeitado (`quarantine_expired`), apaga áudio, anonimiza e remove manifesto/clipes/hashes mantidos como acima |
+| áudio rejeitado `rejected/` | **7 dias** (rotina horária; lifecycle `rejected/` 7 dias) | apaga o **áudio**; anonimiza `device_model`/`android_api`/HMACs; remove manifesto/clipes; indexa hashes dos clipes em `clip_hashes` (dedupe); mantém **registro técnico anonimizado** (`batch_id`, `zip_sha256`/`clip_hashes`, datas, `consent.version`/`license`, `reason`, `delete_token_hash`, sem áudio/IDs/HMACs) até o prazo de **+2 anos** após o fim efetivo |
+| quarentena sem moderação | **30 dias** | vira rejeitado (`quarantine_expired`), apaga o **áudio**, anonimiza e remove manifesto/clipes; mantém o mesmo **registro técnico anonimizado** (`batch_id`, `zip_sha256`/`clip_hashes`, datas, `consent.version`/`license`, `reason`, `delete_token_hash`) até **+2 anos** após o fim efetivo |
 | **fim efetivo + 90 dias** (fim efetivo = `min(pilot_ended_at, pilot_started_at + 90 dias)` quando `pilot_ended_at` existe; senão **`pilot_started_at + 90 dias`** — auto-fim; a partir do fim efetivo `prepare` recusa novos uploads e a purga força `enabled=false`) | **fim+90d ⇒ teto absoluto 180 dias do início do piloto** | apaga **todo áudio** (approved/quarantine/rejected/withdrawn/pending e objetos órfãos; não há cópia de áudio em snapshot no bucket); anonimiza todos os lotes `state != deleted` (HMACs/device/api; preserva manifesto sanitizado sem IDs crus/device/accepted_at); **apaga todos os usuários anônimos do Firebase Auth**; **destrói todas as versões do segredo HMAC `uid:`** (snapshots preservam `contributor_id`/`session_key` HMAC, mas sem vínculo ao UID); os callables/Functions ficam **inoperantes por desenho** após a destruição desse segredo; snapshots/índices/hashes sanitizados ficam até +2 anos; sem versionamento/soft delete/backups de áudio |
 | **fim efetivo + 2 anos** | 2 anos | remove manifestos sanitizados, `snapshots` (docs + `index`/`splits`/meta), `withdrawals`, tombstones, linhas `batches`, `zip_hashes`, `clip_hashes`, `rate_limits`, `uid_limits`, `audit_log`; `config/pilot` mantém só parâmetros operacionais/datas (sem dados privados) |
 | DELETE do usuário (app, por `batch_id`+token) | imediato antes do snapshot; depois do snapshot `SNAPSHOTTED` + canal manual | apaga áudio nos 4 prefixos, anonimiza `owner_hmac`/`contributor_id`/`install_key`/`session_key`/`device_model`/`android_api`, remove manifesto/clips após copiar SHAs; mantém tombstone (`state=deleted`, `batch_id`, `delete_token_hash`, `zip_sha256`, `clip_hashes`, timestamps, consent version/license) até fim+2 anos; reconciliação horária cobre falha de deleção de objeto |
@@ -157,10 +159,17 @@ Rotina horária (`runRetention` via Cloud Scheduler `on_schedule`, `America/Sao_
   deve seguir os mesmos prazos (só metadados sanitizados, ≤2 anos; nunca áudio além de fim+90d).
 - **Exports/backups locais (fora do git):** `~/.cache/lume-wakeword/crowd/<snapshot_id>/`
   (diretório 0700, arquivos 0600) com ZIPs aprovados + `index.json`/`splits.json`/`manifests/*.json`
-  sanitizados + `SHA256SUMS`. O áudio local deve ser apagado/rotacionado até **fim+90 dias**
-  (`admin.py prune-local` remove áudio com mtime >90d; `--all` após 2 anos remove metadados);
-  metadados sanitizados/hashes até **fim+2 anos**. Responsável: operador/lead do piloto
-  (`voice-pilot-admin`/ADC), nunca no repositório/PR/log/issue.
+  sanitizados + `SHA256SUMS`. Os prazos usam o **fim efetivo do piloto** (`min(pilot_ended_at,
+  pilot_started_at+90d)`, ou `pilot_started_at+90d` se `pilot_ended_at` nulo):
+  `admin.py prune-local` lê `config/pilot` (ou usa `--pilot-ended-at`) e remove **áudio local**
+  (`.zip`/`.wav`, inclusive `batches/*.zip`) somente quando `now >= fim efetivo + 90 dias`,
+  mantendo metadados/índices sanitizados até `fim efetivo + 2 anos`, quando também os remove.
+  `--all` **não força** prazos (antes deles não apaga nada). `admin.py export` **omite áudio**
+  quando `now >= fim efetivo + 90 dias` (exporta só metadados/índices sanitizados; um export
+  feito na janela pós-fim antes desse prazo contém áudio e deve ser podado até `fim+90d`).
+  Responsável pela poda local: **operador/lead** do piloto (`voice-pilot-admin`/ADC), rodando
+  `prune-local` em cada export/backup local até `fim+90d` (áudio) e `fim+2a` (metadados); nunca
+  no repositório/PR/log/issue.
 - **O que muda com snapshot/treino:** antes do snapshot o usuário pode apagar o próprio lote
   (`deleteContribution`); depois de congelado o autoatendimento responde `SNAPSHOTTED`, mas o
   **canal manual por e-mail** (`withdraw`) apaga áudio bruto na nuvem e no export local indicado,

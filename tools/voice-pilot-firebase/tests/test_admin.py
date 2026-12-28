@@ -154,8 +154,9 @@ class AdminSnapshotTests(unittest.TestCase):
         core.create_snapshot(self.store, self.blobs, version="snapshot-v1-exp", now=NOW + timedelta(days=1))
         with tempfile.TemporaryDirectory(prefix="lume-wakeword-test-") as tmp:
             out = Path(tmp) / "snapshot-v1-exp"
-            res = core.export_snapshot(self.store, self.blobs, "snapshot-v1-exp", out)
-            self.assertEqual(res["files"], 4 * 2 + 2)  # 4 zips + 4 manifests + index + splits (SHA256SUMS fora da lista)
+            res = core.export_snapshot(self.store, self.blobs, "snapshot-v1-exp", out, now=NOW + timedelta(days=2))
+            self.assertEqual(res["files"], 4 * 2 + 2)
+            self.assertFalse(res["audio_omitted"])  # 4 zips + 4 manifests + index + splits (SHA256SUMS fora da lista)
             self.assertTrue((out / "index.json").is_file())
             self.assertTrue((out / "splits.json").is_file())
             self.assertTrue((out / "SHA256SUMS").is_file())
@@ -181,7 +182,7 @@ class AdminSnapshotTests(unittest.TestCase):
         core.create_snapshot(self.store, self.blobs, version="snapshot-v1-w1", now=NOW + timedelta(days=1))
         with tempfile.TemporaryDirectory(prefix="lume-wakeword-test-") as tmp:
             out = Path(tmp) / "snapshot-v1-w1"
-            core.export_snapshot(self.store, self.blobs, "snapshot-v1-w1", out)
+            core.export_snapshot(self.store, self.blobs, "snapshot-v1-w1", out, now=NOW + timedelta(days=2))
             bid, manifest, payload, data = self.items["c1s1"]
             self.assertTrue((out / "batches" / f"{bid}.zip").is_file())
             res = core.withdraw_batch(
@@ -264,29 +265,158 @@ class AdminSnapshotTests(unittest.TestCase):
         run_config(enabled="false")
         self.assertIs(store.get("config", "pilot")["enabled"], False)
 
-    def test_prune_local_respects_90d_and_all(self):
-        with tempfile.TemporaryDirectory(prefix="lume-wakeword-prune-") as tmp:
+    def test_export_omits_audio_after_pilot_end_plus_90d_but_keeps_metadata(self):
+        core.create_snapshot(self.store, self.blobs, version="snapshot-v1-late", now=NOW + timedelta(days=1))
+        # auto-fim = started+90d; prazo de áudio local = auto-fim+90d = started+180d
+        with tempfile.TemporaryDirectory(prefix="lume-wakeword-late-") as tmp:
+            # janela pós-fim (após auto-fim, antes de +90d): áudio ainda pode ser exportado
+            out_window = Path(tmp) / "window"
+            res_w = core.export_snapshot(
+                self.store, self.blobs, "snapshot-v1-late", out_window, now=NOW + timedelta(days=100)
+            )
+            self.assertFalse(res_w["audio_omitted"])
+            self.assertEqual(res_w["files"], 4 * 2 + 2)
+            self.assertEqual(len(list((out_window / "batches").glob("*.zip"))), 4)
+            # now >= fim efetivo+90d: omite ZIPs, mantém manifestos/index/splits sanitizados
+            out_late = Path(tmp) / "late"
+            res_l = core.export_snapshot(
+                self.store, self.blobs, "snapshot-v1-late", out_late, now=NOW + timedelta(days=180)
+            )
+            self.assertTrue(res_l["audio_omitted"])
+            self.assertEqual(res_l["audio_deadline"], core.iso(NOW + timedelta(days=180)))
+            self.assertFalse(list((out_late / "batches").glob("*.zip")))
+            self.assertEqual(res_l["files"], 4 + 2)  # 4 manifests + index + splits
+            self.assertTrue((out_late / "index.json").is_file())
+            self.assertTrue((out_late / "splits.json").is_file())
+            self.assertEqual(len(list((out_late / "manifests").glob("*.json"))), 4)
+            self.assertTrue((out_late / "SHA256SUMS").is_file())
+
+    def test_admin_prune_local_reads_config_and_accepts_offline_end(self):
+        import admin
+
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        store = FakeStore()
+        seed(store)
+        # started_at 200d atrás => auto-fim 110d atrás => áudio vencido há 20d
+        store.set(
+            "config",
+            "pilot",
+            {**store.get("config", "pilot"), "pilot_started_at": core.iso(now - timedelta(days=200))},
+        )
+        with tempfile.TemporaryDirectory(prefix="lume-wakeword-admin-prune-") as tmp:
             out = Path(tmp)
             (out / "batches").mkdir()
             (out / "manifests").mkdir()
+            audio = out / "batches" / "a.zip"
+            wav = out / "clip.wav"
+            meta = out / "manifests" / "a.json"
+            for f in (audio, wav, meta):
+                f.write_bytes(b"x")
+            args = Namespace(dir=str(out), all=False, pilot_ended_at=None)
+            with mock.patch.object(admin, "_setup_runtime", return_value=(store, FakeBlobStore())), contextlib.redirect_stdout(io.StringIO()):
+                admin.cmd_prune_local(args)
+            self.assertFalse(audio.exists())
+            self.assertFalse(wav.exists())
+            self.assertTrue(meta.exists())
+            # override offline: não precisa de Firestore e é tratado como fim do piloto
+            audio2 = out / "batches" / "b.zip"
+            audio2.write_bytes(b"y")
+            args2 = Namespace(
+                dir=str(out),
+                all=False,
+                pilot_ended_at=core.iso(now - timedelta(days=91)),
+            )
+            with mock.patch.object(admin, "_setup_runtime", side_effect=AssertionError("nao deve ler Firestore")), contextlib.redirect_stdout(io.StringIO()):
+                admin.cmd_prune_local(args2)
+            self.assertFalse(audio2.exists())
+            self.assertTrue(meta.exists())
+
+    def test_prune_local_uses_effective_end_deadlines_and_never_forces(self):
+        with tempfile.TemporaryDirectory(prefix="lume-wakeword-prune-") as tmp:
+            out = Path(tmp) / "snapshot-v1-prune"
+            (out / "batches").mkdir(parents=True)
+            (out / "manifests").mkdir()
+            (out / "nested").mkdir()
             old = out / "batches" / "old.zip"
-            new = out / "batches" / "new.zip"
-            idx = out / "index.json"
-            old.write_bytes(b"old")
-            new.write_bytes(b"new")
-            idx.write_text("{}")
-            past = (datetime.now(timezone.utc) - timedelta(days=91)).timestamp()
+            wav = out / "nested" / "clip.wav"
+            meta = out / "index.json"
+            manifest = out / "manifests" / "b.json"
+            sums = out / "SHA256SUMS"
+            for f in (old, wav, meta, manifest, sums):
+                f.write_bytes(b"x")
+            # mtime antigo não antecipa a purga: o prazo é fim efetivo do piloto
+            past = (NOW - timedelta(days=500)).timestamp()
             os.utime(old, (past, past))
-            res = core.prune_local(out, now=datetime.now(timezone.utc))
-            self.assertEqual(res["removed"], 1)
+            os.utime(wav, (past, past))
+            # auto-fim: started NOW -> fim efetivo NOW+90d; áudio NOW+180d; metadados +2a do fim
+            end = NOW + timedelta(days=90)
+            audio_deadline = end + timedelta(days=90)
+            metadata_deadline = end.replace(year=end.year + 2)
+            # antes do prazo de áudio: nada é removido, nem com all_files=True
+            res0 = core.prune_local(
+                out, now=NOW + timedelta(days=179), all_files=True, pilot_started_at=core.iso(NOW)
+            )
+            self.assertFalse(res0["audio_due"])
+            self.assertFalse(res0["metadata_due"])
+            self.assertEqual(res0["removed"], 0)
+            self.assertEqual(res0["audio_deferred"], 2)
+            self.assertEqual(res0["metadata_deferred"], 3)
+            self.assertEqual(res0["audio_deadline"], core.iso(audio_deadline))
+            for f in (old, wav, meta, manifest, sums):
+                self.assertTrue(f.exists())
+            # no prazo de áudio: remove ZIP/WAV, preserva metadados/índices
+            res1 = core.prune_local(
+                out, now=audio_deadline, pilot_started_at=core.iso(NOW)
+            )
+            self.assertTrue(res1["audio_due"])
+            self.assertEqual(res1["removed_audio"], 2)
+            self.assertEqual(res1["removed_metadata"], 0)
             self.assertFalse(old.exists())
-            self.assertTrue(new.exists())
-            self.assertTrue(idx.exists())
-            res_all = core.prune_local(out, now=datetime.now(timezone.utc), all_files=True)
-            self.assertGreaterEqual(res_all["removed"], 2)
-            self.assertFalse(idx.exists())
+            self.assertFalse(wav.exists())
+            self.assertTrue(meta.exists())
+            self.assertTrue(manifest.exists())
+            self.assertTrue(sums.exists())
+            # antes de +2a: --all não remove metadados
+            res2 = core.prune_local(
+                out,
+                now=metadata_deadline - timedelta(seconds=1),
+                all_files=True,
+                pilot_started_at=core.iso(NOW),
+            )
+            self.assertFalse(res2["metadata_due"])
+            self.assertEqual(res2["removed"], 0)
+            self.assertTrue(meta.exists())
+            # em fim+2a: metadados/índices removidos (default também remove)
+            res3 = core.prune_local(
+                out, now=metadata_deadline, pilot_started_at=core.iso(NOW)
+            )
+            self.assertTrue(res3["metadata_due"])
+            self.assertEqual(res3["removed_metadata"], 3)
+            self.assertFalse(meta.exists())
+            self.assertFalse(manifest.exists())
+            self.assertFalse(sums.exists())
+            self.assertFalse((out / "batches").exists())
+            self.assertFalse((out / "manifests").exists())
+            # com fim explícito, usa o mesmo effective_end (cap start+90d)
+            res4 = core.prune_local(
+                out,
+                now=NOW + timedelta(days=10 + 90),
+                pilot_started_at=core.iso(NOW),
+                pilot_ended_at=core.iso(NOW + timedelta(days=10)),
+            )
+            self.assertTrue(res4["audio_due"])
+            self.assertEqual(res4["effective_end"], core.iso(NOW + timedelta(days=10)))
+            # sem datas do piloto recusa
+            with self.assertRaises(core.SnapshotError) as exc:
+                core.prune_local(out, now=NOW)
+            self.assertEqual(exc.exception.code, "pilot_dates_missing")
+            # --all em pasta vazia/pós-prazo não falha
+            res5 = core.prune_local(
+                out, now=metadata_deadline, all_files=True, pilot_started_at=core.iso(NOW)
+            )
+            self.assertEqual(res5["removed"], 0)
         with self.assertRaises(core.SnapshotError) as ctx:
-            core.prune_local(ROOT)
+            core.prune_local(ROOT, now=NOW, pilot_started_at=core.iso(NOW))
         self.assertEqual(ctx.exception.code, "out_inside_repo")
 
 

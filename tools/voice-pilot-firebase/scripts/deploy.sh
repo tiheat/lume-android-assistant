@@ -226,4 +226,5 @@ log "inicializando config/pilot (enabled=false, pilot_started_at=agora, consent=
 python3 scripts/init_config.py --project "${PROJECT_ID}" --started-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || \
   log "AVISO: não foi possível inicializar config/pilot automaticamente; rode scripts/init_config.py"
 
-log "concluído. Rode scripts/verify.sh e depois admin.py config --enabled true quando o smoke estiver ok."
+log "concluído. Passo manual obrigatório: habilite Authentication > Sign-in method > Anonymous no Console Firebase (projeto ${PROJECT_ID}); o deploy.sh NÃO habilita esse provedor e sem ele signInAnonymously falha."
+log "Depois rode scripts/verify.sh e admin.py config --enabled true quando o smoke estiver ok."

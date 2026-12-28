@@ -1,8 +1,9 @@
 # Backend Firebase do piloto de voz "oi, lume" (#75, ADR 0035)
 
-Backend Firebase do piloto de crowdsourcing de voz **"oi, lume"**: Firebase **Blaze** com
-Cloud **Storage** privado, **Auth anônimo**, **App Check/Play Integrity**, **Firestore**,
-**Cloud Functions 2nd gen (Python 3.12)** e **Cloud Scheduler**, em **`southamerica-east1`**.
+Backend Firebase do piloto de crowdsourcing de voz **"oi, lume"**: projeto Firebase
+**`lume-android-assistant`** (plano **Blaze ativo**), com Cloud **Storage** privado, **Auth
+anônimo**, **App Check/Play Integrity**, **Firestore**, **Cloud Functions 2nd gen (Python 3.12)**
+e **Cloud Scheduler**, em **`southamerica-east1`**.
 Design aprovado com ajustes em `DESIGN.md`; fatos de privacidade para a política v1.4/Data Safety
 em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.**
 
@@ -20,12 +21,12 @@ em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.
 | `functions/validate.py` | validador portado do PR #104 (ZIP/manifesto/WAV/VAD/hashes; consent v2) |
 | `functions/adapters.py` | adaptadores reais Firestore/Storage/Auth Admin/Secret Manager |
 | `functions/requirements.txt` | dependências fixadas |
-| `admin.py` | CLI local de moderação, snapshot, export, retenção manual e retirada LGPD |
+| `admin.py` | CLI local de moderação, snapshot, export (omite áudio após fim+90d), retenção manual (`prune-local` por prazos do piloto) e retirada LGPD |
 | `scripts/deploy.sh` | provisiona região/bucket/segredos/IAM/TTL/logs/budget e faz deploy |
-| `scripts/verify.sh` | verifica região, soft delete 0, PAP, sem versionamento, PITR off, exclusões de log (`remoteIp`/request logs e logs do app), TTL `ENABLED` (`rate_limits`/`uid_limits`), budget, scheduler, segredos e SA |
+| `scripts/verify.sh` | verifica região, soft delete 0, PAP, sem versionamento, PITR off, exclusões de log (`remoteIp`/request logs e logs do app), TTL `ENABLED` (`rate_limits`/`uid_limits`), provedor **Anonymous** do Firebase Auth, budget, scheduler, segredos e SA |
 | `scripts/init_config.py` | cria `config/pilot`/`config/counters` (enabled=false por padrão) |
 | `scripts/test-emulator.sh` | roda testes de regras no Firebase Emulator Suite |
-| `tests/` | 39 testes offline stdlib + teste de regras no emulador |
+| `tests/` | 41 testes offline stdlib + teste de regras no emulador |
 
 ## 2. Contrato app ↔ backend (fonte: `DESIGN.md` §3)
 
@@ -57,9 +58,16 @@ mantém `pending_upload` e apaga `incoming/`), `DUPLICATE`, `INVITE_REQUIRED`, `
 `RATE_LIMITED` são retentáveis com backoff; `DUPLICATE`/`BAD_*`/`CONSENT_VERSION`/`SNAPSHOTTED`
 não repetem automaticamente.
 
-## 3. Pré-requisitos de deploy (não executado neste branch)
+## 3. Pré-requisitos de deploy (deploy/smoke ainda pendentes; projeto `lume-android-assistant` Blaze ativo)
 
-- Projeto Firebase dedicado no plano **Blaze** com faturamento/cartão e budget alert **US$ 5**.
+- Projeto Firebase **`lume-android-assistant`** no plano **Blaze ativo** com faturamento/cartão e budget alert **US$ 5**.
+- **Passo manual obrigatório — provedor Anonymous do Firebase Authentication:** o
+  `scripts/deploy.sh` **não habilita** o provedor de login anônimo. No Console Firebase (ou
+  Identity Platform) do projeto `lume-android-assistant`, abra **Authentication → Sign-in method →
+  Anonymous → Enable** antes do smoke. Sem isso o `signInAnonymously` do app falha e os callables
+  não têm `request.auth.uid`. O `scripts/verify.sh` confere `signIn.anonymous.enabled` pela API
+  Admin do Identity Toolkit (quando a conta tem permissão de leitura; se a API negar, o próprio
+  `verify.sh` falha e pede a checagem manual no Console).
 - `gcloud` autenticado (Owner/Editor ou permissões equivalentes), `npx`/Node, Python 3.12 no
   deploy das Functions e JDK 17 para o emulador local.
 - **App Check/Play Integrity:** registrar o app `com.tiago.lume` com o **SHA-256 do Play App
@@ -75,7 +83,7 @@ não repetem automaticamente.
 
 ```bash
 cd tools/voice-pilot-firebase
-PROJECT_ID=<id-do-projeto> BILLING_ACCOUNT_ID=<conta-faturamento> \
+PROJECT_ID=lume-android-assistant BILLING_ACCOUNT_ID=<conta-faturamento> \
   VOICE_INVITE='<convite opcional>' scripts/deploy.sh
 ```
 
@@ -116,9 +124,18 @@ O script (idempotente; não imprime segredos) faz:
 Depois do deploy:
 
 ```bash
-PROJECT_ID=<id> scripts/verify.sh
-python3 admin.py --project <id> config --enabled true   # só após smoke/convite ok
+PROJECT_ID=lume-android-assistant scripts/verify.sh
+# Passo manual (se ainda não habilitou): Firebase Console > Authentication > Sign-in method >
+# Anonymous > Enable (o deploy.sh não habilita; sem isso signInAnonymously falha).
+VOICE_BUCKET=lume-android-assistant-voice-pilot-audio \
+  python3 admin.py --project lume-android-assistant config --enabled true   # só após smoke/convite ok
 ```
+
+**Estado atual (projeto `lume-android-assistant`, Blaze ativo):** restam o deploy real
+(`scripts/deploy.sh`), o smoke real (`verify.sh`, upload/complete/delete, debug token e build da
+faixa interna com Play Integrity no A32) e a configuração do Play Console/faixa interna
+(SHA-256 do Play App Signing + vínculo do projeto Cloud no Play Console). Nada disso foi
+executado neste branch; nenhum merge/deploy foi feito.
 
 **Verificação manual mínima** (o `verify.sh` cobre a maior parte):
 `gcloud storage buckets describe gs://<bucket> --format=json` (location `SOUTHAMERICA-EAST1`,
@@ -135,11 +152,11 @@ das Functions; `gcloud logging buckets describe voice-pilot-app-logs --location=
 **Ativar/desligar e datas do piloto:**
 
 ```bash
-python3 admin.py --project <id> config --planned-end-at 2027-01-31T23:59:59Z
-python3 admin.py --project <id> config --ended-at 2027-01-31T23:59:59Z   # fim explícito
-python3 admin.py --project <id> config --ended-at ""                     # limpa fim (volta ao auto-fim)
-python3 admin.py --project <id> config --enabled false                   # kill switch de custo/incidente
-python3 admin.py --project <id> config --invite-required true --global-cap 200
+python3 admin.py --project lume-android-assistant config --planned-end-at 2027-01-31T23:59:59Z
+python3 admin.py --project lume-android-assistant config --ended-at 2027-01-31T23:59:59Z   # fim explícito
+python3 admin.py --project lume-android-assistant config --ended-at ""                     # limpa fim (volta ao auto-fim)
+python3 admin.py --project lume-android-assistant config --enabled false                   # kill switch de custo/incidente
+python3 admin.py --project lume-android-assistant config --invite-required true --global-cap 200
 ```
 
 **Teto de duração:** se `pilot_ended_at` ficar nulo, o fim efetivo é
@@ -166,18 +183,19 @@ Credenciais ADC/SA fora do repo; `--project`/`--bucket` ou `VOICE_STORAGE_BUCKET
 áudio/token/ID cru.
 
 ```bash
-python3 admin.py --project <id> queue
-python3 admin.py --project <id> play <batch_id> [--clip p1_near]   # temp 0600; toca ou --print-path
-python3 admin.py --project <id> approve <batch_id>
-python3 admin.py --project <id> reject <batch_id> --reason bad_quality
-python3 admin.py --project <id> snapshot --version snapshot-v1-20261228
-python3 admin.py --project <id> export snapshot-v1-20261228   # ~/.cache/lume-wakeword/crowd/<id>
-python3 admin.py --project <id> status
-python3 admin.py --project <id> cleanup    # mesma rotina do Scheduler (idempotente)
-python3 admin.py --project <id> withdraw <batch_id> --reason owner_request --request-id LGPD-1 \
+python3 admin.py --project lume-android-assistant queue
+python3 admin.py --project lume-android-assistant play <batch_id> [--clip p1_near]   # temp 0600; toca ou --print-path
+python3 admin.py --project lume-android-assistant approve <batch_id>
+python3 admin.py --project lume-android-assistant reject <batch_id> --reason bad_quality
+python3 admin.py --project lume-android-assistant snapshot --version snapshot-v1-20261228
+python3 admin.py --project lume-android-assistant export snapshot-v1-20261228   # ~/.cache/lume-wakeword/crowd/<id>
+python3 admin.py --project lume-android-assistant status
+python3 admin.py --project lume-android-assistant cleanup    # mesma rotina do Scheduler (idempotente)
+python3 admin.py --project lume-android-assistant withdraw <batch_id> --reason owner_request --request-id LGPD-1 \
   --default-export-dir     # ou --export-dir <dir-de-export>
-python3 admin.py prune-local ~/.cache/lume-wakeword/crowd/<snapshot_id>
-python3 admin.py prune-local ~/.cache/lume-wakeword/crowd/<snapshot_id> --all
+python3 admin.py --project lume-android-assistant prune-local ~/.cache/lume-wakeword/crowd/<snapshot_id>
+python3 admin.py --project lume-android-assistant prune-local ~/.cache/lume-wakeword/crowd/<snapshot_id> --all
+# offline/sem Firestore: python3 admin.py prune-local <dir> --pilot-ended-at 2027-01-31T00:00:00Z
 ```
 
 - **Snapshot:** exige ≥3 contribuidores (held-out ≥2 contribuidores inteiros em `val`/`test`);
@@ -199,13 +217,15 @@ python3 admin.py prune-local ~/.cache/lume-wakeword/crowd/<snapshot_id> --all
 | 24 h | upload incompleto `incoming/` (`pending_upload`) removido (rotina horária; lifecycle 1d fallback) | — |
 | 7 dias | `rejected/` áudio apagado, linha anonimizada, SHAs indexados | — |
 | 30 dias | `quarantine/` → `rejected`/`quarantine_expired`, áudio apagado, anonimizado | — |
-| fim efetivo + 90 dias (fim = `pilot_ended_at` ou `pilot_started_at+90d`) | **todo áudio** da nuvem apagado; usuários anônimos do Auth apagados; versões de `VOICE_UID_HMAC_SECRET` destruídas; lotes anonimizados; manifestos sanitizados e snapshots (índices/hashes) preservados | operador/lead apaga/rotaciona **áudio** de exports/backups locais (`prune-local` remove ZIPs com mtime > 90d); nenhuma cópia local além de fim+90d |
-| fim efetivo + 2 anos | manifestos sanitizados, snapshots (`index`/`splits`/meta), tombstones/withdrawn, `batches`, `zip_hashes`/`clip_hashes`, `withdrawals`, `audit_log`, `rate_limits`, `uid_limits` removidos | operador/lead remove metadados/manifestos/hashes locais (`prune-local --all`) |
+| fim efetivo + 90 dias (fim = `min(pilot_ended_at, pilot_started_at+90d)` ou `pilot_started_at+90d` se nulo) | **todo áudio** da nuvem apagado; usuários anônimos do Auth apagados; versões de `VOICE_UID_HMAC_SECRET` destruídas; lotes anonimizados; manifestos sanitizados e snapshots (índices/hashes) preservados | operador/lead roda `prune-local` (lê `config/pilot`/`--pilot-ended-at`): remove `.zip`/`.wav` locais quando `now >= fim+90d`, preservando metadados/índices; `export` após `fim+90d` omite áudio |
+| fim efetivo + 2 anos | manifestos sanitizados, snapshots (`index`/`splits`/meta), tombstones/withdrawn, `batches`, `zip_hashes`/`clip_hashes`, `withdrawals`, `audit_log`, `rate_limits`, `uid_limits` removidos | operador/lead roda `prune-local` (ou `--all`, mesmo efeito): remove metadados/indexes/manifestos/hashes locais quando `now >= fim+2a` |
 | DELETE do app antes do snapshot | imediato: áudio apagado + linha anonimizada (tombstone 2 anos) | remover o lote de export indicado se houver (`withdraw`/manual) |
 
 **Quem apaga snapshots privados:** **nuvem** — a SA agendada `voice-pilot-fn` remove áudio em
 fim+90d e metadados/snapshots/hashes em fim+2 anos (e `admin.py cleanup` é idempotente para
-execução manual). A reconciliação horária só apaga objeto órfão/divergente com **mais de 1 h**
+execução manual). **Local** — o operador/lead é responsável por rodar `admin.py prune-local` em
+cada export/backup local até `fim+90d` (áudio) e `fim+2a` (metadados), usando `config/pilot` ou
+`--pilot-ended-at`; `prune-local --all` não força prazos e `export` omite áudio após `fim+90d`. A reconciliação horária só apaga objeto órfão/divergente com **mais de 1 h**
 (`updated` do GCS), preservando objetos recém-copiados na janela copy→transação do
 `complete`/`moderate`; objetos esperados ausentes são apenas contados em `missing_objects`
 (sem apagar o lote). **Exports/backups locais** — o responsável pelo piloto/operador (lead/owner,
@@ -218,7 +238,7 @@ existem no projeto; se algum backup for criado, segue os mesmos prazos.
 
 ```bash
 cd tools/voice-pilot-firebase
-python3 -m unittest discover -s tests -p 'test_*.py' -v      # 39 testes offline, sem chaves
+python3 -m unittest discover -s tests -p 'test_*.py' -v      # 41 testes offline, sem chaves
 python3 -I -m unittest discover -s tests -p 'test_*.py'      # idem em modo isolado (-I)
 scripts/test-emulator.sh                                     # rules no Emulator Suite (sem chaves)
 ```

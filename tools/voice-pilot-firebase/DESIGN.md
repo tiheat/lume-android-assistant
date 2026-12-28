@@ -1,9 +1,10 @@
 # Proposta de design — backend Firebase do piloto de voz "oi, lume" (#75)
 
 - **Status:** design **aprovado com ajustes pelo lead Lume (28/12/2026)** e **backend Firebase
-  implementado localmente** no branch `openchamber/crowdsourcing-75-firebase` (sem deploy/merge;
-  projeto/billing ainda a confirmar). Testes offline e de regras no Emulator Suite passaram;
-  inventário em §16. Checklist de aceite em §14 e ajustes do parecer em §15.
+  implementado localmente** no branch `openchamber/crowdsourcing-75-firebase` (sem deploy/merge).
+  Projeto Firebase **`lume-android-assistant`** (plano **Blaze ativo**); restam deploy real/smoke e
+  Play Console/faixa interna. Testes offline e de regras no Emulator Suite passaram; inventário
+  em §16. Checklist de aceite em §14 e ajustes do parecer em §15.
 - **Base:** branch `openchamber/crowdsourcing-75-firebase`, a partir de `origin/main` (`cdc4fd5`)
 - **Decisão do piloto:** Firebase **Blaze** (Cloud Storage + Auth anônimo + App Check/Play Integrity +
   Firestore + Cloud Functions 2nd gen), licença **CC0 1.0** dos lotes aceitos, **áudio bruto privado**
@@ -47,8 +48,8 @@ emitida depois de `prepareContribution` mantém o upload binário eficiente e o 
 
 ## 2. Serviços e região
 
-Projeto Firebase dedicado ao piloto (ex.: `lume-voice-pilot`; nome/ID a confirmar no deploy),
-separado do projeto de desenvolvimento do app.
+Projeto Firebase do piloto: **`lume-android-assistant`** (plano **Blaze ativo**; deploy/smoke e
+Play Console/faixa interna pendentes).
 
 | Serviço | Uso | Região/config |
 | --- | --- | --- |
@@ -451,11 +452,19 @@ Ferramenta `tools/voice-pilot-firebase/admin.py` (proposta; Python + Firebase Ad
   do git/repo; cria diretório `0700`, baixa os ZIPs aprovados daquele snapshot verificando SHA-256,
   confere o SHA-256 do índice/splits gravado no snapshot, grava `index.json`/`splits.json`/
   `manifests/<batch_id>.json` sanitizados (`0600`) e `SHA256SUMS`; não inclui áudio fora de
-  `~/.cache/lume-wakeword` e nunca no git. Export não altera snapshot/cloud. O áudio exportado
-  localmente e backups seguem a mesma retenção (ápice fim+90d; metadados sanitizados/hashes até
-  2 anos); `prune-local` remove áudio local conforme prazo.
-- `prune-local <dir> [--audio-only|--all]`: apaga/rotaciona áudio local de export/backup conforme
-  prazo (90d pós-fim; `--all` remove metadados após 2 anos), recusando diretório dentro do repo.
+  `~/.cache/lume-wakeword` e nunca no git. Export não altera snapshot/cloud. **Quando
+  `now >= fim_efetivo + 90 dias` o export OMITE o áudio** (não baixa ZIPs; devolve
+  `audio_omitted:true`) e grava só metadados/índices sanitizados; na janela pós-fim anterior a
+  `fim+90d` o export pode conter áudio e o operador deve podá-lo até `fim+90d`.
+- `prune-local <dir> [--all] [--pilot-ended-at ISO]`: lê `config/pilot` no Firestore (ou usa
+  `--pilot-ended-at` offline) e calcula o mesmo `effective_end` do cleanup. Remove **áudio local**
+  (`.zip`/`.wav`, inclusive `batches/*.zip`) somente quando `now >= fim_efetivo + 90 dias`;
+  preserva metadados/índices/manifestos sanitizados até `now >= fim_efetivo + 2 anos`, quando
+  também os remove. `--all` **nunca força** prazos: antes dos prazos não apaga nada (não há
+  force); depois de `fim+2a` tem o mesmo efeito do default. Recusa diretório dentro do repo e
+  exige datas do piloto (sem `config/pilot` e sem `--pilot-ended-at` → `pilot_dates_missing`).
+  **Quem apaga localmente:** operador/lead (`voice-pilot-admin`/ADC), rodando `prune-local` em
+  cada export/backup local até `fim+90d` (áudio) e `fim+2a` (metadados).
 - `status`/`cleanup` (opcional para operação/teste): contadores, pendências, execução manual da
   mesma rotina do Scheduler (idempotente).
 - `withdraw <batch_id> --reason <slug> [--request-id <id>] [--export-dir DIR]`: **canal manual
@@ -481,12 +490,12 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 | Dado | Prazo | Ação |
 | --- | --- | --- |
 | upload incompleto em `incoming/` (`pending_upload`) | > 24 h | apaga objeto e linha `pending_upload`; libera contador/cota; lifecycle `incoming/` age > 1 dia como fallback |
-| áudio `rejected/` | > 7 dias | apaga ZIP; anonimiza `batches`: `device_model=NULL`, `android_api=NULL`, `owner_hmac=NULL`, `contributor_id=NULL`, `install_key=NULL`, `session_key=NULL`, remove `manifest_sanitized`/`clips` após indexar SHAs em `clip_hashes`; mantém `batch_id`, `state=rejected`, `reason`, `zip_sha256`, hashes, timestamps, `consent_version/license`; lifecycle `rejected/` age > 7 dias como fallback |
-| `quarantine/` sem moderação | > 30 dias | marca `state=rejected`, `reason=quarantine_expired`, remove áudio, indexa SHAs, remove `clips`/`manifest_sanitized` e anonimiza os mesmos campos; mantém hashes/metadados |
+| áudio `rejected/` | > 7 dias | apaga o **áudio**; anonimiza `batches`: `device_model=NULL`, `android_api=NULL`, `owner_hmac=NULL`, `contributor_id=NULL`, `install_key=NULL`, `session_key=NULL`, remove `manifest_sanitized`/`clips` após indexar SHAs em `clip_hashes`; mantém **registro técnico anonimizado** (`batch_id`, `state=rejected`, `reason`, `zip_sha256`, `clip_hashes`, datas, `consent_version/license`, `delete_token_hash`; sem áudio/IDs/HMACs) até **fim+2 anos**; lifecycle `rejected/` age > 7 dias como fallback |
+| `quarantine/` sem moderação | > 30 dias | marca `state=rejected`, `reason=quarantine_expired`, apaga o **áudio**, indexa SHAs, remove `clips`/`manifest_sanitized` e anonimiza os mesmos campos; mantém o **registro técnico anonimizado** (`batch_id`, `zip_sha256`/`clip_hashes`, datas, `consent_version/license`, `reason`, `delete_token_hash`) até **fim+2 anos** |
 | pós-fim efetivo + 90 dias (`fim = pilot_ended_at ou pilot_started_at + 90d`; teto 180d do início) | > 90 dias | apaga **todo áudio** restante: `approved/`, `quarantine/` (vira rejected/anonimizada), `rejected/`/`withdrawn` remanescente e qualquer referência de snapshot; `pending_upload`/incoming já devem estar vazios; anonimiza **todas** as linhas `state != deleted` (`device_model`, `android_api`, `owner_hmac`, `contributor_id`, `install_key`, `session_key`, `manifest_sanitized`); salva manifestos sanitizados dos aprovados (`schema_version`, `batch_id`, consent version/license, app, wake_model, capture, clips/ambient métricas/hashes; sem install/session/device/accepted_at); **apaga usuários anônimos do Auth e destrói versões do segredo HMAC `uid:`**; preserva snapshots/índices/hashes/metadados sanitizados |
 | pós-fim do piloto + 2 anos (`pilot_ended_at`) | > 2 anos | remove manifestos sanitizados (`install_id`/`session_id`/`device`/`consent.accepted_at` ausentes), `snapshots/{id}` e subcoleções (índices só com `contributor_id`/`session_key` HMAC), `zip_hashes`/`clip_hashes`, tombstones e linhas `batches` (e coleções de auditoria/rate limit expiradas) |
 | tombstones (`state=deleted`/`withdrawn`) e demais metadados/hashes sanitizados | 2 anos após `pilot_ended_at` | remove documento/tombstone, `withdrawals`, hashes em `clip_hashes`/`zip_hashes` e metadados; sem áudio (já apagado no DELETE/withdraw ou na purga de 90d) |
-| backups privados/exports locais | mesmos prazos | áudio eliminado/rotacionado em até 90 dias pós-fim efetivo (teto 180d do início); metadados/manifestos/hashes até 2 anos; **sem áudio além de 90 dias**; nunca em git/PR/logs; quem detém a cópia local (operador/lead via `admin.py prune-local`) apaga/rotaciona |
+| backups privados/exports locais | mesmos prazos | áudio local (`.zip`/`.wav`) eliminado/rotacionado em até **90 dias após o fim efetivo** (teto 180d do início) via `admin.py prune-local` (lê `config/pilot` ou `--pilot-ended-at`; `--all` não força); metadados/índices/manifestos sanitizados até **fim+2 anos**; `export` omite áudio quando `now >= fim+90d`; **sem áudio local além de fim+90d**; quem apaga: operador/lead (`voice-pilot-admin`/ADC), nunca em git/PR/logs |
 
 - **Recusa após o fim:** `prepareContribution` retorna `unavailable`/`UNAVAILABLE`
   (`reason=pilot_ended`) quando `now >= effective_end` (fim explícito ou auto-fim
@@ -615,8 +624,8 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 ## 11. Passos e credenciais de deploy
 
-1. **Projeto/billing:** criar/confirmar projeto Firebase dedicado do piloto, plano **Blaze** com
-   conta de faturamento/cartão, orçamento e alertas; habilitar APIs: Identity Toolkit (Auth),
+1. **Projeto/billing:** projeto Firebase **`lume-android-assistant`** (plano **Blaze ativo**) com
+   faturamento/cartão, orçamento e alertas; habilitar APIs: Identity Toolkit (Auth),
    Firestore, Cloud Storage, Cloud Functions/Cloud Run/Artifact Registry/Eventarc (se 2nd gen),
    Cloud Scheduler, Cloud Build (se deploy), Secret Manager, App Check/Play Integrity, IAM
    Service Account Credentials, Cloud Logging/Monitoring, Billing Budgets.
@@ -628,6 +637,12 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
    **PITR** e não criar backups agendados do Firestore; configurar exclusão de logs de request do
    Cloud Run/remoteIp no sink `_Default` e não habilitar Data Access audit logs; bucket de logs do
    app com retenção de **1 dia**.
+2b. **Login anônimo (passo manual obrigatório; `deploy.sh` não habilita):** no Console Firebase
+   (ou Identity Platform) do projeto `lume-android-assistant`, **Authentication → Sign-in method →
+   Anonymous → Enable**. Sem isso `signInAnonymously` falha e os callables ficam sem
+   `request.auth.uid`. O `verify.sh` checa `signIn.anonymous.enabled` via API Admin do Identity
+   Toolkit quando permitido; se a API negar, o próprio script orienta a verificação manual no
+   Console.
 3. **App Android/App Check/Play Integrity:** registrar app `com.tiago.lume` com o **SHA-256 da
    chave de assinatura do Play App Signing** (não a chave de upload) no Firebase/Play Integrity;
    vincular o projeto Google Cloud no Play Console (Play Integrity API → Link Cloud project,
@@ -780,8 +795,8 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 ## 13. Decisões em aberto para o lead
 
-1. **Projeto/billing:** qual projeto Firebase/ID, conta de faturamento e limite exato de alerta
-   (proposta: US$ 5/mês; conta Blaze aprovada em 28/12, cartão do usuário).
+1. **Projeto/billing:** projeto Firebase definido: **`lume-android-assistant`** (plano Blaze
+   ativo); confirmar conta de faturamento/budget alert US$ 5 no deploy.
 2. **Nome do bucket e datas do piloto:** confirmar bucket dedicado em `southamerica-east1`, quem
    define `pilot_started_at`/`pilot_planned_end_at`/`pilot_ended_at` no `config/pilot` e o teto
    de 90d para auto-fim.
@@ -979,19 +994,21 @@ Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado pr
 - `scripts/init_config.py` — cria `config/pilot`/`config/counters` via REST (stdlib, sem dependência).
 - `PRIVACY_FACTS.md` — fatos exatos para política v1.4/Data Safety/consentimento (serviços, região,
   HMACs, IDs crus, logs/config, retenção, poderes/limites do Google, canal pós-snapshot).
-- `README.md` — deploy, verification, operação, retenção local e quem apaga snapshots/exports.
-- `tests/` — suíte offline stdlib (39 testes): `test_validate.py` (porte do #104 + golden fixo),
+- `README.md` — deploy/verificação, operação, provedor Anonymous manual, retenção local ciente do
+  fim efetivo (`prune-local`/`export`) e quem apaga snapshots/exports.
+- `tests/` — suíte offline stdlib (41 testes): `test_validate.py` (porte do #104 + golden fixo),
   `test_core.py` (contrato prepare/complete/delete, generation/412/sha_mismatch, duplicatas,
   erros/mapeamento, rate limit, recusa após fim explícito/auto-fim, minimização),
   `test_retention.py` (24h/7d/30d/90d/2a, auto-fim, `enabled=false` na purga, teto/`started_at`
   imutável, Auth/segredo `uid:`, reconciliação só de órfãos >1h/missing_objects, tombstones) e
-  `test_admin.py` (moderação, snapshot sanitizado/imutável, export com SHA256SUMS fora do repo,
-  withdraw/prune-local, config sem alterar `started_at`/acima do teto);
+  `test_admin.py` (moderação, snapshot sanitizado/imutável, export com SHA256SUMS fora do repo e
+  omissão de áudio após fim+90d, withdraw, `prune-local` ciente do fim efetivo sem force/`--all` e
+  leitura de `config/pilot`/`--pilot-ended-at`, config sem alterar `started_at`/acima do teto);
   `tests/emulator/check_rules.py` + `scripts/test-emulator.sh` (regras negando cliente anônimo e
   sem token no Emulator Suite).
 
 **Evidências executadas localmente (28/12/2026):**
-- `python3 -m unittest discover -s tests -p 'test_*.py'` e `python3 -I ...` → 39 testes OK.
+- `python3 -m unittest discover -s tests -p 'test_*.py'` e `python3 -I ...` → 41 testes OK.
 - Emulator Suite (firebase-tools 13.35.1, JDK 17) com `auth,firestore,storage` →
   `OK: Firestore/Storage negam leitura e escrita direta (cliente anônimo e sem token)`.
 - O emulador de Functions **não** prova enforcement de App Check nem URL V4 assinada (Storage

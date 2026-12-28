@@ -133,6 +133,38 @@ else
   echo "AVISO functions não listadas em ${REGION} (confira no console)"
 fi
 
+# Provedor Anonymous do Firebase Auth (o deploy.sh NÃO habilita; passo manual no Console)
+auth_token="$(gcloud auth print-access-token 2>/dev/null || true)"
+auth_json='{}'
+if [[ -n "${auth_token}" ]]; then
+  auth_json="$(curl -sS -H "Authorization: Bearer ${auth_token}" \
+    "https://identitytoolkit.googleapis.com/admin/v2/projects/${PROJECT_ID}/config" 2>/dev/null || echo '{}')"
+fi
+printf '%s' "${auth_json}" | python3 -c '
+import json,sys
+raw=sys.stdin.read()
+try:
+    d=json.loads(raw) if raw else {}
+except Exception:
+    print("firebase auth anonymous: resposta ilegivel da API")
+    raise SystemExit(2)
+if isinstance(d, dict) and d.get("error"):
+    print("firebase auth anonymous: API nao permitiu leitura:", d.get("error",{}).get("status","erro"))
+    raise SystemExit(2)
+en=(((d.get("signIn") or {}).get("anonymous") or {}).get("enabled"))
+print("firebase auth anonymous.enabled:", en)
+if en is not True:
+    print("habilite manualmente: Firebase Console > Authentication > Sign-in method > Anonymous > Enable (deploy.sh nao habilita)")
+    raise SystemExit(1)
+' || { echo "FALHA provedor Anonymous do Firebase Auth nao habilitado/verificavel (habilite manualmente no Console: Authentication > Sign-in method > Anonymous; sem isso signInAnonymously falha)"; FAIL=1; }
+printf '%s' "${auth_json}" | python3 -c '
+import json,sys
+try: d=json.load(sys.stdin)
+except Exception: raise SystemExit(1)
+if not isinstance(d,dict) or d.get("error"): raise SystemExit(1)
+raise SystemExit(0 if ((d.get("signIn") or {}).get("anonymous") or {}).get("enabled") is True else 1)
+' >/dev/null 2>&1 && echo "OK   Firebase Auth Anonymous habilitado"
+
 # Segredos existem (sem imprimir valores)
 for s in VOICE_UID_HMAC_SECRET VOICE_HMAC_SECRET VOICE_INVITE_SHA256; do
   gcloud secrets describe "${s}" --project="${PROJECT_ID}" >/dev/null 2>&1 && echo "OK   secret ${s}" || { echo "FALHA secret ${s}"; FAIL=1; }

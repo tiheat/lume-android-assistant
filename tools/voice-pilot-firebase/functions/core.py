@@ -1730,12 +1730,18 @@ def export_snapshot(
     snapshot_id: str,
     out_dir: Any,
     *,
+    now: datetime | str | None = None,
     log: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Exporta snapshot sanitizado para out_dir (fora do repo): ZIPs + index/splits + SHA256SUMS."""
+    """Exporta snapshot sanitizado para out_dir (fora do repo).
+
+    `now >= effective_end + 90d`: omite os ZIPs de áudio (já expirados pela política),
+    exportando só metadados/índices sanitizados (`manifestos`/`index`/`splits`/`SHA256SUMS`).
+    """
     import os
     from pathlib import Path
 
+    current = now_utc(now)
     repo_root = Path(__file__).resolve().parents[2]
     out = Path(out_dir).expanduser().resolve()
     if out == repo_root or repo_root in out.parents:
@@ -1754,6 +1760,12 @@ def export_snapshot(
         raise SnapshotError("index_sha_mismatch")
     if sha256_hex(splits_bytes) != snap.get("splits_sha256"):
         raise SnapshotError("splits_sha_mismatch")
+
+    cfg = get_pilot_config(store)
+    effective_end, _planned, _auto = effective_pilot_end(cfg)
+    audio_deadline = (effective_end + POST_PILOT_AUDIO_RETENTION) if effective_end is not None else None
+    metadata_deadline = _add_years(effective_end, POST_PILOT_METADATA_YEARS) if effective_end is not None else None
+    audio_omitted = audio_deadline is not None and current >= audio_deadline
 
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -1781,12 +1793,13 @@ def export_snapshot(
         if batch_doc is not None and batch_doc.get("state") in ("withdrawn", "deleted"):
             # retirada/exclusão não exporta áudio; registra ausência no índice local
             continue
-        raw = blobs.download("approved", bid)
-        if sha256_hex(raw) != want_sha:
-            raise SnapshotError("zip_sha_mismatch", bid)
-        rel = f"batches/{bid}.zip"
-        write_private(out / rel, raw)
-        sums[rel] = want_sha
+        if not audio_omitted:
+            raw = blobs.download("approved", bid)
+            if sha256_hex(raw) != want_sha:
+                raise SnapshotError("zip_sha_mismatch", bid)
+            rel = f"batches/{bid}.zip"
+            write_private(out / rel, raw)
+            sums[rel] = want_sha
         sanitized = record
         manifest_bytes = (
             json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n"
@@ -1801,8 +1814,17 @@ def export_snapshot(
     sums["splits.json"] = sha256_hex(splits_bytes)
     sums_bytes = "".join(f"{sums[name]}  {name}\n" for name in sorted(sums)).encode("ascii")
     write_private(out / "SHA256SUMS", sums_bytes)
+    result: dict[str, Any] = {
+        "snapshot_id": snapshot_id,
+        "out_dir": str(out),
+        "files": len(sums),
+        "audio_omitted": audio_omitted,
+        "effective_end": iso(effective_end) if effective_end else None,
+        "audio_deadline": iso(audio_deadline) if audio_deadline else None,
+        "metadata_deadline": iso(metadata_deadline) if metadata_deadline else None,
+    }
     _log(log, "snapshot_exported", action="export", count=len(sums))
-    return {"snapshot_id": snapshot_id, "out_dir": str(out), "files": len(sums)}
+    return result
 
 
 def withdraw_batch(
@@ -1921,8 +1943,41 @@ def withdraw_batch(
     return outcome["result"]
 
 
-def prune_local(out_dir: Any, *, now: datetime | str | None = None, all_files: bool = False) -> dict[str, Any]:
-    """Remove áudio/arquivos locais de export/backup conforme retenção (90d áudio; all=2 anos)."""
+_AUDIO_SUFFIXES = (".zip", ".wav")
+
+
+def local_retention_deadlines(
+    *,
+    pilot_started_at: datetime | str | None = None,
+    pilot_ended_at: datetime | str | None = None,
+) -> tuple[datetime | None, datetime | None, datetime | None]:
+    """Retorna (fim_efetivo, prazo_audio, prazo_metadados) com o mesmo cálculo do cleanup."""
+    end, _planned, _auto = effective_pilot_end(
+        {"pilot_started_at": pilot_started_at, "pilot_ended_at": pilot_ended_at}
+    )
+    if end is None:
+        return None, None, None
+    return end, end + POST_PILOT_AUDIO_RETENTION, _add_years(end, POST_PILOT_METADATA_YEARS)
+
+
+def prune_local(
+    out_dir: Any,
+    *,
+    now: datetime | str | None = None,
+    all_files: bool = False,
+    pilot_started_at: datetime | str | None = None,
+    pilot_ended_at: datetime | str | None = None,
+) -> dict[str, Any]:
+    """Remove áudio/metadados locais de export/backup conforme o fim efetivo do piloto.
+
+    Mesmo cálculo de `effective_end` do cleanup (`pilot_ended_at` ou
+    `pilot_started_at + 90d`, limitado a `pilot_started_at + 90d`):
+      - `now >= fim_efetivo + 90d`: remove áudio local (`.zip`/`.wav`, inclusive
+        `batches/*.zip`), preservando metadados/índices sanitizados;
+      - `now >= fim_efetivo + 2 anos`: remove metadados/índices sanitizados restantes.
+    `all_files` (CLI `--all`) nunca apaga antes dos prazos: é apenas um alias explícito
+    para incluir metadados quando o prazo de 2 anos já chegou (não existe force).
+    """
     from pathlib import Path
 
     current = now_utc(now)
@@ -1932,31 +1987,65 @@ def prune_local(out_dir: Any, *, now: datetime | str | None = None, all_files: b
         raise SnapshotError("out_inside_repo")
     if not root.is_dir():
         raise SnapshotError("out_not_found")
-    removed = 0
+    end, audio_deadline, metadata_deadline = local_retention_deadlines(
+        pilot_started_at=pilot_started_at, pilot_ended_at=pilot_ended_at
+    )
+    if end is None or audio_deadline is None or metadata_deadline is None:
+        raise SnapshotError("pilot_dates_missing")
+    audio_due = current >= audio_deadline
+    metadata_due = current >= metadata_deadline
+
+    removed_audio = 0
+    removed_metadata = 0
     kept = 0
+    audio_deferred = 0
+    metadata_deferred = 0
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
-        rel = path.relative_to(root).as_posix()
-        if all_files:
+        is_audio = path.suffix.lower() in _AUDIO_SUFFIXES
+        if is_audio:
+            if not audio_due:
+                audio_deferred += 1
+                continue
             target = True
-        elif rel.startswith("batches/") and rel.endswith(".zip"):
-            # usa mtime do arquivo; no áudio local o prazo é por data de exportação
-            target = False
-            try:
-                mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-                target = (current - mtime) >= POST_PILOT_AUDIO_RETENTION
-            except OSError:
-                target = False
         else:
-            target = False
+            if not metadata_due:
+                metadata_deferred += 1
+                continue
+            # default e --all removem metadados somente após fim+2 anos
+            target = True
         if target:
             try:
                 path.unlink()
-                removed += 1
+                if is_audio:
+                    removed_audio += 1
+                else:
+                    removed_metadata += 1
             except OSError:
                 kept += 1
-    return {"out_dir": str(root), "removed": removed, "kept": kept}
+    if metadata_due:
+        # remove diretórios vazios (batches/manifests) sem tocar no diretório raiz
+        for directory in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+    return {
+        "out_dir": str(root),
+        "effective_end": iso(end),
+        "audio_deadline": iso(audio_deadline),
+        "metadata_deadline": iso(metadata_deadline),
+        "audio_due": audio_due,
+        "metadata_due": metadata_due,
+        "removed": removed_audio + removed_metadata,
+        "removed_audio": removed_audio,
+        "removed_metadata": removed_metadata,
+        "kept": kept,
+        "audio_deferred": audio_deferred,
+        "metadata_deferred": metadata_deferred,
+        "all_files": bool(all_files),
+    }
 
 
 # ---------------------------------------------------------------------------

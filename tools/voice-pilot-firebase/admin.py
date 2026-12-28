@@ -13,7 +13,8 @@ Roda no computador do responsável com credenciais ADC/SA **fora do repositório
   status                        contadores/estado sem dados privados
   cleanup                       executa a rotina de retenção (mesma do Scheduler)
   withdraw <batch_id> [...]     canal manual LGPD pós-snapshot (apaga áudio/anonimiza)
-  prune-local <dir> [--all]     apaga áudio/metadados locais conforme retenção
+  prune-local <dir> [--all]     apaga áudio/metadados locais conforme fim efetivo do piloto:
+                                áudio >= fim+90d; metadados >= fim+2 anos (--all nunca força)
 
 Nada aqui imprime corpo, áudio, token, URL assinada ou IP. O áudio baixado para
 `play` fica fora do repositório, com permissão 0600, e é apagado ao final (ou
@@ -288,7 +289,22 @@ def cmd_withdraw(args: argparse.Namespace) -> int:
 
 
 def cmd_prune_local(args: argparse.Namespace) -> int:
-    res = core.prune_local(args.dir, all_files=args.all)
+    started = None
+    ended: Any = None
+    if args.pilot_ended_at is not None:
+        # Permite poda offline usando o fim efetivo informado (sem Firestore)
+        ended = args.pilot_ended_at
+    else:
+        store, _ = _setup_runtime(args)
+        cfg = core.get_pilot_config(store)
+        started = cfg.get("pilot_started_at")
+        ended = cfg.get("pilot_ended_at")
+    res = core.prune_local(
+        args.dir,
+        all_files=args.all,
+        pilot_started_at=started,
+        pilot_ended_at=ended,
+    )
     print(_safe_json(res))
     return 0
 
@@ -355,9 +371,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_withdraw)
 
-    p = sub.add_parser("prune-local", help="apaga áudio/metadados locais conforme retenção")
+    p = sub.add_parser(
+        "prune-local",
+        help="apaga áudio >= fim+90d e metadados >= fim+2a (nunca antes dos prazos)",
+    )
     p.add_argument("dir")
-    p.add_argument("--all", action="store_true", help="remove todos os arquivos (prazo de 2 anos)")
+    p.add_argument(
+        "--all",
+        action="store_true",
+        help="alias explícito para incluir metadados quando o prazo de 2 anos já chegou (não força prazos)",
+    )
+    p.add_argument(
+        "--pilot-ended-at",
+        default=None,
+        help="fim do piloto (ISO UTC) para podar sem ler config/pilot do Firestore",
+    )
     p.set_defaults(func=cmd_prune_local)
     return parser
 
