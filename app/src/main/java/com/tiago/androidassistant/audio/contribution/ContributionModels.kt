@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** Constantes centralizadas do piloto de crowdsourcing (ADR 0035 §3/§5/§14). */
 object ContributionPolicy {
-    const val CONSENT_VERSION = "piloto-2026-12-26-v1"
+    const val CONSENT_VERSION = "piloto-2026-12-28-v2"
     const val LICENSE = "CC0-1.0"
     const val RAW_AUDIO = "private"
     const val SCHEMA_VERSION = 1
@@ -139,6 +139,26 @@ data class RecordedClip(
     }
 }
 
+/** Configuração pública do Firebase injetada no build (sem segredo; incompleta = recurso oculto). */
+data class ContributionFirebaseConfig(
+    val projectId: String = "",
+    val applicationId: String = "",
+    val apiKey: String = "",
+    /** Número do projeto Google Cloud (`gcm_defaultSenderId`); o provider Play Integrity o usa como projectNumber. */
+    val gcmSenderId: String = "",
+    val storageBucket: String = "",
+    val region: String = DEFAULT_REGION,
+    val inviteCode: String = "",
+) {
+    val configured: Boolean
+        get() = projectId.isNotBlank() && applicationId.isNotBlank() && apiKey.isNotBlank() &&
+            gcmSenderId.isNotBlank() && region.isNotBlank()
+
+    companion object {
+        const val DEFAULT_REGION = "southamerica-east1"
+    }
+}
+
 /** Estado persistido localmente (DataStore, sem PII: UUID aleatório e recibos anônimos). */
 data class ContributionPreferencesState(
     val optIn: Boolean = false,
@@ -210,23 +230,30 @@ data class ContributionAppInfo(
     val versionCode: Int,
 )
 
-/** Lote pronto para envio (um ZIP compactado por contribuição). */
+/** Lote pronto para envio (um ZIP compactado por contribuição) e metadados do callable prepare. */
 data class ContributionBatch(
     val batchId: String,
     val zip: ByteArray,
-    /** Token gerado no app e enviado em `X-Delete-Token`; reutilizado em retry idempotente. */
+    /** Token gerado no app, enviado no payload dos callables; reutilizado em retry idempotente. */
     val deleteToken: String = "",
+    val sessionId: String = "",
+    val installId: String = "",
+    val consentVersion: String = ContributionPolicy.CONSENT_VERSION,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ContributionBatch) return false
-        return batchId == other.batchId && zip.contentEquals(other.zip) && deleteToken == other.deleteToken
+        return batchId == other.batchId && zip.contentEquals(other.zip) && deleteToken == other.deleteToken &&
+            sessionId == other.sessionId && installId == other.installId && consentVersion == other.consentVersion
     }
 
     override fun hashCode(): Int {
         var result = batchId.hashCode()
         result = 31 * result + zip.contentHashCode()
         result = 31 * result + deleteToken.hashCode()
+        result = 31 * result + sessionId.hashCode()
+        result = 31 * result + installId.hashCode()
+        result = 31 * result + consentVersion.hashCode()
         return result
     }
 }
@@ -243,6 +270,16 @@ enum class UploadFailureKind {
     UNAVAILABLE,
     SERVER,
     PROTOCOL,
+    APP_CHECK,
+    UNAUTHENTICATED,
+    CONSENT_VERSION,
+    BAD_REQUEST,
+    BAD_MANIFEST,
+    BAD_ZIP,
+    BAD_AUDIO,
+    UPLOAD_INCOMPLETE,
+    FORBIDDEN,
+    NOT_FOUND,
 }
 
 sealed interface ContributionUploadResult {
@@ -258,7 +295,8 @@ sealed interface ContributionDeleteResult {
 
 /**
  * Porto do piloto no app (injetável nos testes/previews). O Android real implementa em
- * `AndroidContributionBackend` (AudioCapture 16 kHz mono, DataStore, uploader HTTPS).
+ * `AndroidContributionBackend` (AudioCapture 16 kHz mono, DataStore, Firebase Auth/App Check/Functions
+ * e PUT OkHttp na URL V4 assinada).
  */
 interface ContributionBackend {
     val configured: Boolean

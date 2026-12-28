@@ -55,48 +55,67 @@ privados e não têm valores pessoais embutidos.
 
 ## Piloto de crowdsourcing (v6e, issue #75, ADR 0035) — condicional, dados ainda não coletados
 
-O piloto opt-in de voz “oi, Lume” (PR A/PR C no PR #103; backend/ingestão no PR #104) **ainda não
-tem lotes reais coletados nem dados no repositório**. O que for coletado seguirá este registro:
+O piloto opt-in de voz “oi, Lume” (PR A/PR C no PR #103; backend no branch/PR Firebase
+`openchamber/crowdsourcing-75-firebase`, `tools/voice-pilot-firebase/`) **ainda não tem lotes reais
+coletados nem dados no repositório**. O que for coletado seguirá este registro:
 
-- **Consentimento e licença (condicional):** consentimento versionado `piloto-2026-12-26-v1`, opt-in
-  desligado por padrão, só a própria voz (18+), sem terceiros. Defaults aprovados pelo lead em
-  26/12/2026: lotes aceitos com licença **CC0 1.0** caso haja publicação futura de dataset/modelo;
-  **áudio bruto privado** (não publicado). Os cartões do usuário (CC0 × CC-BY × uso interno; áudio
-  privado × público; backend próprio/NPM × Blaze) seguem pendentes: se o áudio bruto virar público
-  ou a licença mudar, atualizar consentimento, esta tabela, a política v1.3 e o Data Safety antes.
-  **Não prometer dataset/modelo abertos agora:** a base de treino do v3 ainda tem pendências de
-  licença (`libritts_r`/`lessac` restrito a pesquisa; RIR do MIT só por fontes secundárias) a
-  resolver antes de qualquer distribuição pública/comercial.
-- **Manifesto técnico pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta,
-  localização, IP):** ZIP com 10 clipes obrigatórios + ambiente opcional (WAV PCM16 16 kHz mono)
-  e `manifest.json` com UUIDs aleatórios `batch_id`/`session_id`/`install_id` (`install_id`
+- **Decisões fechadas (28/12/2026):** licença **CC0 1.0** nos lotes aceitos, **áudio bruto privado e
+  não publicado**, backend **Firebase Blaze** (Auth anônimo + App Check/Play Integrity + Cloud
+  Storage + Cloud Functions + Cloud Firestore + Cloud Logging, região **`southamerica-east1`**, com
+  billing/cartão do Google Cloud cientes). Publicação futura de derivados (dataset/modelo) é
+  condicional e não prometida; a base de treino do v3 ainda tem pendências de licença
+  (`libritts_r`/`lessac` restrito a pesquisa; RIR do MIT só por fontes secundárias) a resolver antes
+  de qualquer distribuição pública/comercial. O PR #104 (endpoint próprio/NPM) foi fechado como
+  superado.
+- **Consentimento e subprocessador:** consentimento versionado `piloto-2026-12-28-v2` (o aceite
+  `piloto-2026-12-28-v2` anterior v1 não vale), opt-in desligado por padrão, só a própria voz (18+),
+  sem terceiros; **Google LLC (Firebase/Google Cloud/Play Integrity) como subprocessador/operador**
+  para Auth anônimo (UID persistente pseudônimo/HMAC no servidor), App Check/Play Integrity, Storage,
+  Functions, Firestore e Logging; áudio/metadados em `southamerica-east1` (São Paulo) e transferência
+  internacional inerente aos serviços globais do Google (termos/SCCs do Google Cloud). Política
+  **v1.4** + `.html` em `docs/legal/privacy-policy.md`/`.html`; Data Safety em
+  `docs/play-store/README.md` e ADR 0035 §13.
+- **Manifesto técnico pseudonimizado, sem dados diretos de identidade no arquivo (nome, e-mail,
+  conta, localização, IP):** ZIP com 10 clipes obrigatórios + ambiente opcional (WAV PCM16 16 kHz
+  mono) e `manifest.json` com UUIDs aleatórios `batch_id`/`session_id`/`install_id` (`install_id`
   persistente no aparelho, usado para rate limit e splits), versão do app/modelo, modelo do aparelho
   (sanitizado) e API Android, consentimento (versão/data) e métricas/hashes; sem nome/e-mail/conta/
   localização/IP/IDs de hardware. O servidor recalcula métricas/VAD/hash conforme
-  `ContributionAnalyzer.kt`.
-- **Splits (v6e):** por contribuidor (`install_id`) + aparelho + sessão, com held-out de
-  contribuidores/sessões congelado no snapshot; nunca dividir clipes da mesma contribuição entre
-  treino/validação/teste. Snapshot imutável gerado só de lotes aprovados, fora do git (ex.:
-  `$WW_DATA/crowd/` e cópia privada no servidor), com proveniência (hashes/contagens), sem áudio no
-  repositório/PR/issue.
-- **Retenção e exclusão (servidor, PR #104):** recepção incompleta 24 h; rejeitados apagados em até
-  7 dias; quarentena sem moderação concluída apagada em até 30 dias; **todo áudio** (inclusive
-  quarentena, aprovados e snapshots) removido em até 90 dias após o fim do piloto (configurável); o
-  snapshot é congelado nos metadados/índices, sem guardar áudio além de 90 dias. Após o cleanup,
+  `ContributionAnalyzer.kt`. O UID anônimo persistente do Firebase Auth é identificador pseudônimo
+  ligado aos lotes; o servidor guarda só HMAC (`contributor_id`/`owner_hmac`), nunca o UID cru nos
+  metadados/export, e o UID não entra no manifesto.
+- **Splits (v6e):** por contribuidor (`contributor_id` = HMAC do UID) + aparelho + sessão
+  (`session_key` = HMAC do `session_id`), com held-out de contribuidores/sessões congelado nos
+  metadados/índices do snapshot; nunca dividir clipes da mesma contribuição entre treino/validação/
+  teste. Snapshot imutável gerado só de lotes aprovados, fora do git (ex.:
+  `~/.cache/lume-wakeword/crowd/<snapshot_id>/` no export local privado e derivados no backend), com
+  proveniência (hashes/contagens), sem áudio no repositório/PR/issue.
+- **Retenção e exclusão (Firebase/Google Cloud):** recepção incompleta 24 h; rejeitados apagados em
+  até 7 dias; quarentena sem moderação concluída em até 30 dias; **todo áudio** (inclusive
+  quarentena, aprovados e snapshots) removido em até **90 dias após o fim do piloto**, com teto de
+  duração do piloto de 90 dias (áudio ≤ 180 dias desde o início); o snapshot é congelado nos
+  metadados/índices, sem guardar áudio além de 90 dias. Em +90 dias pós-fim, as contas anônimas do
+  Auth são apagadas e o segredo HMAC que liga o UID é destruído/rotacionado. Após o cleanup,
   `manifests/<batch_id>.json` é o manifesto sanitizado (sem `install_id`/`session_id`/`device`/
   `accepted_at`; mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes
-  e `consent.version`/`license`); `snapshots/*/index.json` tem `contributor_id` pseudônimo (HMAC),
-  `session_key` (HMAC do `session_id`), `batch_id`, `split`, `received_at`, `app`/`wake_model`/
-  `capture`, `clips`/`ambient` (métricas/hashes) e `consent.version`/`license`, sem IDs crus/device/
-  `accepted_at`; manifestos sanitizados, índices, tombstones e hashes de dedupe ficam até 2 anos
-  após o fim do piloto (tombstones por 2 anos da exclusão) e são removidos pelo cleanup; backups
-  privados têm a mesma retenção. `DELETE` pelo app (com token do recibo) antes do snapshot
-  anonimiza `install_id`/`session_id`/`device_model`/`android_api` mantendo `batch_id`, token hash,
-  hashes e timestamps; depois do snapshot não há exclusão/“desaprendizado”. IP fica fora do lote e
-  dos metadados (processado só para segurança/rate limit; proxy sem access log ou retenção curta).
+  e `consent.version`/`license`); `snapshots/*/index.json` tem `contributor_id`/`session_key` HMAC,
+  `batch_id`, `split`, `received_at`, `app`/`wake_model`/`capture`, `clips`/`ambient` (métricas/
+  hashes) e `consent.version`/`license`, sem IDs crus/device/`accepted_at`; manifestos sanitizados,
+  índices, tombstones e hashes de dedupe ficam até 2 anos após o fim do piloto (tombstones por 2 anos
+  da exclusão) e são removidos pelo cleanup; backups privados e export local têm a mesma retenção
+  (áudio ≤ 90 d pós-piloto; metadados até 2 anos). Cloud Storage sem soft delete/versionamento,
+  Firestore sem PITR/backup de áudio, logs de aplicação sem corpo/áudio/token/URL/convite e retenção
+  curta, logs de requisição com `remoteIp` excluídos/desativados (logs internos do Google seguem os
+  prazos do provedor). `deleteContribution` pelo app (batch_id + token) antes do snapshot apaga o
+  áudio e anonimiza `install_id`/`session_id`/`device_model`/`android_api`/`owner_hmac` mantendo
+  `batch_id`, token hash, hashes e timestamps; depois do snapshot o app devolve `SNAPSHOTTED` e o
+  canal manual de privacidade (e-mail com `batch_id`) apaga o áudio bruto na nuvem/export local e
+  exclui de snapshots futuros, sem “desaprendizado” de modelo treinado. IP fica fora do lote e em
+  texto puro (só hash temporário para rate limit; Google processa metadados de conexão).
 - **Uso:** treino/avaliação do v6e (positivos reais + negativas “lume”, “volume”, “oi, Luma”, “oi,
   tudo bem”, “liga a luz” de várias vozes/aparelhos/sessões) no mesmo protocolo do ADR 0027.
-  Scripts em `tools/voice-pilot/` (PR B), dados e snapshots fora do git.
+  Scripts em `tools/voice-pilot-firebase/` (branch/PR Firebase), dados, snapshots e export local
+  fora do git; `tools/voice-pilot/` (PR #104) fica como referência histórica de validação.
 
 ## Descartado de propósito
 

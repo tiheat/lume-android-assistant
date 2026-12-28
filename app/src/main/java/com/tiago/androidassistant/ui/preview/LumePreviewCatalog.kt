@@ -322,7 +322,7 @@ object LumePreviewCatalog {
                 it.stepIndex = ContributionScript.steps.lastIndex
                 it.recorded = recordedAll()
             },
-            feedback = fb(LumeFeedbackKind.ERROR, "Sem conexão com o servidor da contribuição."),
+            feedback = fb(LumeFeedbackKind.ERROR, "Sem conexão com o serviço de contribuição."),
         ),
         "settings-contribute-uploading" to contributionShot(
             edit = {

@@ -70,7 +70,7 @@ versionado junto do código.
 | [0031](0031-interacao-continua-e-modalidade.md) | Interação contínua (issues #84/#85/#94/#98; slot único no composer: Enviar/microfone/ouvindo/Parar; painel sem botões): turno liberado quando o texto completa (fala em cauda, `SpeakingListening`), novo pedido interrompe a fala, Parar (composer/base/notificação), modalidade da entrada (só voz fala; texto digitado nunca usa TTS), fala transcrita no campo do composer com hint "Transcrevendo…" e envio automático (#98), estratégia de eco e orelhas = disponível para ouvir/receber mensagem (issues #84/#85) | em andamento (JVM e e2e no emulador; eco real, fone/Bluetooth e teclado no aparelho `verificar`) |
 | [0032](0032-estado-na-rotacao.md) | Estado sobrevive à rotação sem `configChanges`: principal por altura disponível (deitado: coluna do Lume + conversa com campo; avisos abaixo do Lume; sem selo de espera com conversa; teclado esconde avisos/botões só com < 600 dp livres — #83), rascunho e ações de Configurações num `SettingsViewModel` (lido uma vez, `viewModelScope`), conversa sem pular ao fim ao recriar, `LumeExpandable` saveable, painel não repede o desbloqueio | em andamento (check e `E2eRotationDeviceTest` no emulador API 37; A32 `verificar`) |
 | [0034](0034-configuracoes-hub-e-escuta.md) | Configurações em hub + páginas (issues #86/#95): hub com resumo e selo, salvar por página com rascunho compartilhado e diálogo ao sair, área de resultado com Detalhes (sem chave/corpo HTTP), seletor de modelos do servidor (`/v1/models` + tipo, pré-filtro, só "Mostrar todos"), lista e detalhe ≥ 600 dp; escuta em Sistema e permissões com modo em 3 opções (Desligada/Com o app aberto/Sempre) e "Parar escuta agora", fora da principal | em andamento (JVM, guardrail, check e e2e no emulador API 37; LiteLLM real, A32 e Play Console `verificar`) |
-| [0035](0035-crowdsourcing-voz-oi-lume.md) | Crowdsourcing de voz opt-in "oi, Lume" (issue #75): página própria em Configurações › Sobre (oculta sem `VOICE_CONTRIBUTION_URL`; sem controles na principal), consentimento versionado com manifesto enumerado, retenção e link da política (CC0 + áudio bruto privado por padrão, condicionais), sessão de 5 positivos + 5 negativas parecidas + ambiente opcional, validação local/servidor (VAD energia = `ContributionAnalyzer.kt`), ZIP+manifesto técnico pseudonimizado (sem dados pessoais diretos: nome, e-mail, conta, localização, IP), upload HTTPS sem conta em primeiro plano com Wi-Fi-only, recibos com `batch_id` completo/cópia, acessibilidade, backend próprio atrás do NPM (Blaze descartado), quarentena/moderação, exclusão por lote antes do snapshot (anonimização/limpeza no PR #104; quarentena 30 dias, todo áudio 90 dias pós-piloto, manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe até 2 anos pós-piloto, tombstones 2 anos da exclusão, backups com a mesma retenção; Cloudflare condicional), splits por contribuidor+aparelho+sessão, v6e; PR C incluído (política v1.3 + `.html`, matriz Data Safety/Play Store, `DATA_SOURCES.md`) | em andamento — revisão do lead Lume aplicada no PR #103 (app + PR C); JVM, guardrail, previews/prints, U-21/U-22 no emulador API 37 e `build-html.py --check` verdes; falta backend/PR #104, passo manual no Play Console (URL/Data Safety), A32, cartões do usuário e `verificar` |
+| [0035](0035-crowdsourcing-voz-oi-lume.md) | Crowdsourcing de voz opt-in "oi, Lume" (issue #75): página em Configurações › Sobre (oculta sem configuração Firebase completa; sem controles na principal), decisões fechadas CC0 1.0 + áudio bruto privado + Firebase Blaze (Auth anônimo/UID pseudônimo + App Check/Play Integrity + Functions callables em `southamerica-east1` + PUT OkHttp em URL V4 assinada, sem SDK Storage; Firestore/Logging; PR #104 superado), consentimento v2 (`piloto-2026-12-28-v2`), política v1.4 + `.html`, Data Safety, retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do início), +90 d Auth/HMAC, manifesto sanitizado/índices HMAC/tombstones/hashes 2 anos, backups/export local e canal manual pós-snapshot; sessão guiada, validação local/servidor (VAD = `ContributionAnalyzer.kt`), ZIP+manifesto pseudonimizado, validações/erros mapeados, recibos com `batch_id` completo/cópia, quarentena/moderação, splits por contribuidor (HMAC UID)+sessão, v6e; PR C incluído | em andamento — app/legal Firebase implementado no PR #103; `mise run check`/`design-check`/`build-html --check` verdes; falta backend/projeto Firebase real (owner B), Play Console manual (política v1.4/Data Safety/Play Integrity/SHA-256), A32/faixa interna, `PRIVACY_FACTS.md` e revisão única final do Lume |
 
 ¹ Wake surface em background e continuidade da conversa validadas no A32; tela bloqueada validada
 em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper tiny medida offline no
@@ -170,28 +170,25 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   conforme o design aprovado ([configuracoes.md](../design/configuracoes.md)); principal sem nenhum
   controle de escuta ("Sempre ouvindo", "Iniciar escuta", "Parar escuta"). LiteLLM real do seletor, A32 e screenshots da Play `verificar`.
   [ADR 0034](0034-configuracoes-hub-e-escuta.md).
-- **Crowdsourcing de voz "oi, Lume"** (issue #75, PR #103, revisão do lead Lume aplicada):
-  página opt-in em Configurações › Sobre (oculta sem `VOICE_CONTRIBUTION_URL`), consentimento
-  versionado com manifesto técnico pseudonimizado (sem dados pessoais diretos: nome, e-mail, conta,
-  localização, IP) enumerado, retenção explícita (incoming 24 h; rejeitados 7 dias; quarentena sem
-  moderação 30 dias; todo áudio inclusive quarentena/aprovados/snapshots 90 dias pós-piloto;
-  manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe até 2 anos pós-piloto; tombstones
-  2 anos da exclusão; backups com a mesma retenção; Cloudflare condicional: pode processar
-  metadados de conexão e atuar como proxy reverso/TLS, se túnel escolhido política/Data Safety
-  atualizados e avaliado TLS ponta a ponta ou Tailscale, enquanto áudio privado e sem túnel a
-  Cloudflare não recebe o conteúdo), link da política v1.3, CC0 condicional; sessão guiada (5
-  "oi, Lume" + 5 negativas + ambiente opcional), revisão/regravar/apagar, validação local
-  (nível/clipping/duração/VAD), ZIP + manifesto técnico pseudonimizado, upload HTTPS sem conta em primeiro plano
-  configurável com Wi-Fi-only, recibos com `batch_id` completo/cópia e exclusão pelo app;
-  acessibilidade (rejeição em região viva/heading, medidor rotulado, headings de revisão/envio);
-  PR C incluído: política v1.3 + `.html`, matriz de Data Safety e passo manual no Play Console,
-  `docs/play-store/README.md`, `tools/wakeword/DATA_SOURCES.md`, ADR 0027/0035/índice e
-  `docs/design/crowdsourcing.md` com prints novos (hub em Sobre com selos, rejeição, erro e
-  enviando, Creme/Maré). Backend/ingestão (PR #104, anonimização no DELETE/limpeza automática),
-  cartões do usuário (condicionais), Play Console manual, A32 e persistência do rascunho à morte do
-  processo `verificar`.
-  [ADR 0035](0035-crowdsourcing-voz-oi-lume.md), [docs/design/crowdsourcing.md](../design/crowdsourcing.md).
-
+- **Crowdsourcing de voz "oi, Lume"** (issue #75, PR #103, migrado para Firebase Blaze):
+  página opt-in em Configurações › Sobre (oculta sem config Firebase completa), consentimento v2
+  `piloto-2026-12-28-v2` com manifesto técnico pseudonimizado (sem dados diretos de identidade no
+  arquivo) + Firebase/Google LLC como subprocessador (Auth anônimo/UID pseudônimo/HMAC, App
+  Check/Play Integrity, Cloud Storage, Cloud Functions, Cloud Firestore, Cloud Logging),
+  `southamerica-east1` + transferência internacional, “não recebe áudio”/“sem conta” explicados,
+  retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do início) + +90 d Auth/HMAC; manifesto
+  sanitizado/índices HMAC/tombstones/hashes 2 anos, backups/export local com mesma purga, canal
+  manual pós-snapshot; sessão guiada (5 "oi, Lume" + 5 negativas + ambiente opcional), validação
+  local, revisão/regravar/apagar, ZIP + manifesto pseudonimizado, envio Firebase em primeiro plano
+  (sem SDK Storage), Wi-Fi-only, recibos com `batch_id` completo/cópia, exclusão pelo app e erros
+  mapeados (`APP_CHECK`, `UNAUTHENTICATED`, `CONSENT_VERSION`, `BAD_*`, `UPLOAD_INCOMPLETE`,
+  `SNAPSHOTTED` etc.); acessibilidade (rejeição em região viva/heading, medidor rotulado);
+  PR C incluído: política v1.4 + `.html`, matriz de Data Safety/passo manual em
+  `docs/play-store/README.md`, `tools/wakeword/DATA_SOURCES.md`, ADR 0027/0035/índice,
+  `docs/design/crowdsourcing.md` + prints atualizados. Decisões fechadas: CC0 1.0, áudio bruto
+  privado; PR #104 (endpoint próprio) superado. Pendências: backend/projeto Firebase real,
+  `PRIVACY_FACTS.md`, Play Console (política/Data Safety/Play Integrity/SHA-256), A32 faixa interna
+  e revisão única final do Lume.
 - **Telemetria do pipeline de voz no Sentry** (`openchamber/feat-observabilidade-sentry`): porta
   `Telemetry` em `observability/` (no-op sem DSN, `safe()` nunca quebra o fluxo) com spans
   `voice.turn` (filhos capture/stt/llm/tool/confirm/tts) e `voice.prepare` a 100%, logs

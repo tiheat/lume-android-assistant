@@ -42,7 +42,7 @@ class ContributionManifestTest {
         assertEquals("1", json["schema_version"]!!.jsonPrimitive.content)
         assertEquals("6f1c2b7e-2a1d-4c55-9f3a-0b6f6f0e1a2b", json["batch_id"]!!.jsonPrimitive.content)
         val consent = json["consent"]!!.jsonObject
-        assertEquals("piloto-2026-12-26-v1", consent["version"]!!.jsonPrimitive.content)
+        assertEquals("piloto-2026-12-28-v2", consent["version"]!!.jsonPrimitive.content)
         assertEquals("CC0-1.0", consent["license"]!!.jsonPrimitive.content)
         assertEquals("private", consent["raw_audio"]!!.jsonPrimitive.content)
         assertEquals("2026-12-26T18:00:00Z", consent["accepted_at"]!!.jsonPrimitive.content)

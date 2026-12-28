@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.tiago.androidassistant.AppContainer
 import com.tiago.androidassistant.R
+import com.tiago.androidassistant.TestHooks
 import com.tiago.androidassistant.agent.AgentMode
 import com.tiago.androidassistant.audio.contribution.ClipRejectReason
 import com.tiago.androidassistant.audio.contribution.ContributionAnalyzer
@@ -1252,7 +1253,16 @@ class SettingsViewModel(
                 state.phase = ContributionPhase.UPLOADING
                 state.uploadProgress = 0f
                 dismissFeedback(SettingsPage.CONTRIBUTE)
-                val result = contributionBackend.upload(ContributionBatch(batchId, zip, deleteToken)) { progress ->
+                val result = contributionBackend.upload(
+                    ContributionBatch(
+                        batchId = batchId,
+                        zip = zip,
+                        deleteToken = deleteToken,
+                        sessionId = sessionId,
+                        installId = installId,
+                        consentVersion = state.consentVersion,
+                    ),
+                ) { progress ->
                     scope.launch {
                         if (form.contribution.uploading && contributionUploadSeq == seq) {
                             form.contribution.uploadProgress = progress.coerceIn(0f, 1f)
@@ -1341,6 +1351,16 @@ class SettingsViewModel(
             UploadFailureKind.INVITE_REQUIRED -> R.string.contribution_error_invite
             UploadFailureKind.DUPLICATE -> R.string.contribution_error_duplicate
             UploadFailureKind.BAD_BATCH -> R.string.contribution_error_bad_batch
+            UploadFailureKind.BAD_REQUEST -> R.string.contribution_error_bad_request
+            UploadFailureKind.BAD_MANIFEST -> R.string.contribution_error_bad_manifest
+            UploadFailureKind.BAD_ZIP -> R.string.contribution_error_bad_zip
+            UploadFailureKind.BAD_AUDIO -> R.string.contribution_error_bad_audio
+            UploadFailureKind.CONSENT_VERSION -> R.string.contribution_error_consent_version
+            UploadFailureKind.UPLOAD_INCOMPLETE -> R.string.contribution_error_upload_incomplete
+            UploadFailureKind.APP_CHECK -> R.string.contribution_error_app_check
+            UploadFailureKind.UNAUTHENTICATED -> R.string.contribution_error_unauthenticated
+            UploadFailureKind.FORBIDDEN -> R.string.contribution_error_forbidden
+            UploadFailureKind.NOT_FOUND -> R.string.contribution_error_not_found
             UploadFailureKind.UNAVAILABLE, UploadFailureKind.SERVER -> R.string.contribution_error_server
             UploadFailureKind.PROTOCOL -> R.string.contribution_error_protocol
         },
@@ -1357,7 +1377,7 @@ class SettingsViewModel(
                     backend = AndroidSettingsBackend(app.applicationContext),
                     strings = SettingsStrings { id, args -> app.getString(id, *args) },
                     initialPage = initialPage,
-                    contributionBackend = AndroidContributionBackend(app.applicationContext),
+                    contributionBackend = TestHooks.contributionBackend ?: AndroidContributionBackend(app.applicationContext),
                 )
             }
         }

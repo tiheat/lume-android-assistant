@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
-import com.tiago.androidassistant.AppContainer
 import com.tiago.androidassistant.BuildConfig
 import com.tiago.androidassistant.audio.AudioCapture
 import com.tiago.androidassistant.audio.contribution.AndroidClipPlayer
@@ -13,10 +12,14 @@ import com.tiago.androidassistant.audio.contribution.ContributionBackend
 import com.tiago.androidassistant.audio.contribution.ContributionBatch
 import com.tiago.androidassistant.audio.contribution.ContributionDeleteResult
 import com.tiago.androidassistant.audio.contribution.ContributionDeviceInfo
+import com.tiago.androidassistant.audio.contribution.ContributionFirebaseConfig
 import com.tiago.androidassistant.audio.contribution.ContributionPreferencesState
 import com.tiago.androidassistant.audio.contribution.ContributionReceipt
 import com.tiago.androidassistant.audio.contribution.ContributionRecorder
 import com.tiago.androidassistant.audio.contribution.ContributionUploadResult
+import com.tiago.androidassistant.audio.contribution.FirebaseContributionCaller
+import com.tiago.androidassistant.audio.contribution.FirebaseContributionGateway
+import com.tiago.androidassistant.audio.contribution.SignedUrlOkHttpUploader
 import com.tiago.androidassistant.data.ContributionPreferencesRepository
 import com.tiago.androidassistant.data.settingsDataStore
 import java.text.SimpleDateFormat
@@ -26,17 +29,33 @@ import java.util.TimeZone
 
 /**
  * Implementação Android do piloto (ADR 0035): DataStore próprio no mesmo arquivo de Configurações,
- * captura pelo AudioCapture (mesmo caminho do KWS), reprodução local do clipe e upload HTTPS
- * anônimo pelo [AppContainer.contributionUploader] (endpoint configurável/injetável, sem segredo).
+ * captura pelo AudioCapture (mesmo caminho do KWS), reprodução local do clipe e envio Firebase
+ * (Auth anônimo + App Check + Functions callables em `southamerica-east1` + PUT OkHttp na URL V4
+ * assinada). Firebase só inicializa no primeiro envio/exclusão e só com configuração completa.
  */
 internal class AndroidContributionBackend(context: Context) : ContributionBackend {
     private val app = context.applicationContext
-    private val container = AppContainer.get(app)
     private val prefs = ContributionPreferencesRepository(app.settingsDataStore)
     private val recorderLazy = lazy { ContributionRecorder(app) }
     private val playerLazy = lazy { AndroidClipPlayer() }
+    private val firebaseConfig = ContributionFirebaseConfig(
+        projectId = BuildConfig.VOICE_FIREBASE_PROJECT_ID,
+        applicationId = BuildConfig.VOICE_FIREBASE_APPLICATION_ID,
+        apiKey = BuildConfig.VOICE_FIREBASE_API_KEY,
+        gcmSenderId = BuildConfig.VOICE_FIREBASE_GCM_SENDER_ID,
+        storageBucket = BuildConfig.VOICE_FIREBASE_STORAGE_BUCKET,
+        region = BuildConfig.VOICE_FIREBASE_REGION,
+        inviteCode = BuildConfig.VOICE_CONTRIBUTION_INVITE,
+    )
+    private val gatewayLazy = lazy {
+        FirebaseContributionGateway(
+            config = firebaseConfig,
+            caller = FirebaseContributionCaller(app, firebaseConfig),
+            uploader = SignedUrlOkHttpUploader(),
+        )
+    }
 
-    override val configured: Boolean get() = container.contributionUploader.configured
+    override val configured: Boolean get() = firebaseConfig.configured
 
     override suspend fun readState(): ContributionPreferencesState {
         val state = prefs.read()
@@ -90,10 +109,10 @@ internal class AndroidContributionBackend(context: Context) : ContributionBacken
     }
 
     override suspend fun upload(batch: ContributionBatch, onProgress: (Float) -> Unit): ContributionUploadResult =
-        container.contributionUploader.upload(batch, onProgress)
+        gatewayLazy.value.upload(batch, onProgress)
 
     override suspend fun deleteReceipt(receipt: ContributionReceipt): ContributionDeleteResult =
-        container.contributionUploader.delete(receipt.batchId, receipt.deleteToken)
+        gatewayLazy.value.delete(receipt.batchId, receipt.deleteToken)
 
     override fun release() {
         if (recorderLazy.isInitialized()) runCatching { recorderLazy.value.release() }

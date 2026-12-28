@@ -21,8 +21,20 @@ fun sentryProperty(env: String, local: String): String =
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+fun voiceFirebaseProperty(gradle: String, env: String, local: String): String =
+    providers.gradleProperty(gradle).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv(env)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProperties.getProperty(local)?.trim().orEmpty()
+
 val sentryDsn = sentryProperty("SENTRY_DSN", "sentry.dsn")
 val sentryEnvironmentOverride = sentryProperty("SENTRY_ENVIRONMENT", "sentry.environment")
+val voiceFirebaseProjectId = voiceFirebaseProperty("voiceFirebaseProjectId", "VOICE_FIREBASE_PROJECT_ID", "voice.firebase.projectId")
+val voiceFirebaseApplicationId = voiceFirebaseProperty("voiceFirebaseApplicationId", "VOICE_FIREBASE_APPLICATION_ID", "voice.firebase.applicationId")
+val voiceFirebaseApiKey = voiceFirebaseProperty("voiceFirebaseApiKey", "VOICE_FIREBASE_API_KEY", "voice.firebase.apiKey")
+// Número do projeto Google Cloud (gcm_defaultSenderId no google-services.json; Play Integrity usa como projectNumber).
+val voiceFirebaseGcmSenderId = voiceFirebaseProperty("voiceFirebaseGcmSenderId", "VOICE_FIREBASE_GCM_SENDER_ID", "voice.firebase.gcmSenderId")
+val voiceFirebaseStorageBucket = voiceFirebaseProperty("voiceFirebaseStorageBucket", "VOICE_FIREBASE_STORAGE_BUCKET", "voice.firebase.storageBucket")
+val voiceFirebaseRegion = voiceFirebaseProperty("voiceFirebaseRegion", "VOICE_FIREBASE_REGION", "voice.firebase.region").ifEmpty { "southamerica-east1" }
 
 android {
     namespace = "com.tiago.androidassistant"
@@ -69,13 +81,16 @@ android {
         }
 
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
-        // Piloto de crowdsourcing (ADR 0035 §7): endpoint HTTPS configurável por
-        // -PvoiceContributionUrl=... ou env VOICE_CONTRIBUTION_URL; vazio = desligado no build.
-        // É uma URL pública de upload (sem segredo); não fica hardcoded no repositório.
-        val voiceContributionUrl = providers.gradleProperty("voiceContributionUrl").orNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: System.getenv("VOICE_CONTRIBUTION_URL")?.trim().orEmpty()
-        buildConfigField("String", "VOICE_CONTRIBUTION_URL", buildConfigString(voiceContributionUrl))
-        // Convite opcional do piloto (não secreto, rotacionável no servidor): vazio = sem header.
+        // Piloto de crowdsourcing (ADR 0035): configuração pública do Firebase Auth/App Check/Functions
+        // injetada no build (Gradle property, env ou local.properties), sem google-services.json
+        // obrigatório e sem segredo de servidor. Tudo vazio/incompleto = recurso oculto no build.
+        buildConfigField("String", "VOICE_FIREBASE_PROJECT_ID", buildConfigString(voiceFirebaseProjectId))
+        buildConfigField("String", "VOICE_FIREBASE_APPLICATION_ID", buildConfigString(voiceFirebaseApplicationId))
+        buildConfigField("String", "VOICE_FIREBASE_API_KEY", buildConfigString(voiceFirebaseApiKey))
+        buildConfigField("String", "VOICE_FIREBASE_GCM_SENDER_ID", buildConfigString(voiceFirebaseGcmSenderId))
+        buildConfigField("String", "VOICE_FIREBASE_STORAGE_BUCKET", buildConfigString(voiceFirebaseStorageBucket))
+        buildConfigField("String", "VOICE_FIREBASE_REGION", buildConfigString(voiceFirebaseRegion))
+        // Convite opcional do piloto (não secreto, rotacionável no servidor): vazio = omitido no prepare.
         val voiceContributionInvite = providers.gradleProperty("voiceContributionInvite").orNull?.trim()?.takeIf { it.isNotEmpty() }
             ?: System.getenv("VOICE_CONTRIBUTION_INVITE")?.trim().orEmpty()
         buildConfigField("String", "VOICE_CONTRIBUTION_INVITE", buildConfigString(voiceContributionInvite))
@@ -224,9 +239,17 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.navigation.compose)
+    // Firebase Auth 25 declara fragment 1.1.0; sobe para a versão compatível com Activity 1.9/lint.
+    implementation(libs.androidx.fragment)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    // Firebase do piloto de voz (ADR 0035): sem firebase-storage (upload é PUT OkHttp na URL V4).
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.appcheck.playintegrity)
+    implementation(libs.firebase.functions)
+    debugImplementation(libs.firebase.appcheck.debug)
     implementation(libs.androidx.datastore.preferences)
     // sherpa-onnx (STT/VAD on-device). Não publicado no Maven Central: AAR do release, variante
     // com ONNX Runtime 1.28.2 linkado estático no JNI do sherpa (único ORT do APK):

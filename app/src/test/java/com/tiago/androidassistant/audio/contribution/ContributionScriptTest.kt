@@ -54,7 +54,7 @@ class ContributionScriptTest {
     fun `defaults centralizados sao CC0 e audio bruto privado`() {
         assertEquals("CC0-1.0", ContributionPolicy.LICENSE)
         assertEquals("private", ContributionPolicy.RAW_AUDIO)
-        assertEquals("piloto-2026-12-26-v1", ContributionPolicy.CONSENT_VERSION)
+        assertEquals("piloto-2026-12-28-v2", ContributionPolicy.CONSENT_VERSION)
         assertEquals(16_000, ContributionPolicy.SAMPLE_RATE_HZ)
         assertEquals(8 * 1024 * 1024, ContributionPolicy.MAX_ZIP_BYTES)
     }

@@ -1,55 +1,115 @@
-# ADR 0035 — Crowdsourcing de voz "oi, Lume": piloto opt-in, backend próprio e dados privados
+# ADR 0035 — Crowdsourcing de voz "oi, Lume": piloto opt-in, Firebase Blaze e dados privados
 
-- **Status:** em andamento — **PR #103 (app + PR C) com revisão do lead Lume aplicada** no branch
-  `openchamber/crowdsourcing-75`: página opt-in em Configurações › Sobre ("Ajude a melhorar o
-  “oi, Lume”"), oculta quando `VOICE_CONTRIBUTION_URL` está vazio; consentimento versionado com
-  manifesto enumerado, retenção explícita e link da política; sessão guiada, validação local
-  (nível/clipping/duração/VAD), ZIP + manifesto técnico pseudonimizado (sem dados pessoais diretos:
-  nome, e-mail, conta, localização, IP), upload HTTPS sem conta/IP fora do lote
-  configurável, Wi-Fi-only, recibos com `batch_id` completo/cópia e exclusão pelo app; acessibilidade
-  (rejeição em região viva/heading, medidor rotulado, headings de revisão/envio); docs/legal v1.3 +
-  `.html`, `docs/play-store/README.md` e `tools/wakeword/DATA_SOURCES.md` atualizados. Testes JVM,
-  guardrail, previews/prints (Creme/Maré) e U-21/U-22 no emulador API 37 verdes; A32 e validação com
-  áudio real `verificar`. Fase 1 aprovada pelo lead em 26/12/2026 com os defaults recomendados
-  (CC0, áudio bruto privado, backend próprio atrás do NPM). **Pendente:** cartões do usuário
-  (seção 14 — condicionais), backend/ingestão (PR #104, outro owner), publicação manual no Play
-  Console (Data Safety + URL da política) e validação em aparelho.
-- **Registrado em:** 26/12/2026
+- **Status:** em andamento — **PR #103 (app + legal/PR C) migrado para Firebase Blaze** no branch
+  `openchamber/crowdsourcing-75`, com revisão do lead Lume aplicada e **nova revisão única final
+  pendente**. Página opt-in em Configurações › Sobre ("Ajude a melhorar o “oi, Lume”"), oculta sem
+  configuração Firebase completa; consentimento **`piloto-2026-12-28-v2`**, política **v1.4** +
+  `.html` regenerado, sessão guiada, validação local, ZIP + manifesto técnico pseudonimizado,
+  upload Firebase (Auth anônimo + App Check/Play Integrity + Functions `prepare`/`complete`/`delete`
+  em `southamerica-east1` + PUT OkHttp na URL V4 assinada), recibos com `batch_id` completo/cópia e
+  exclusão. Testes JVM, guardrail, previews/prints e U-21/U-22 no emulador API 37; A32/faixa interna
+  e projeto Firebase real `verificar`.
+- **Decisões fechadas em 28/12/2026:** licença **CC0 1.0** nos lotes aceitos; **áudio bruto privado
+  e NÃO publicado**; backend **Firebase Blaze** (Storage + Auth anônimo + App Check/Play Integrity +
+  Firestore + Functions + Logging, região **`southamerica-east1`**), com ciência de billing/cartão do
+  Google Cloud pelo usuário; **PR #104 (endpoint HTTPS próprio/NPM/Cloudflare/Tailscale) fechado
+  como superado**, preservado como referência histórica; convite opcional desligado por padrão
+  (campo `invite` do `prepare`, não mais header HTTP); `schema_version=1`.
+- **Pendências:** conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (owner B) e o backend
+  Firebase no branch `openchamber/crowdsourcing-75-firebase`; projeto/ID Firebase real e billing
+  ainda a entregar pelo usuário; passos manuais da Play Console (publicar política v1.4/URL, Data
+  Safety, Play Integrity/faixa interna, SHA-256 do Play App Signing, e-mail/site/política);
+  validação real no A32 via faixa interna (release-smoke com sideload não passa no App Check);
+  revisão única final do Lume antes do merge. Nada de áudio/dado privado no repo/PR/issue/log.
+- **Registrado em:** 26/12/2026 (emenda Firebase em 28/12/2026)
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
   voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6)
 - **Relacionado:** [ADR 0027](0027-wake-word-oi-lume-microwakeword.md) (wake word microWakeWord,
   dados e licenças), [ADR 0014](0014-https-rede.md) (HTTPS obrigatório em release), [ADR 0034](0034-configuracoes-hub-e-escuta.md)
   (Configurações em hub + páginas), [ADR 0002](0002-segredos-identidade.md) (segredos e privacidade),
   [ADR 0018](0018-sentry.md) (sem áudio em Sentry/logs)
-- **Numeração:** 0033 está reservado ao PR #100 (ainda aberto); 0034 é o Configurações (na `main`);
-  este é o 0035.
 - **Evidências (código e docs atuais):** [AudioCapture.kt](../../app/src/main/java/com/tiago/androidassistant/audio/AudioCapture.kt)
-  (`AudioRecord` 16 kHz mono PCM16 e fan-out), [MicroWakeWord.kt](../../app/src/main/java/com/tiago/androidassistant/audio/wake/MicroWakeWord.kt)
-  (`MwwConfig`, modelo v3), [SettingsScreen.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsScreen.kt),
+  (`AudioRecord` 16 kHz mono PCM16 e fan-out), [MicroWakeWord.kt](../../app/src/main/java/com/tiago/androidassistant/audio/wake/MicroWakeWord.kt),
+  [SettingsScreen.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsScreen.kt),
   [SettingsPages.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsPages.kt),
   [SettingsViewModel.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsViewModel.kt),
   [SettingsModels.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsModels.kt),
-  [SettingsRepository.kt](../../app/src/main/java/com/tiago/androidassistant/data/SettingsRepository.kt),
-  [docs/legal/privacy-policy.md](../legal/privacy-policy.md),
-  [docs/play-store/README.md](../play-store/README.md),
-  [tools/wakeword/DATA_SOURCES.md](../../tools/wakeword/DATA_SOURCES.md),
-  [docs/decisions/0034-configuracoes-hub-e-escuta.md](0034-configuracoes-hub-e-escuta.md),
-  [ContributionModels.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionModels.kt)
-  (política centralizada, roteiro, portas e modelos), [ContributionAnalyzer.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionAnalyzer.kt)
-  (validação local/VAD), [ContributionManifest.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionManifest.kt),
+  [ContributionModels.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionModels.kt),
+  [ContributionAnalyzer.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionAnalyzer.kt),
+  [ContributionManifest.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionManifest.kt),
   [ContributionZip.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionZip.kt),
-  [ContributionUploader.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionUploader.kt),
+  [ContributionFirebaseProtocol.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionFirebaseProtocol.kt),
+  [FirebaseContributionCaller.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/FirebaseContributionCaller.kt),
+  [ContributionSignedUrlUploader.kt](../../app/src/main/java/com/tiago/androidassistant/audio/contribution/ContributionSignedUrlUploader.kt),
   [ContributionPreferences.kt](../../app/src/main/java/com/tiago/androidassistant/data/ContributionPreferences.kt),
   [AndroidContributionBackend.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/AndroidContributionBackend.kt),
   [VoiceContributionPage.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/VoiceContributionPage.kt),
   [VoiceContributionState.kt](../../app/src/main/java/com/tiago/androidassistant/ui/settings/VoiceContributionState.kt),
   [strings_contribution.xml](../../app/src/main/res/values/strings_contribution.xml),
+  [docs/legal/privacy-policy.md](../legal/privacy-policy.md),
+  [docs/play-store/README.md](../play-store/README.md),
+  [tools/wakeword/DATA_SOURCES.md](../../tools/wakeword/DATA_SOURCES.md),
   [docs/design/crowdsourcing.md](../design/crowdsourcing.md), testes
   `ContributionScriptTest`, `ContributionAnalyzerTest`, `ContributionManifestTest`,
-  `ContributionZipTest`, `ContributionUploaderTest`, `ContributionPreferencesTest`,
-  `VoiceContributionViewModelTest`, `VoiceContributionDeviceTest` (U-21).
-  Infraestrutura do HA/NPM verificada só em leitura em 26/12/2026 (sem alterar servidor, sem copiar
-  segredos).
+  `ContributionZipTest`, `ContributionFirebaseGatewayTest`, `ContributionSignedUrlUploaderTest`,
+  `ContributionContractTest`, `ContributionPreferencesTest`, `VoiceContributionViewModelTest`,
+  `VoiceContributionDeviceTest` (U-21/U-22).
+
+## 0. Decisão final Firebase (emenda 28/12/2026 — substitui o backend próprio)
+
+- **Arquitetura:** projeto Firebase dedicado no **Blaze**; **Firebase Auth anônimo** (UID persistente
+  pseudônimo; servidor guarda só `contributor_id`/`owner_hmac` em HMAC, nunca UID cru nos metadados),
+  **App Check Play Integrity** em release (debug provider só em debug/emulador; token/secret fora do
+  git), **Cloud Functions 2nd gen** Python 3.12 em `southamerica-east1` (`prepareContribution`,
+  `completeContribution`, `deleteContribution`; retenção por função agendada), **Cloud Firestore**
+  Native em `southamerica-east1`, **Cloud Storage** dedicado em `southamerica-east1` (Uniform access,
+  PAP enforced, **sem soft delete**, sem versionamento/retention), **Cloud Logging** com retenção
+  curta, sem corpo/áudio/ZIP/token/URL assinada/convite, e logs de requisição do Cloud Run/Functions
+  com `remoteIp` excluídos/desativados; **PITR/backups de Firestore desligados** (sem áudio em
+  backup); billing/cartão do Google Cloud assumidos pelo usuário, alerta de orçamento (ex.: US$
+  5/mês) e guardrails de custo no backend.
+- **Contrato único do app (sem SDK Firebase Storage):** consentimento → `signInAnonymously`
+  preguiçoso (só após opt-in/consentimento, no primeiro envio) → App Check → `prepareContribution`
+  (região `southamerica-east1`; payload `batch_id`, `session_id`, `install_id`, `consent_version:
+  piloto-2026-12-28-v2`, `zip_size`, `zip_sha256`, `delete_token`, `invite` opcional) → PUT binário
+  do ZIP ≤ 8 MiB com o OkHttp existente na **URL V4 assinada** (headers exatos do servidor, sem
+  token Firebase; `x-goog-if-generation-match: 0` + `x-goog-content-length-range`; **HTTP 412 =
+  já enviado → chamar `completeContribution`**) → `completeContribution` (`batch_id`,
+  `delete_token`; valida ZIP/manifesto/WAV/VAD/hashes/dedupe e devolve recibo ecoando
+  `batch_id`/`delete_token`/estado) → recibo local; `deleteContribution` (`batch_id`,
+  `delete_token`) apaga áudio/anonimiza antes do snapshot ou devolve `SNAPSHOTTED`. Retry manual
+  reusa os mesmos IDs/token/ZIP/hash; `sha_mismatch`/upload incompleto (`UPLOAD_INCOMPLETE`) e
+  objeto ausente mantêm `pending_upload` e permitem reenviar o mesmo `batch_id`; `rejected`/`deleted`
+  devolvem `DUPLICATE`; erros de App Check enforcement sem details (`unauthenticated`/`permission
+  denied`) refazem o login anônimo uma vez e depois mostram falha `APP_CHECK`; `resource-exhausted`
+  por `max_instances` é retentável (`RATE_LIMITED`). Falhas do app: `APP_CHECK`, `UNAUTHENTICATED`,
+  `CONSENT_VERSION`, `BAD_REQUEST`, `BAD_MANIFEST`, `BAD_ZIP`, `BAD_AUDIO`, `UPLOAD_INCOMPLETE`
+  (além de `TOO_LARGE`, `RATE_LIMITED`, `INVITE_REQUIRED`, `DUPLICATE`, `UNAVAILABLE`, `SERVER`,
+  `TIMEOUT`, `NETWORK`, `PROTOCOL`, `FORBIDDEN`, `NOT_FOUND`), todas com string pt-BR.
+- **Build/ocultação:** sem `google-services.json` obrigatório; configuração pública injetada no
+  build via `BuildConfig`/Gradle property/env/local.properties (`voiceFirebaseProjectId`,
+  `voiceFirebaseApplicationId`, `voiceFirebaseApiKey`, `voiceFirebaseGcmSenderId`,
+  `voiceFirebaseStorageBucket`, `voiceFirebaseRegion` default `southamerica-east1`,
+  `voiceContributionInvite` opcional); qualquer
+  campo essencial vazio = `configured=false` e linha/página ocultas (CI/forks sem config). Firebase
+  inicializado manualmente com `FirebaseOptions` de forma preguiçosa; `ContributionAppCheck` tem
+  implementações debug (Debug provider, dependência só `debugImplementation`) e release (Play
+  Integrity). `okhttp` continua no PUT assinado e no resto do app; **sem `firebase-storage`**.
+- **Textos/legal:** `consent_version` v2 `piloto-2026-12-28-v2`; política **v1.4** + `.html`
+  (`build-html.py --check`); consentimento/strings citam Firebase/Google LLC como subprocessador e
+  componentes (Auth anônimo/UID, App Check/Play Integrity, Cloud Storage, Cloud Functions, Cloud
+  Firestore, Cloud Logging), região `southamerica-east1`, transferência internacional, UID anônimo
+  persistente pseudônimo ligado aos lotes (linguagem “pseudonimizado/sem dados diretos de
+  identidade”, não “sem dados pessoais” quando há UID), o que muda em “não recebe áudio” (conversa vs
+  contribuição opt-in) e “sem conta” (sem login/e-mail/senha, mas conta anônima Firebase), retenção
+  24 h/7 d/30 d/90 d pós-fim (teto de piloto 90 d → áudio ≤ 180 d do início), +90 d apaga usuários
+  anônimos do Auth e destrói/rotaciona HMAC do UID, manifesto sanitizado/índices HMAC/tombstones/
+  hashes 2 anos, backups/export local com a mesma purga, canal manual LGPD pós-snapshot (apaga áudio
+  bruto na nuvem/export local e exclui de snapshots futuros, sem “desaprendizado”), CC0 1.0 × áudio
+  bruto privado coerentes, Sentry sem áudio. Data Safety atualizado no `docs/play-store/README.md` e
+  §13; `PRIVACY_FACTS.md` do backend a conferir ao final.
+- **Histórico:** o backend próprio/NPM/Tailscale/Cloudflare e o PR #104 (fechado como superado)
+  permanecem apenas como referência nas seções marcadas como históricas abaixo.
 
 ## 1. Contexto e objetivo
 
@@ -63,11 +123,15 @@ mas piorou/estagnou os falsos aceites e não generaliza para vozes nunca vistas;
 
 Este ADR entrega a especificação executável do **piloto opt-in de crowdsourcing** (Fase 1 da #75):
 fluxo no app, consentimento, dados pedidos, validação local e no servidor, manifesto técnico
-pseudonimizado (sem dados pessoais diretos: nome, e-mail, conta, localização, IP),
+pseudonimizado (sem dados diretos de identidade no arquivo: nome, e-mail, conta, localização, IP),
 formato de lote, armazenamento/exclusão, splits, plano v6e, orçamento zero, abuso e critérios de
 aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 
-## 2. Viabilidade do backend (26/12/2026, leitura apenas)
+## 2. Viabilidade do backend (26/12/2026, leitura apenas — HISTÓRICO, superado pelo §0)
+
+> **Nota:** a comparação abaixo é histórica (backend próprio atrás do NPM com orçamento zero). A
+> decisão final de 28/12/2026 é o **Firebase Blaze** (§0); NPM/Tailscale/Cloudflare e o PR #104 não
+> são usados.
 
 ### Infraestrutura existente observada
 
@@ -117,36 +181,39 @@ aceite. O app, o backend e o Home Assistant **não** são alterados nesta fase.
 
 ## 3. Decisão proposta (resumo)
 
-1. **Opt-in explícito, desligado por padrão**, numa página própria em Configurações › **Sobre**
-   ("Ajude a melhorar o “oi, Lume”"), sem nenhum controle na tela principal (ADR 0034). A linha e a
-   página ficam **ocultas** quando `BuildConfig.VOICE_CONTRIBUTION_URL` está vazio (sem estado
-   "indisponível" e sem permitir opt-in/consentimento). Só envia quando o usuário toca **Enviar
-   contribuição**; sem envio automático, em background ou por WorkManager.
-2. **Sessão curta guiada (~30–45 s)**: 5 "oi, Lume" (3 perto ~30 cm + 2 a ~1 m), 5 negativas
+## 3. Decisão final (resumo)
+
+1. **Opt-in explícito, desligado por padrão**, na página própria em Configurações › **Sobre**
+   ("Ajude a melhorar o “oi, Lume”"), sem controle na tela principal (ADR 0034). Linha e página
+   ficam **ocultas** quando a configuração Firebase está incompleta (sem estado "indisponível" e
+   sem permitir opt-in/consentimento). Só envia quando o usuário toca **Enviar contribuição**; sem
+   envio automático, em background ou por WorkManager.
+2. **Sessão curta guiada (~30–45 s):** 5 "oi, Lume" (3 perto ~30 cm + 2 a ~1 m), 5 negativas
    parecidas ("lume", "volume", "oi, Luma", "oi, tudo bem", "liga a luz") e **opcional** 3 s de
-   ambiente/TV. Revisão antes de enviar (ouvir, regravar, apagar cada clipe).
-3. **Mesmo caminho de captura do KWS**: `AudioCapture` (`AudioRecord` 16 kHz mono PCM16) com a
-   tela aberta; WAV PCM16 16 kHz mono; nada de gravador do sistema. Microfone só durante a gravação
-   na tela (sem serviço em primeiro plano novo).
-4. **Validação local** de nível, clipping, duração e VAD antes de aceitar cada clipe; motivo legível
-   e "Gravar de novo".
-5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto técnico **pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP)**, envio **sem
-   conta** por HTTPS (o IP é usado só para segurança/limite de abuso, fora do lote), Wi-Fi-only por
-   opção (padrão ligado; desligar pede confirmação de dados móveis), upload só em primeiro plano.
-6. **Backend próprio atrás do NPM** (zero billing) com validação no servidor, hash/dedupe,
-   quarentena e moderação; dados privados fora do git; exclusão por lote antes do snapshot.
-7. **Defaults recomendados para o consentimento**: licença **CC0-1.0** dos lotes aceitos e **áudio
-   bruto privado** (não publicado; modelo/snapshot privados no piloto). Onde há escolha, ela entra
-   em cartão (seção 5).
-8. **Splits por contribuidor + aparelho + sessão** com held-out; **v6e** treinado/avaliado depois
-   do piloto; **orçamento zero** sem cartão.
+   ambiente/TV; revisão antes de enviar (ouvir, regravar, apagar cada clipe).
+3. **Mesmo caminho de captura do KWS:** `AudioCapture` (`AudioRecord` 16 kHz mono PCM16) com a
+   tela aberta; WAV PCM16 16 kHz mono; sem serviço em primeiro plano novo.
+4. **Validação local** de nível, clipping, duração e VAD antes de aceitar cada clipe; motivo
+   legível e "Gravar de novo".
+5. **Um lote = um ZIP** (`manifest.json` + `clips/*.wav`), manifesto técnico **pseudonimizado, sem
+   dados diretos de identidade no arquivo** (nome, e-mail, conta, localização, IP), ligado ao UID
+   anônimo persistente do Firebase Auth/HMAC no servidor; envio **com conta anônima Firebase**
+   (sem login/e-mail/senha), Wi-Fi-only por opção, upload só em primeiro plano.
+6. **Backend Firebase Blaze** (Auth anônimo + App Check/Play Integrity + Functions + Firestore +
+   Storage + Logging em `southamerica-east1`, billing/cartão cientes) com validação no servidor,
+   hash/dedupe, quarentena e moderação; dados privados fora do git; exclusão por lote antes do
+   snapshot e canal manual LGPD depois.
+7. **Licença e áudio fechados:** **CC0 1.0** nos lotes aceitos e **áudio bruto privado/não
+   publicado**; publicação futura de derivados é condicional e não prometida.
+8. **Splits por contribuidor (HMAC do UID) + sessão** com held-out; **v6e** treinado/avaliado
+   depois do piloto; orçamento em centavos (Blaze com alerta de orçamento, teto global e limites).
 
 ## 4. Fluxo no app (Configurações)
 
 Nova página `CONTRIBUTE` em Configurações (nome visível: "Ajude a melhorar o “oi, Lume”"),
 dentro do grupo existente **Sobre** (não há grupo "Lume" novo; a linha fica junto de "Sobre o
 Lume"), com selo de estado (`Desligado` / `Consentimento pendente` / `Pronto` / `Enviando…` /
-`Enviado`). **Quando `BuildConfig.VOICE_CONTRIBUTION_URL` está vazio (ou o backend injetado não
+`Enviado`). **Quando a configuração Firebase do build está incompleta (ou o backend injetado não
 está configurado), a linha do hub e a página ficam ocultas**: `SettingsViewModel` redireciona a
 rota `CONTRIBUTE` para o hub, ignora `open(CONTRIBUTE)`, `setContributionOptIn`/`acceptConsent` e
 `SettingsPageContent` não compõe a página; não há aviso "indisponível". **Sem** controles na tela
@@ -156,7 +223,7 @@ necessários e com preview.
 1. **Abertura:** explicação curta do que é, para que serve (melhorar a wake word "oi, Lume",
    experimental), que é voluntário e que nada é gravado/enviado sem consentimento. Chave de opt-in
    `voice_contribution_opt_in` (padrão `false`). Ligar não grava nem envia nada ainda.
-2. **Consentimento (versão `piloto-2026-12-26-v1`):** texto completo (seção 5) rolável, com
+2. **Consentimento (versão `piloto-2026-12-28-v2`):** texto completo (seção 5) rolável, com
    **Ler a política de privacidade** (link para `settings_about_privacy_url`, seção 5 em
    `strings_contribution.xml`), checkbox "Li e aceito contribuir com a minha voz" e botão
    **Aceitar e continuar**; guardar versão aceita e data no aparelho; revogar desliga o opt-in e
@@ -181,22 +248,29 @@ necessários e com preview.
    volta direto à revisão final ao usar o novo clipe; para o ambiente, idem) e **Apagar** o ambiente
    opcional; e **Enviar contribuição**. Opção **Enviar só no Wi-Fi** (padrão ligado); com ela
    desligada e rede móvel, confirmar "Enviar usando dados móveis?".
-6. **Envio (primeiro plano apenas):** gera no aparelho `batch_id`/`session_id` (UUID v4) e um
-   `delete_token` opaco (≥ 128 bits) **antes** da primeira tentativa; monta o ZIP e faz `POST`
-   HTTPS único; barra de progresso; cancelar durante o envio aborta o job (OkHttp incluso) e
-   mantém o rascunho. Sem reenvio oculto (`retryOnConnectionFailure=false`) nem repetição em
-   background; em erro/timeout, o retry manual **reutiliza os mesmos `batch_id`, `session_id`,
-   `delete_token`, ZIP e hash** (se o conteúdo dos clipes mudar, novos IDs são gerados). O token
-   vai no header `X-Delete-Token`; o backend #104 aceita/ecoa e responde `200` em retry idempotente
-   do mesmo lote/hash/token (o app aceita `200` ou `201` como sucesso). Sucesso: guardar localmente
-   o recibo (`batch_id` + `delete_token` + data) e apagar os WAVs/rascunho locais; mostrar
-   "Contribuição enviada" com data/hora, `batch_id` completo (copiável) e opção **Apagar
-   contribuição enviada**. Falha definitiva (4xx): mostrar motivo curto e permitir corrigir/regravar
-   (clipes continuam na revisão; um novo lote será gerado só se o conteúdo mudar).
-7. **Remover contribuições:** lista local dos recibos (sem PII) com `batch_id` completo,
-   **Copiar código** e **Apagar contribuição** → `DELETE` com o token; se o lote já entrou em
-   snapshot, explicar que não é mais possível apagá-lo do modelo/dataset publicado (seção 8).
-   Alternativa sem app: e-mail de privacidade com o `batch_id` (não é PII, mas identifica o lote).
+6. **Envio (primeiro plano apenas):** depois do opt-in/consentimento, no primeiro envio o app
+   inicializa o Firebase (config BuildConfig), instala o App Check (Play Integrity em release;
+   debug provider só em debug/emulador), faz `signInAnonymously` preguiçoso (UID persistente
+   pseudônimo; sem UI de login) e chama `prepareContribution` em `southamerica-east1` com
+   `batch_id`/`session_id`/`install_id` (UUIDs v4 gerados antes da 1ª tentativa),
+   `consent_version` v2, tamanho/SHA-256 do ZIP, `delete_token` (hex ≥128 bits) e `invite` opcional
+   (`VOICE_CONTRIBUTION_INVITE`, vazio = omite). Recebe uma URL V4 assinada de PUT (10 min,
+   `x-goog-if-generation-match: 0`, `x-goog-content-length-range: 0,8388608`) e envia o ZIP pelo
+   OkHttp existente (sem token Firebase, progresso/cancelamento, HTTPS, sem retry oculto). HTTP
+   **412** significa "já enviado" e o fluxo segue para `completeContribution` (`batch_id` +
+   `delete_token`), que valida e devolve o recibo ecoando `batch_id`/`delete_token`/estado; erro
+   transitório (`UPLOAD_INCOMPLETE`/`sha_mismatch`/objeto ausente) mantém o mesmo `batch_id` e o
+   retry manual reenvia o mesmo lote/ZIP/hash/token (se o conteúdo dos clipes mudar, novos IDs são
+   gerados). Sucesso: guardar localmente o recibo (`batch_id` + `delete_token` + data) e apagar os
+   WAVs/rascunho locais; mostrar "Contribuição enviada" com data/hora, `batch_id` completo
+   (copiável) e opção **Apagar contribuição**. Falhas mapeadas (`APP_CHECK`, `UNAUTHENTICATED`,
+   `CONSENT_VERSION`, `BAD_REQUEST`, `BAD_MANIFEST`, `BAD_ZIP`, `BAD_AUDIO`, `UPLOAD_INCOMPLETE`,
+   etc.) mostram motivo curto e mantêm os clipes na revisão.
+7. **Remover contribuições:** lista local dos recibos com `batch_id` completo, **Copiar código** e
+   **Apagar contribuição** → `deleteContribution` (`batch_id` + token); o servidor apaga áudio e
+   anonimiza antes do snapshot; se já entrou em snapshot (`SNAPSHOTTED`), o app explica o canal
+   manual de privacidade por e-mail com o `batch_id` (apaga áudio bruto na nuvem/export local e
+   exclui de snapshots futuros, sem “desaprender” modelo treinado).
 8. **Desligar opt-in:** para de oferecer a sessão; cancela **qualquer envio em andamento**
    (`contributionUploadJob` é cancelado, callbacks/progresso tardios são ignorados por geração e
    fase) e apaga rascunhos locais; não apaga recibos de lotes já enviados. Sem nova gravação até
@@ -212,73 +286,42 @@ com conta/Sentry/serial/Android ID, usado para rate limit/limite de abuso e spli
 (`batch_id`, `delete_token`, `submitted_at`) e o rascunho da sessão **em memória** no
 `ViewModel` (sobrevive à rotação e a erro/cancelamento de envio; persistir em
 `filesDir/contribute/draft` para sobreviver à morte do processo ficou pendente, §15).
-`allowBackup=false` já cobre o backup.
+`allowBackup=false` já cobre o backup; o SDK do Firebase Auth guarda o UID anônimo no
+armazenamento do app (limpar dados/reinstalar gera novo UID e perde os recibos locais).
 
 ## 5. Texto de consentimento (implementado; fonte de verdade em `strings_contribution.xml`)
 
-> **Contribuir com a sua voz para melhorar o “oi, Lume”** — versão `piloto-2026-12-26-v1`
->
-> Esta é uma contribuição **voluntária** para o piloto da wake word “oi, Lume” do Lume. Você pode
-> não participar; o app continua funcionando igual sem isto.
->
-> **O que será gravado:** 5 falas de “oi, Lume” (3 perto do celular e 2 a cerca de 1 metro), 5
-> frases parecidas (“lume”, “volume”, “oi, Luma”, “oi, tudo bem”, “liga a luz”) e, se você quiser,
-> 3 segundos de som do ambiente/TV. O áudio será capturado pelo mesmo microfone do app, em 16 kHz
-> mono, com a tela aberta. Você revisa cada trecho antes de enviar. É só a **sua própria voz**,
-> você tem 18 anos ou mais, e não deve haver outras pessoas falando nem dados pessoais nas gravações.
->
-> **O que será enviado:** um arquivo compactado (ZIP) com os 10 clipes obrigatórios (5 “oi, Lume” e
-> 5 frases parecidas) e, se você quiser, 1 clipe de ambiente de 3 segundos; junto vai um manifesto
-> técnico **pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP)**:
-> `batch_id`, `session_id` e `install_id` (UUIDs aleatórios; o
-> `install_id` fica persistente no aparelho e é usado para limite de abuso e divisão em conjuntos
-> de treino/teste), versão do app, nome/hash do modelo da wake word, modelo do aparelho e versão da
-> API Android, versão e data/hora do consentimento aceito, e métricas/hashes de cada clipe
-> (duração, nível, clipping, VAD e SHA-256). Não vão nome, e-mail, conta, localização, contatos,
-> identificador de publicidade, número de série nem IP no manifesto.
->
-> **Para que serve:** treinar e avaliar o modelo local de detecção de “oi, Lume” e reduzir falsos
-> disparos.
->
-> **Conta, envio e IP:** o envio não exige conta nem login e usa HTTPS. O servidor do
-> desenvolvedor do Lume (Tiago Almeida Santos, contato `home.assistant@tieuil.com.br`) pode
-> processar o seu endereço IP apenas para segurança e limite de abuso; ele não é gravado no lote
-> nem no manifesto.
->
-> **Onde e por quanto tempo:** os lotes vão para o servidor do desenvolvedor do Lume, ficam em
-> área privada e passam por validação automática, quarentena e revisão antes de entrar em um
-> conjunto de dados. O áudio bruto não é publicado. Lotes rejeitados são apagados em até 7 dias;
-> itens em quarentena sem moderação concluída em até 30 dias; recepção incompleta em até 24 horas.
-> Todo o áudio (inclusive quarentena, lotes aceitos e snapshots) é removido em até 90 dias após o
-> fim do piloto; o snapshot é congelado nos metadados/índices e não guarda áudio além disso. Depois
-> do cleanup ficam por até 2 anos (tombstones por 2 anos da exclusão) o manifesto sanitizado, o
-> índice de snapshot pseudonimizado (HMAC, sem install_id/session_id cru, aparelho ou data do
-> consentimento), tombstones com batch_id/hashes/datas e hashes de dedupe, e então são removidos;
-> backups privados seguem a mesma retenção (áudio só até 90 dias pós-piloto; metadados até 2 anos).
-> Os lotes aceitos recebem a licença **CC0 1.0** (domínio público), caso haja publicação futura de
-> dataset ou modelo; o código do app continua Apache-2.0. Hoje o áudio bruto não é publicado e uma
-> publicação futura só ocorrerá depois de resolvidas as pendências de licença das fontes já usadas
-> no treino.
->
-> **Seus direitos:** você pode apagar uma contribuição pelo próprio app (ou pedir por e-mail com o
-> código do lote) **enquanto ela não tiver entrado em um snapshot do dataset** (o snapshot é
-> versionado e imutável nos metadados/índices). Ao apagar, o lote sai do servidor e `install_id`, `session_id`, modelo do
-> aparelho e API são anonimizados, mantendo apenas `batch_id`, hash do token, hashes e datas.
-> Depois do snapshot ou de publicação/treino, não é possível “desaprender” uma voz específica de
-> um dataset ou modelo já publicados. Você pode revogar o consentimento e desligar a opção a
-> qualquer momento; isso vale para o futuro. Detalhes na Política de Privacidade (versão 1.3,
-> seção sobre contribuição de voz).
->
-> **Privacidade e segurança:** o áudio da contribuição não vai ao Sentry nem a logs; o app não
-> grava em segundo plano e só envia quando você toca em “Enviar contribuição”.
->
-> `[ ] Li e aceito contribuir com a minha voz nos termos acima.`
+## 5. Texto de consentimento (versão `piloto-2026-12-28-v2`)
 
-O texto final é o de `strings_contribution.xml` (`contribution_consent_body`), com a ação **Ler a
-política de privacidade** no cartão apontando para `settings_about_privacy_url` (a política v1.3
-está publicada neste mesmo PR #103). As escolhas alternativas dos cartões (seção 14) exigem nova
-versão do consentimento e da política antes de qualquer mudança (ex.: áudio bruto público).
-Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete dataset/modelo abertos.
+Fonte de verdade: `strings_contribution.xml` (`contribution_consent_body`), mostrado no cartão
+**Consentimento** com o link **Ler a política de privacidade** (política v1.4). O aceite da versão
+anterior (`piloto-2026-12-26-v1`) é inválido e pede novo consentimento. Pontos obrigatórios do
+texto v2:
+
+- contribuição voluntária, 18+, só a própria voz, 10 clipes obrigatórios + ambiente opcional;
+- **Firebase/Google LLC como subprocessador/operador** e componentes **Auth anônimo (UID), App
+  Check/Play Integrity, Cloud Storage, Cloud Functions, Cloud Firestore e Cloud Logging**; região
+  **`southamerica-east1`** (Storage/Functions/Firestore) e **transferência internacional** inerente
+  aos serviços globais do Google (termos/SCCs do Google Cloud);
+- manifesto técnico **pseudonimizado, sem dados diretos de identidade no arquivo** (nome, e-mail,
+  conta, localização, IP), enumerando `batch_id`/`session_id`/`install_id`, versão/app, wake
+  model/hash, aparelho sanitizado/API, consentimento e métricas/hashes; o **UID anônimo persistente
+  do Auth** é identificador pseudônimo ligado aos lotes (HMAC no servidor; não vai no manifesto/export);
+- explicar o que muda em **“não recebe áudio”** (conversa continua no aparelho/servidor do usuário;
+  contribuição opt-in vai ao Firebase/Google em nome do desenvolvedor e é acessada pelo backend) e
+  **“sem conta”** (sem login/e-mail/senha; conta anônima Firebase criada só no primeiro envio; UID
+  persistente; limpar dados/reinstalar gera novo UID e perde recibos locais);
+- **CC0 1.0** nos lotes aceitos, **áudio bruto privado/não publicado**, publicação futura de
+  derivados condicional sem prometer dataset/modelo abertos;
+- retenção: incompleto 24 h; rejeitado 7 d; quarentena 30 d; **todo áudio** 90 d pós-fim do piloto
+  (teto de 90 d → ≤180 d do início); +90 d apaga usuários anônimos do Auth e destrói/rotaciona o
+  HMAC do UID; manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe 2 anos pós-piloto
+  (tombstones 2 anos da exclusão); backups/export local com a mesma purga; GCS sem soft delete/
+  versionamento, Firestore sem PITR, logs sem corpo/áudio/token/URL/convite e `remoteIp` excluído/
+  desativado; Google/Firebase processa metadados de conexão;
+- direitos: apagar pelo app antes do snapshot; **depois do snapshot**, canal manual por e-mail com
+  `batch_id` apaga o áudio bruto (nuvem/export local) e exclui de snapshots futuros, sem
+  “desaprendizado” de modelo treinado; revogar consentimento; Sentry continua sem áudio.
 
 ## 6. Dados pedidos na sessão
 
@@ -338,10 +381,10 @@ Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete datas
   "session_id": "c0a8012e-1b2c-4d3e-8f4a-5b6c7d8e9f00",
   "install_id": "0d6f8a2c-3b4e-4f5a-9c6d-7e8f9a0b1c2d",
   "consent": {
-    "version": "piloto-2026-12-26-v1",
+    "version": "piloto-2026-12-28-v2",
     "license": "CC0-1.0",
     "raw_audio": "private",
-    "accepted_at": "2026-12-26T18:00:00Z"
+    "accepted_at": "2026-12-28T18:00:00Z"
   },
   "app": { "version_name": "0.1.7", "version_code": 107 },
   "wake_model": {
@@ -422,41 +465,58 @@ Os defaults atuais são CC0 + áudio bruto privado, e o texto não promete datas
   `n3_oiluma` e `n4_oitudobem` devem ser migrados no servidor para `p4_meter`/`p5_meter`
   (`condition: "one_meter"`), `n3_luma` e `n4_tudobem`; qualquer lote com IDs fora da tabela do
   §6 é `BAD_MANIFEST`.
-- O app **não** embute chave de API nem segredo; o convite opcional do piloto (só antiabuso,
-  rotacionável no servidor e não secreto) vai no header `X-Pilot-Invite` quando configurado no
-  build por `VOICE_CONTRIBUTION_INVITE` (`-PvoiceContributionInvite=...` ou env), **vazio/desligado
-  por padrão**.
-- No app, a URL base do endpoint é configurável no build por `-PvoiceContributionUrl=...` ou
-  variável `VOICE_CONTRIBUTION_URL` (`BuildConfig.VOICE_CONTRIBUTION_URL`, vazio = linha/página
-  ocultas); é injetável em testes/previews por `TestHooks.contributionUploader`/backend fake.
-  O `ContributionUploader` rejeita `http://` em release (ADR 0014), não segue redirects, não loga
-  corpo/cabeçalhos, tem `retryOnConnectionFailure=false` (sem reenvio oculto) e envia
-  `X-Delete-Token` (token gerado no app) no POST; retry manual reusa o mesmo lote/ZIP/hash/token e
-  aceita `200` ou `201` como sucesso.
+- O app não embute segredo de servidor; a configuração Firebase pública vem do build
+  (`VOICE_FIREBASE_PROJECT_ID`, `APPLICATION_ID`, `API_KEY`, `GCM_SENDER_ID`, `STORAGE_BUCKET`,
+  `REGION`, `VOICE_CONTRIBUTION_INVITE` opcional; sem `google-services.json` obrigatório). Config incompleta =
+  linha/página ocultas. O convite opcional (não secreto, rotacionável) vai como campo `invite` no
+  payload de `prepareContribution` (vazio = omitido), não em header HTTP; `delete_token` vai nos
+  payloads dos callables e só o SHA-256 fica no servidor. `consent.version` é
+  `piloto-2026-12-28-v2`; `schema_version` continua 1; SHA-256 do ZIP é enviado no `prepare` para
+  idempotência/dedupe.
 
-### Endpoint (contrato; implementação fora desta fase)
+### Contrato Firebase (callables + URL assinada; fonte detalhada em `tools/voice-pilot-firebase/DESIGN.md`)
 
-- `POST /v1/voice-contributions` (HTTPS, `Content-Type: application/zip`, corpo = ZIP, ≤ 8 MB,
-  timeouts 10 s conexão / 30 s total; headers opcionais `X-Delete-Token` (token opaco ≥ 128 bits
-  gerado no app; reusado no retry) e `X-Pilot-Invite`): responde `201` (ou `200` em retry
-  idempotente do mesmo lote/hash/token, ecoando `batch_id`/`delete_token`)
-  `{"batch_id": "...", "delete_token": "..."}` (só o hash do token fica no servidor) ou
-  `4xx {"error": "código curto"}` (`TOO_LARGE`, `BAD_ZIP`, `BAD_MANIFEST`, `BAD_AUDIO`,
-  `DUPLICATE`, `RATE_LIMITED`, `CONSENT_VERSION`, `INVITE_REQUIRED`, `UNAVAILABLE`).
-- `DELETE /v1/voice-contributions/{batch_id}` com `Authorization: Bearer <delete_token>`: apaga o
-  lote (áudio e manifesto) se ainda não estiver em snapshot; `204`; `409 SNAPSHOTTED` depois.
-- `GET /healthz` (sem detalhes internos). **Sem** endpoint de leitura/listagem pública, sem
-  cookies, sem redirect para outro host, sem `Server`/stack trace nas respostas.
-- Sem CORS (app nativo); `Cache-Control: no-store`; limite de requisições: 10 envios/dia por
-  `install_id`, 20/hora e 100/dia por IP (janela em memória, sem persistir IP), teto global do
-  piloto (ex.: 200 contribuições) com `503` explicativo. O envio não exige conta/login; o IP é
-  processado transitoriamente só para segurança/limite de abuso e fica **fora do lote/manifesto**;
-  o registro de acesso do NPM fica desativado ou com retenção curta, e o backend não persiste IP
-  nos metadados. A Cloudflare pode processar metadados de conexão e atuar como proxy reverso/TLS;
-  se o túnel for escolhido, a política e o Data Safety serão atualizados e será avaliado TLS ponta
-  a ponta ou Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare
-  não recebe o conteúdo.
-- TLS termina no NPM (wildcard existente); o serviço só escuta na rede interna dos containers.
+- **`prepareContribution`** (`southamerica-east1`, Auth anônimo + App Check): recebe `batch_id`,
+  `session_id`, `install_id`, `consent_version`, `zip_size`, `zip_sha256`, `delete_token` e
+  `invite` opcional; valida formato/consentimento/convite/rate limit/teto global/idempotência.
+  Devolve `pending_upload` com `upload = {method:"PUT", url: <V4 assinada 10 min>, headers
+  (Content-Type application/zip; x-goog-if-generation-match: 0; x-goog-content-length-range:
+  0,8388608), expires_at}`; para lote já em quarentena/aprovado com mesmo owner/token/hash,
+  devolve recibo `{batch_id, delete_token, state, received_at, idempotent:true}` sem reabrir upload.
+  Mesmo `batch_id` com token/hash/tamanho diferente, `rejected`/`deleted` ou `zip_sha256` já indexado
+  em outro lote → `ALREADY_EXISTS`/`DUPLICATE`; ZIP > 8 MiB → `TOO_LARGE`.
+- **PUT do ZIP:** OkHttp existente direto na URL V4 assinada, sem `Authorization`/token Firebase,
+  corpo binário `application/zip` ≤ 8 MiB, headers exatos do `upload.headers`, progresso e
+  cancelamento em primeiro plano, timeout 30 s, HTTPS obrigatório, sem redirects/retry oculto.
+  HTTP 412 = objeto já existe (`if-generation-match: 0`) → seguir para `completeContribution`.
+- **`completeContribution`:** recebe `batch_id` e `delete_token`; confere Auth/App Check,
+  propriedade/HMAC, token hash em tempo constante e estado. Em `quarantine`/`approved` devolve o
+  recibo idempotente `{batch_id, delete_token, state, reason, received_at, idempotent}`; em
+  `pending_upload` baixa o objeto fixando a geração, verifica SHA-256/tamanho, valida ZIP/manifesto/
+  WAV/VAD/métricas/hashes/dedupe, move para `quarantine/` e transaciona no Firestore, devolvendo
+  recibo; objeto ausente/tamanho/`sha_mismatch` mantêm `pending_upload`, apagam o objeto inválido e
+  devolvem `UPLOAD_INCOMPLETE` retentável (o app reenvia o mesmo `batch_id`); conteúdo inválido →
+  `rejected` + `BAD_ZIP`/`BAD_MANIFEST`/`BAD_AUDIO`/`CONSENT_VERSION`; duplicata → `DUPLICATE`.
+- **`deleteContribution`:** recebe `batch_id` + `delete_token`; Auth/App Check obrigatórios; token é
+  prova de propriedade (funciona mesmo após reinstalação/novo UID); apaga o objeto de áudio e
+  anonimiza `install_id`/`session_id`/`device_model`/`android_api`/`owner_hmac` (guardando só
+  `batch_id`, hash do token, hashes, `consent_version/license` e timestamps) antes do snapshot;
+  `SNAPSHOTTED` (`FAILED_PRECONDITION`) depois do snapshot; `FORBIDDEN` para token errado,
+  `NOT_FOUND` para lote inexistente/tombstone expirado; retry em `deleted` com token correto é
+  sucesso idempotente.
+- **Erros e app:** o app mapeia `details.error` (e o código HttpsError como reserva) para
+  `UploadFailureKind`: `APP_CHECK`, `UNAUTHENTICATED`, `CONSENT_VERSION`, `BAD_REQUEST`,
+  `BAD_MANIFEST`, `BAD_ZIP`, `BAD_AUDIO`, `UPLOAD_INCOMPLETE`, `TOO_LARGE`, `RATE_LIMITED`,
+  `INVITE_REQUIRED`, `DUPLICATE`, `UNAVAILABLE`, `SERVER`, `TIMEOUT`, `NETWORK`, `PROTOCOL`,
+  `FORBIDDEN`, `NOT_FOUND`; `delete` também trata `SNAPSHOTTED`. Enforcement de App Check sem
+  `details` (`unauthenticated`/`permission denied`) refaz o login anônimo uma vez e depois mostra
+  `APP_CHECK` (sem loop); `resource-exhausted`/429 sem details é retentável (`RATE_LIMITED`).
+- **Play Integrity/testes:** release só aceita build instalado pela Play com SHA-256 do **Play App
+  Signing** registrado no Firebase/App Check e Play Integrity API vinculada ao mesmo projeto Google
+  Cloud; debug/emulador usa Debug provider com debug token em secret/allowlist fora do git (nunca
+  no APK release). `release-smoke` com sideload **não passa** no App Check e não depende do fluxo
+  real; smoke real no A32 só pela faixa de teste interno da Play. Testes JVM/emulador usam fakes
+  (`ContributionBackend`/`ContributionCaller`/`SignedUrlUploader`) e não precisam de chaves reais.
 
 ## 8. Validação local (no aparelho)
 
@@ -479,102 +539,97 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
 
 ## 9. Ingestão, validação e moderação no servidor
 
-1. **Recepção:** só HTTPS no NPM → serviço interno; valida tamanho pelo `Content-Length` e pelo
-   corpo (corta em 8 MB), rate limit, convite se configurado; grava em
-   `incoming/<uuid>.zip.part` e renomeia atomicamente para `quarantine/<uuid>.zip`; responde 201
-   só depois de gravar (e de registrar metadados mínimos: `batch_id`, SHA-256 do ZIP, tamanho,
-   horário, estado `quarantine`, hash do `delete_token`; **sem IP** nos metadados).
-2. **Validação estrutural (síncrona ou rotina de ingestão logo depois):**
-   - ZIP sem senha, sem symlinks, sem caminhos absolutos/`..`, ≤ 12 entradas, ≤ 40 MB
-     descompactado, razão de compressão ≤ 50:1 (anti zip bomb), exatamente `manifest.json` +
-     `clips/*.wav` esperados;
-   - `manifest.json` valida schema/versão/enums/limites (sem campos extras) e **exatamente os IDs,
-     `kind`, `phrase_id`, `condition` e arquivos canônicos do §6** (inclusive ordem de `clips`;
-     IDs antigos = `BAD_MANIFEST`); `batch_id` e hashes coerentes; versão de consentimento e
-     licença aceitas;
-   - cada WAV: cabeçalho RIFF/WAVE PCM, 16 kHz, mono, 16 bits, duração dentro dos limites;
-     recalcula `duration_ms`, `peak_dbfs`, `rms_dbfs`, `clipped_ratio`, `vad_speech_ms` e `sha256`
-     dos bytes PCM16 LE com o **mesmo algoritmo de `ContributionAnalyzer.kt` (§7)** e aplica as
-     mesmas rejeições do §8; compara com o manifesto (esperado igual após o arredondamento;
-     tolerância só de ponto flutuante: ±0,1 dB em pico/RMS, ±0,0001 em clipping e VAD exato em
-     múltiplos de 20 ms);
-   - **dedupe:** SHA-256 do ZIP e de cada WAV contra índice SQLite (`batches`, `clips`); duplicado
-     vira `rejected:duplicate` (apaga corpo ou mantém só hash);
-   - se aprovado na estrutura: estado `quarantine` (aguardando checagem de conteúdo/moderação).
-3. **Checagem de conteúdo (quarentena):** rodar VAD (energia/Silero) e, opcionalmente, ASR leve
-   (Whisper no Mac ou outro local, sem nuvem) para sinalizar positivo sem "oi, Lume", negativo que
-   parece positivo, fala de terceiros ou conteúdo pessoal; resultado é **sinalizador para
-   moderação**, não veredito automático; silêncio/junk/clipping grosseiro é rejeitado.
-4. **Moderação:** no piloto o responsável (lead/owner) revisa os lotes em quarentena (todos os
-   lotes, dado o volume de 5–10 testadores) e marca `approved`/`rejected` com motivo curto; amostra
-   do áudio é ouvida para confirmar frase/condição. Nada de áudio em logs, PRs, issues ou no repo.
-5. **Estados, diretórios e limpeza automática (PR #104)** (em `/share/lume-voice-pilot/`, fora do
-   git, `chmod` restrito): `incoming/`, `quarantine/`, `approved/`, `rejected/`, `deleted/` (só
-   tombstones com `batch_id`/hash/horário, sem áudio), `snapshots/<versão>/`, `index.sqlite`
-   (metadados, hashes, estado, motivo, `snapshot_id`). Limpeza automática implementada no backend
-   (PR #104): `incoming/` incompleto/órfão **24 h**; `rejected/` **7 dias**; quarentena sem moderação
-   concluída **30 dias**; **todo áudio** (inclusive quarentena, `approved/` e snapshots) **90 dias
-   após o fim do piloto** (configurável), pois o snapshot é congelado nos metadados/índices e não
-   guarda áudio além de 90 dias. Após o cleanup pós-piloto ficam por até **2 anos** o manifesto
-   sanitizado (`manifests/<batch_id>.json`, sem `install_id`/`session_id`/`device`/`accepted_at`),
-   os índices de snapshot (`contributor_id` pseudônimo HMAC, `session_key` HMAC do `session_id`, sem
-   `install_id`/`session_id` cru, `device` nem `accepted_at`), tombstones (**2 anos da exclusão**,
-   sem áudio) e hashes de dedupe, e então são removidos pelo cleanup; backups privados seguem a
-   mesma retenção (áudio não além de 90 dias pós-piloto; metadados até 2 anos), com
-   expurgo/rotação após o cleanup. Não há mais retenção além desses prazos, salvo decisão
-   explícita de dataset público (que muda a política/Data Safety).
-6. **Operação administrativa:** `tools/voice-pilot/` no repo (código, sem dados): `server.py`
-   (endpoint HTTP interno atrás do NPM), `validate.py` (regras acima), `ingest.py` (drena
-   `incoming/`/`quarantine/`, roda validação/ASR opcional, gera fila de moderação), `snapshot.py`
-   (gera snapshot imutável com splits e índices), `README.md`; banco/dados e chaves em arquivo de
-   ambiente fora do git (`$LUME_VOICE_DATA`), análogo ao `$WW_DATA` do wakeword. Testes só com
-   WAVs sintéticos gerados em teste (sem voz privada).
+## 9. Ingestão, validação e moderação no Firebase
+
+1. **Recepção:** `prepareContribution` valida Auth/App Check/consentimento/convite/quotas (10
+   uploads/24 h e 3 `pending_upload` por UID; 20/h e 100/24 h por HMAC de IP vindo da entrada da
+   direita do `X-Forwarded-For`; teto global 200) e reserva `batches/{batch_id}` em
+   `pending_upload` sem IP; devolve URL V4 assinada (`if-generation-match: 0`,
+   `content-length-range ≤ 8 MiB`, expira em 10 min) para `incoming/{batch_id}.zip`.
+2. **Complete e validação:** `completeContribution` confere objeto/geração, tamanho, SHA-256 do ZIP
+   e roda o validador portado do #104 (`tools/voice-pilot-firebase/functions/validate.py`):
+   schema fechado, consent_version v2, IDs/condições canônicos do §6, modelo sanitizado, WAV PCM16
+   16 kHz mono, recálculo de duração/níveis/clipping/VAD/hashes (mesmo algoritmo de
+   `ContributionAnalyzer.kt`/§7), limites anti zip bomb/symlink/traversal e dedupe por ZIP/clipe.
+   Ordem: objeto em `quarantine/` → transação Firestore → apagar `incoming/`; reconciliação diária
+   apaga `incoming/` órfão ou sobrescrito após complete.
+3. **Quarentena e moderação:** `quarantine` aguarda moderação humana (lead/owner, todos os lotes no
+   piloto); `approved`/`rejected` com motivo curto; ASR local opcional só como sinalizador; áudio
+   fora de logs/PR/repo.
+4. **Estados e retenção:** `incoming` 24 h; `rejected` 7 d (apaga áudio, anonimiza linha, copia SHAs
+   para `clip_hashes`, remove `clips`); quarentena sem moderação 30 d → `rejected`/
+   `quarantine_expired` (mesmo expurgo); **fim do piloto + 90 d** apaga **todo áudio**
+   (`approved`, `quarantine`, `rejected`, referências de snapshot), anonimiza todas as linhas
+   `state != deleted`, apaga usuários anônimos do Auth e destrói/rotaciona o segredo HMAC do UID e
+   preserva manifestos sanitizados (sem `install_id`/`session_id`/`device`/`accepted_at`) e índices
+   com `contributor_id`/`session_key` HMAC; **fim do piloto + 2 anos** remove manifestos
+   sanitizados, snapshots/índices, tombstones e hashes de dedupe; tombstones têm 2 anos da exclusão.
+   Teto de duração do piloto: `pilot_ended_at` ou auto-fim em `pilot_started_at + 90 d` (então áudio
+   ≤ 180 d do início). GCS lifecycle e TTL do Firestore são segunda linha de defesa. Backups/export
+   local seguem a mesma retenção. `runRetention` é função agendada privada; retenção curta de logs;
+   `remoteIp` dos logs de requisição das funções excluído/desativado; GCS sem soft delete/
+   versionamento; Firestore sem PITR/backup de áudio.
+5. **Segurança/regras:** Firestore e Storage rules `allow read, write: if false` (cliente só usa
+   callables e URL V4 assinada); App Check enforcement em Auth/Functions; segredos em Secret
+   Manager/fora do repo; logs só com IDs/códigos/contagens; sem áudio/corpo/ZIP/token/URL assinada/
+   convite.
+6. **Operação administrativa:** `tools/voice-pilot-firebase/` (branch/PR do owner B): functions
+   Python, rules, índices, `admin.py` (fila/moderação/snapshot/export local/`withdraw` manual),
+   `DESIGN.md`, `README.md` operacional e `PRIVACY_FACTS.md`; dados/export fora do git (ex.:
+   `~/.cache/lume-wakeword/crowd/`), snapshots imutáveis em metadados/índices, sem áudio além de
+   90 d pós-piloto. PR #104 (`tools/voice-pilot/`) fica só como referência histórica de validação.
 
 ## 10. Armazenamento, exclusão por lote e snapshots
 
+## 10. Armazenamento, exclusão por lote, snapshots e pós-snapshot
+
 - **Nada de áudio privado no git**, em issues/PRs, no Sentry, no Sentry do servidor ou em logs.
-  Snapshots ficam fora do repo (ex.: `~/.cache/lume-wakeword/crowd/` no Mac, cópia em
-  `/share/lume-voice-pilot/snapshots/` no HA); só o código e os manifestos de proveniência
-  (hashes/contagens, sem áudio) podem ser referenciados nos docs.
-- **Exclusão por lote (antes do snapshot):** o app guarda `batch_id` + `delete_token`; o botão
-  **Apagar contribuição** chama `DELETE`; o servidor apaga ZIP/WAV/manifesto de `quarantine/`,
-  `approved/` ou `rejected/` e, no tombstone (PR #104), **anonimiza `install_id`, `session_id`,
-  `device_model` e `android_api`**, mantendo apenas `batch_id`, hash do token, hashes e timestamps
-  (sem áudio/PII). Excluir é possível até o lote entrar em um snapshot (`snapshot_id` nulo).
-  Depois do snapshot: `409` e explicação (“não dá para desaprender de um modelo já treinado”);
-  pedidos por e-mail usam o `batch_id` completo (sem PII).
-- **Snapshot:** `snapshot.py` congela um conjunto versionado (`snapshot-v1-AAAAAMMDD`) com
-  `approved/` + índice (`sha256`, `batch_id`, `install_id` pseudônimo, `session_id`, `device`,
-  `clips`) e **splits**; a partir daí é imutável nos metadados/índices; correções viram snapshot
-  novo e o antigo é preservado para reprodutibilidade. Exclusão posterior só afeta snapshots
-  futuros. Após o cleanup pós-piloto, `snapshots/*/index.json` contém só `contributor_id`
-  pseudônimo (HMAC), `session_key` (HMAC do `session_id`), `batch_id`, `split`, `received_at`,
-  `app`/`wake_model`, `capture`, `clips`/`ambient` (métricas/hashes) e `consent.version`/`license` —
-  **sem** `install_id`/`session_id` cru, `device` ou `accepted_at`.
-- **Retenção (explícita na política v1.3 e implementada no backend/PR #104):** `incoming/`
-  órfão **24 h**; `rejected/` **7 dias**; quarentena sem moderação concluída **30 dias**; **todo
-  áudio** (inclusive quarentena, lotes aceitos e snapshots) **90 dias após o fim do piloto**
-  (configurável), quando é removido — o snapshot é congelado no momento e a imutabilidade é dos
-  metadados/índices, não guarda áudio além de 90 dias. Após o cleanup pós-piloto: o manifesto
-  sanitizado (`manifests/<batch_id>.json`, sem `install_id`/`session_id`/`device`/`accepted_at`;
-  mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`, métricas/hashes e
-  `consent.version`/`license`), os índices de snapshot pseudonimizados (HMAC), os tombstones
-  (**2 anos da exclusão**, sem áudio nem `install_id`/`session_id`/modelo/API) e os hashes de
-  dedupe ficam até **2 anos após o fim do piloto** e depois são removidos pelo cleanup; backups
-  privados têm a mesma retenção (áudio não fica além de 90 dias pós-piloto; metadados até 2 anos),
-  com expurgo/rotação após o cleanup. Exclusão posterior ao snapshot só afeta snapshots futuros. Se
-  o áudio bruto virar público (cartão 2) ou o ingresso usar Cloudflare Tunnel (cartão 3), a
-  retenção, a política e o Data Safety mudam junto — **condicional, cartões ainda pendentes**; se o
-  túnel for escolhido, a Cloudflare pode processar metadados de conexão e atuar como proxy
-  reverso/TLS, e será avaliado TLS ponta a ponta ou Tailscale (enquanto o áudio bruto for privado e o
-  ingresso não usar túnel, a Cloudflare não recebe o conteúdo).
+  Export local privado fora do repo (ex.: `~/.cache/lume-wakeword/crowd/<snapshot_id>/`), com a
+  mesma retenção: áudio até 90 d pós-piloto; metadados/hashes sanitizados até 2 anos; nada além.
+- **Cloud Storage/Firestore (Firebase/Google Cloud, `southamerica-east1`):** bucket privado dedicado
+  (Uniform access, Public Access Prevention, sem website/CORS público, **sem soft delete** e sem
+  versionamento/retention); objetos `incoming/`, `quarantine/`, `approved/`, `rejected/`; Firestore
+  Native sem PITR/backups de áudio; metadados técnicos sem UID/install_id/session_id crus (só HMACs
+  e campos sanitizados); logs de aplicação sem corpo/áudio/ZIP/token/URL/convite e com retenção
+  curta; logs de requisição do Cloud Run/Functions com `remoteIp` excluídos/desativados no projeto;
+  logs internos do Google seguem os prazos do provedor.
+- **Exclusão por lote (antes do snapshot):** o app guarda `batch_id` + `delete_token`; **Apagar
+  contribuição** chama `deleteContribution`; o servidor apaga o áudio de qualquer prefixo e
+  anonimiza `install_id`/`session_id`/`device_model`/`android_api`/`owner_hmac`, mantendo apenas
+  `batch_id`, hash do token, `consent_version/license`, hashes e timestamps; remove `clips` após
+  copiar SHAs para `clip_hashes`. Depois do snapshot: `SNAPSHOTTED` no app; pedidos por e-mail usam
+  o `batch_id` completo.
+- **Snapshot e export local:** `admin.py snapshot` congela um conjunto versionado
+  (`snapshot-v1-AAAAMMDD`) em metadados/índices no Firestore, com splits por contribuidor
+  (`contributor_id` = HMAC do UID) + aparelho + sessão (`session_key` HMAC), held-out e hashes de
+  integridade; não guarda cópia de áudio. O snapshot é imutável nos metadados/índices (novo snapshot
+  para correção); `admin.py export` baixa os ZIPs aprovados antes dos 90 d pós-piloto para diretório
+  privado fora do git. Exclusão posterior só afeta snapshots futuros.
+- **Retenção e limpeza:** incoming 24 h; rejeitados 7 d; quarentena sem moderação 30 d; **todo
+  áudio** (inclusive quarentena/aceitos/snapshots) 90 d após o fim do piloto (teto de piloto 90 d →
+  ≤ 180 d do início); em +90 d também apaga usuários anônimos do Auth e destrói/rotaciona o segredo
+  HMAC do UID; manifesto sanitizado (`manifests/<batch_id>.json` sem `install_id`/`session_id`/
+  `device`/`accepted_at`; mantém `batch_id`, `app`/`wake_model`, `capture`, `clips`/`ambient`,
+  métricas/hashes e `consent.version`/`license`), índices de snapshot com `contributor_id`/
+  `session_key` HMAC (sem IDs crus/device/`accepted_at`), tombstones e hashes de dedupe ficam até
+  2 anos após o fim do piloto (tombstones 2 anos da exclusão) e então são removidos pelo cleanup;
+  backups privados e export local têm a mesma retenção (áudio ≤ 90 d pós-piloto; metadados ≤ 2 anos)
+  com expurgo/rotação. A remoção nos sistemas internos do Google segue os prazos do provedor; o
+  projeto desliga soft delete/versionamento/PITR e exclui `remoteIp` dos logs de requisição.
+- **Canal manual LGPD pós-snapshot:** mesmo depois do snapshot, o contato de privacidade (e-mail
+  com `batch_id`) pode acionar o `withdraw` administrativo: apaga o áudio bruto na nuvem e no export
+  local, exclui o lote de snapshots futuros e mantém os metadados/índices pseudonimizados já
+  congelados; um modelo já treinado não “desaprende” uma voz. O autoatendimento do app continua
+  devolvendo `SNAPSHOTTED` depois do snapshot. A política v1.4 documenta esse canal.
 
 ## 11. Splits, dataset e plano v6e
 
-- **Unidade de split = contribuidor + aparelho + sessão:** nenhum clipe da mesma contribuição
-  (mesmo `batch_id`/`session_id`/`install_id`+`device`) aparece em partições diferentes; splits
-  são feitos por `install_id` (hash estável com segredo do servidor; nunca pelo conteúdo) e,
-  quando o mesmo contribuidor tiver várias sessões/aparelhos, por grupo contribuidor.
+- **Unidade de split = contribuidor (HMAC do UID) + aparelho + sessão:** nenhum clipe da mesma
+  contribuição (mesmo `batch_id`/`session_key`/`contributor_id`) aparece em partições diferentes;
+  splits são feitos por `contributor_id` = HMAC-SHA256(segredo, "uid:"+uid) e `session_key` =
+  HMAC-SHA256(segredo, "session:"+session_id) (nunca pelo conteúdo); o UID cru e o `session_id` cru
+  só ficam no ZIP/manifesto até a limpeza/anonimização, nunca nos índices/export; em +90 d pós-fim
+  do piloto as contas anônimas do Auth são apagadas e o segredo HMAC é destruído/rotacionado.
 - **Held-out:** no piloto, separar **contribuidores inteiros** (ex.: ≥ 2 testadores, se houver 5+)
   e/ou sessões de teste; nunca colocar no treino os clipes do held-out, e manter o held-out
   congelado no snapshot antes de qualquer ajuste de limiar. O A32 do usuário pode ficar como teste
@@ -600,275 +655,217 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
 
 ## 12. Orçamento zero e abuso/riscos
 
-**Orçamento:** piloto com custo **R$ 0**: infra existente do HA/NPM (TLS wildcard já emitido),
-serviço Python stdlib em container no host, < 1 GB de disco (< 0,1% dos 26 GB livres no piloto),
-nenhum serviço pago, nenhum cartão. Se o ingresso externo exigir conta/cartão (Blaze, R2), **parar
-e voltar ao lead** com a alternativa (Tailscale/Cloudflare Tunnel gratuito) — nunca ativar billing.
+## 12. Orçamento Blaze, guardrails e riscos
 
-| Risco/abuso | Mitigação |
+**Orçamento:** projeto Firebase dedicado no plano **Blaze** (billing/cartão do Google Cloud
+assumidos pelo usuário em 28/12/2026), com alerta de orçamento (ex.: **US$ 5/mês**) e guardrails:
+`max_instance_count` baixos, timeouts curtos, `min_instances=0`, teto global de 200 lotes ativos,
+rate limits por UID/HMAC de IP, ZIP ≤ 8 MiB, URL assinada de 10 min, GCS lifecycle/TTL, sem
+Cloud NAT/BigQuery/Dataflow nem outros serviços pagos; custo estimado em centavos a < US$ 1/mês
+para 5–10 testadores. Alerta não corta gasto; o corte é o kill switch (`config/pilot.enabled=false`)
+e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
+
+| Risco/abuso | Mitigação no Firebase |
 | --- | --- |
-| Spam/flood de uploads sem conta | convite do piloto opcional + rate limit por `install_id`/IP + teto global + 8 MB + timeout + `503`/`429`; disco em cota; logs sem IP persistido |
-| Zip bomb, path traversal, executáveis | limites de entradas/tamanho/razão, rejeição de symlink/`..`, só `manifest.json` + WAV PCM, extração controlada em diretório aleatório, nunca executar conteúdo |
-| Áudio vazio/junk/silêncio | validação local + VAD/clipping no servidor; rejeição com motivo; quarentena e moderação |
-| Frase errada ou fala de terceiros/menores | instrução clara, só 18+, revisão antes de enviar, ASR leve/sinalizador e revisão humana; rejeitar lote com terceiros |
-| PII em manifesto/logs | enums fixos, sem texto livre, sem device IDs/contas; campos técnicos limitados; revisão do batch antes do snapshot; Sentry sem áudio |
-| Voz re-identificável / privacidade | opt-in explícito, áudio privado por padrão, consentimento versionado, exclusão por lote antes do snapshot, aviso de que depois do treino não há "desaprendizado" |
-| Exposição do endpoint/HA | serviço isolado atrás do NPM sem Authelia mas sem leitura, sem listagem, sem debug, sem stack trace; TLS; só rotas de upload/delete/health; não expõe HA/LiteLLM; opção Tailscale restringe ainda mais |
-| Disco do HA quase cheio | cota + limpeza de `incoming/`/`rejected/` + monitorar 26 GB livres; snapshots no Mac e cópia opcional |
-| Viés de 5–10 testadores | splits por contribuidor, held-out, métricas por voz/dispositivo; não declarar vitória com 1–2 vozes; manter sintético/público |
-| Sobrecarga de moderação | no piloto são poucos lotes; fila semanal; se crescer, amostragem + regras automáticas (fora do piloto) |
-| Licença/impublicabilidade | CC0 nos lotes do piloto; documentar em `DATA_SOURCES.md`; não misturar fontes NC; revisar `lessac`/RIR antes de publicar modelo |
-| Falha de rede no envio | rascunho local preservado; retry manual; sem background; idempotência por `batch_id` (reenvio do mesmo UUID devolve o mesmo recibo/`DUPLICATE` tratado) |
+| Spam/flood/bots | Auth anônimo + App Check/Play Integrity obrigatórios nos callables; convite opcional; rate limit por UID e HMAC de IP; teto global; URL assinada de curta duração e tamanho limitado; kill switch |
+| Zip bomb, path traversal, symlink, executáveis | rules negam cliente; validação estrita no `complete` (≤ 8 MiB/12 entradas/40 MiB/razão 50:1, só manifesto + WAV PCM); nunca executa conteúdo |
+| Sobrescrita/TOCTOU na URL assinada | `if-generation-match: 0` + range no PUT; `complete` fixa a geração e lê os bytes validados; reconciliação diária apaga `incoming/` órfão/sobrescrito |
+| Falha transitória/upload truncado | `UPLOAD_INCOMPLETE`/`sha_mismatch` mantêm `pending_upload`, apagam objeto inválido e permitem retry do mesmo `batch_id`; validação de conteúdo leva a `rejected` |
+| Duplicata/retry | idempotência por `batch_id`/token hash/hash ZIP no `prepare`/`complete`; `rejected`/`deleted` → `DUPLICATE`; token divergente → `FORBIDDEN`/`DUPLICATE` |
+| Regras/isolamento | Firestore/Storage rules `allow read, write: if false`; cliente só acessa callables e PUT assinado; IAM mínimo das funções/admin; segredos em Secret Manager/fora do repo |
+| Logs/PII | sem corpo/áudio/ZIP/token/URL assinada/convite em logs; retenção curta; `remoteIp` dos logs de requisição excluído/desativado; nenhum UID/install/session cru no Firestore (só HMAC); Sentry sem áudio |
+| Voz re-identificável/privacidade | opt-in/consentimento v2; áudio privado; exclusão por lote antes do snapshot; canal manual LGPD pós-snapshot; retenção 90 d/2 anos; sem áudio em backup/PITR/soft delete |
+| Frase errada/terceiros/menores | só 18+, revisão antes de enviar, moderação humana na quarentena, rejeição de terceiros/ASR sinalizador |
+| Custo/abuso de billing | alerta de orçamento + teto/quotas + limites de instâncias/timeouts + monitoramento; billing assumido pelo usuário |
+| Viés/moderação | splits por contribuidor, held-out, revisão semanal; não declarar vitória com 1–2 vozes |
+| Licença/publicação | CC0 1.0 nos lotes; áudio privado; não misturar fontes NC; publicação futura só condicional após licenças (`libritts_r`/`lessac`/RIR) |
+| App Check no sideload | release só aceita app da Play com SHA-256 do Play App Signing; debug provider só debug/emulador; release-smoke sideload não exercita upload real |
 
 ## 13. Critérios de aceite, fases e plano de implementação
 
+## 13. Critérios de aceite, fases e plano (Firebase)
+
 ### Critérios de aceite do piloto (v1)
 
-1. Especificação/ADR aprovados pelo lead (decisões da seção 14) com consentimento, licença,
-   backend, esquema do manifesto, regras de servidor e plano de moderação fechados.
-2. App: opt-in desligado por padrão; consentimento versionado; sessão de 10 clipes + ambiente
-   opcional; revisão/regravar/apagar; validação local; ZIP único; upload HTTPS só em primeiro plano,
-   Wi-Fi-only por opção; recibo local + exclusão pelo app; nenhuma PII no manifesto; nenhum áudio
-   em log/Sentry; testes JVM e de UI/previews verdes (`mise run check` e `design-check`).
-3. Backend: endpoint responde/valida/rejeita dentro dos limites; quarentena e moderação funcionam;
-   dedupe por hash; lote aprovado vira snapshot com splits por contribuidor+aparelho+sessão e
-   held-out; `DELETE` remove o lote antes do snapshot e devolve 409 depois; nada em git.
-4. Privacidade/Play: política atualizada (v1.3) e `.html` regerado, Data Safety revisado, texto e
-   prints da Play analisados no PR do app; revisão única do lead antes do merge.
-5. Piloto com 5–10 testadores: pelo menos os primeiros lotes reais aprovados; medir taxa de
-   rejeição local/servidor, motivos, tamanho/custo (deve ser ~0), abuso e tempo de moderação;
-   nenhum incidente de PII.
-6. v6e: treinado/avaliado só depois do piloto, contra v3/v5/Hey Jarvis no mesmo protocolo, com
-   held-out de contribuidores novos; decisão de promover/manter v3 registrada no ADR 0027/0035.
+1. ADR/decisões fechadas (CC0 1.0, áudio privado, Firebase Blaze com billing ciente) e contrato
+   Firebase app/backend fechado (`prepare`/PUT assinado/`complete`/`delete`, região
+   `southamerica-east1`).
+2. App: opt-in desligado por padrão; hub em Sobre oculto sem config; consentimento v2; sessão de
+   10 clipes + ambiente opcional; revisão/regravar/apagar; validação local; ZIP único; Auth anônimo
+   + App Check/Play Integrity + Functions + PUT OkHttp (sem SDK Storage); Wi-Fi-only; recibo local
+   com `batch_id` completo/copiável e exclusão; falhas mapeadas com strings pt-BR; sem áudio em
+   log/Sentry; testes JVM/emulador/previews verdes (`mise run check`/`design-check`).
+3. Backend Firebase (owner B, PR próprio): callables com Auth/App Check enforced; URL V4 assinada
+   com `if-generation-match: 0`/range; validação portada do #104; quarentena/moderação/snapshot;
+   rules negando acesso direto; rate limits/teto/kill switch; retenção automatizada
+   (24 h/7 d/30 d/90 d pós-fim/2 anos, teto de 90 d, +90 d Auth/HMAC), GCS sem soft delete/
+   versionamento, Firestore sem PITR, logs sem `remoteIp`/corpo/áudio/token/URL/convite; canal manual
+   pós-snapshot; `PRIVACY_FACTS.md`.
+4. Privacidade/Play: política **v1.4** + `.html` (`build-html.py --check`), consentimento v2
+   coerente, Data Safety (Play README + §13 abaixo), prints atualizados se textos/UI mudarem,
+   passos manuais da Play Console (política/URL, Data Safety, Play Integrity/faixa interna, SHA-256
+   do Play App Signing, e-mail/site/política) anotados no PR; revisão única final do Lume antes do
+   merge.
+5. Piloto 5–10 testadores (faixa interna): lotes reais aprovados, medir rejeição/qualidade/
+   abuso/custo, nenhum incidente de PII/custo; export local antes dos 90 d.
+6. v6e: treinado/avaliado só depois do piloto, contra v3/v5/Hey Jarvis, held-out de contribuidores
+   novos; decisão no ADR 0027/0035.
 
 ### Fases
 
-1. **Fase 1 (agora):** este ADR + índice + plano — feito; decisões abertas e revisão do lead.
-2. **Fase 2 (implementação):** app (Design System, previews, testes, `mise run check`), backend
-   (`tools/voice-pilot/` + deploy no HA/NPM + ingresso externo), docs/legal/Play; PR(s) com prints
-   e análise Play Store; revisão única do lead Lume antes do merge.
-3. **Fase 3 (piloto):** recrutar 5–10 testadores, rodar, moderar, medir e registrar resultados
-   (sem áudio no repo); ajustar limiares/UX se necessário.
-4. **Fase 4 (v6e):** snapshot congelado, treino/avaliação do v6e e decisão no ADR 0027.
+1. **Fase 1 (feita):** ADR/decisões (pivô Firebase em 28/12/2026; PR #104 superado).
+2. **Fase 2 (em andamento):** app + legal/PR C no PR #103 (implementado; revisão automática/checks/
+   prints pendentes) e backend Firebase no branch `openchamber/crowdsourcing-75-firebase` (owner B,
+   design aprovado com ajustes); deploy só após projeto Firebase real, credenciais e revisão.
+3. **Fase 3:** piloto com 5–10 testadores via faixa interna; export local antes de 90 d pós-fim.
+4. **Fase 4:** snapshot congelado, treino/avaliação v6e e decisão no ADR 0027.
 
-### Plano de implementação (arquivos/classes/testes/PRs)
+### Plano de implementação (PRs/arquivos)
 
-**PR A — app (Lume, Design System, opt-in e envio):**
+**PR A — app (Lume, Design System, opt-in e envio Firebase) — implementado no PR #103:**
 
-- `data/SettingsRepository.kt` (ou `data/ContributionPreferences.kt` novo): chaves `opt_in`,
-  `consent_version`, `consent_accepted_at`, `wifi_only`, `install_id`, recibos
-  (`batch_id`/`delete_token`/data/estado); defaults `opt_in=false`, `wifi_only=true`; testes
-  `ContributionPreferencesTest`/`SettingsRepositoryTest`.
-- `audio/contribution/` (pacote novo; sem rede/UI):
-  - `ContributionScript.kt`: roteiro fixo (IDs, frases, condições, ordem, limites);
-  - `ContributionManifest.kt`: modelo + JSON canônico pseudonimizado (sem dados pessoais diretos), validação de enums/limites;
-  - `ContributionAnalyzer.kt`: nível, clipping, duração, VAD por energia e limiares (constantes
-    em `ContributionScript`/`ContributionAnalyzer`, sem Silero); `ContributionWav.kt`
-    (PCM16→WAV 16 kHz mono, sem chunks extras);
-  - `ContributionZip.kt`: escreve/valida ZIP (manifest + clips, limites);
-  - `ContributionUploader.kt`: OkHttp HTTPS (reusa padrão de clientes; sem chave de API; sem
-    redirects para outro host; Wi-Fi-only via `ConnectivityManager` injetável; timeouts; sem log de
-    corpo; `DELETE` com token); `ContributionReceipt.kt`;
-  - `VoiceContributionState.kt`/`SettingsViewModel.kt` + `AndroidContributionBackend.kt`: estado
-    da sessão, gravação pelo `AudioCapture` (mesmo `AudioRecord`/fan-out, sem novo serviço),
-    revisão, envio e exclusão;
-  - testes JVM (fakes/MockWebServer): `ContributionScriptTest`, `ContributionManifestTest`
-    (sem PII, contrato/enums), `ContributionAnalyzerTest` (limites/clipping/VAD),
-    `ContributionZipTest` (WAV/limites/zip inválido), `ContributionUploaderTest`
-    (sucesso/erros/409/409/rate limit/Wi-Fi-only/DELETE), `VoiceContributionViewModelTest`
-    (opt-in/consentimento/versão/regravar/enviar/excluir).
-- UI em `ui/settings/`: `VoiceContributionPage.kt` (consentimento, sessão, revisão, envio,
-  recibos) usando só tokens/componentes do DS; `SettingsModels.kt` (`SettingsPage.CONTRIBUTE`),
-  `SettingsPages.kt` (linha do hub, grupo e rota da página, selo), `SettingsScreen.kt`/
-  `SettingsViewModel.kt`/`SettingsBackend` (estado, gravação e envio; sobrevive à rotação);
-  `AppContainer` injeta o controller/uploader (fake via `TestHooks` só em debug; sem reflexão).
-  Novos componentes do DS só se indispensáveis, em `ui/designsystem/` com preview; `LumeConfirmDialog`
-  e `LumeNotice` já existentes para avisos/descarte/erro.
-- Testes instrumentados: `VoiceContributionDeviceTest` (fluxo opt-in→sessão fake→revisão→envio
-  fake→recibo→exclusão; sem áudio real/privado) em `@Full`, com ID novo no catálogo
-  `docs/e2e-roteiro-device.md`; `SettingsHubDeviceTest` cobre a linha/página nova se aplicável.
-- Previews/prints: adicionar previews (claro/escuro) em `DesignPreviewActivity`/`LumePreviewCatalog`
-  para consentimento, sessão, revisão e enviado; prints em `docs/design/configuracoes/prints/` ou
-  `docs/design/crowdsourcing/` e link no PR; documentar UI em `docs/design/configuracoes.md` (nova
-  seção) ou `docs/design/crowdsourcing.md` referenciada pelo ADR.
-- `mise run check` + `mise run design-check` verdes; nenhuma baseline de guardrail aumentada.
+- `audio/contribution/`: `ContributionFirebaseProtocol.kt` (gateway puro: `prepare`→PUT→`complete`,
+  `delete`, parse/mapa de erros), `FirebaseContributionCaller.kt` (Auth anônimo preguiçoso, App
+  Check instalado antes, Functions em `southamerica-east1`, retry de login uma vez), debug/release
+  `ContributionAppCheck.kt` (Debug provider só debug; Play Integrity em release),
+  `ContributionSignedUrlUploader.kt` (OkHttp PUT assinado, 412=AlreadyExists, sem token Firebase),
+  `ContributionModels.kt` (`ContributionFirebaseConfig`, `ContributionBatch` com
+  session/install/consent, novas `UploadFailureKind`), `ContributionManifest.kt`/`Analyzer`/`Wav`/
+  `Zip` mantidos; `ContributionUploader.kt` (endpoint próprio) removido.
+- `AndroidContributionBackend`: `configured` pela config Firebase BuildConfig; gateway lazy;
+  DataStore/recorder/player mantidos. `AppContainer`/`TestHooks`: `contributionBackend` fake em
+  debug; release constante.
+- `ui/settings`: `VoiceContributionPage`/`SettingsViewModel` mantêm fluxo/DS/cancelamento/
+  revogação/sequência, envio com `ContributionBatch` completo, mapeamento de erros novos e strings
+  pt-BR; hub em Sobre oculto sem config; `strings_contribution.xml` v2/erros/privacidade.
+- `data/ContributionPreferences`: mesmas chaves (opt-in, consent version/time, wifi-only,
+  install_id, recibos); consent v2 força novo aceite.
+- `app/build.gradle.kts`/`libs.versions.toml`: BoM `35.3.0`, `firebase-auth 25.0.0`,
+  `firebase-appcheck-playintegrity/debug 20.1.1`, `firebase-functions 23.0.1` (sem
+  `firebase-storage`); Kotlin 2.4.21 (metadados 2.4.0 do Auth 25); configs
+  `VOICE_FIREBASE_*`/`VOICE_CONTRIBUTION_INVITE`; sem google-services.json;
+  `VOICE_CONTRIBUTION_URL` removida.
+- Testes: `ContributionScriptTest`, `ContributionAnalyzerTest`, `ContributionManifestTest`,
+  `ContributionZipTest`, `ContributionContractTest` (modelo sanitizado/ZIP/WAV/hash/VAD → Firebase),
+  `ContributionFirebaseGatewayTest` (prepare/convite, recibo idempotente, PUT/412, 412→complete,
+  `UPLOAD_INCOMPLETE` retry, erros `APP_CHECK`/`UNAUTHENTICATED`/`CONSENT_VERSION`/`BAD_*`/
+  `DUPLICATE`/`RATE_LIMITED`/etc., delete snapshot/forbidden/not found, sha256, config),
+  `ContributionSignedUrlUploaderTest` (headers assinados, 412, 403/413/503, timeout sem retry,
+  HTTPS obrigatório), `ContributionPreferencesTest`, `VoiceContributionViewModelTest` (auto-stop/
+  truncamento, regravar individual, permissão negada, revogação durante envio, retry com mesmos
+  IDs/token, `UPLOAD_INCOMPLETE` retentável, strings novas), `VoiceContributionDeviceTest`
+  U-21/U-22 (`@Full`, fakes; emulador API 37).
 
-**PR B — backend/ingestão (tools/voice-pilot; deploy fora do app):**
+**PR B — backend/ingestão Firebase (`tools/voice-pilot-firebase/`, outro owner/branch):**
 
-- `tools/voice-pilot/server.py` (HTTP interno: `POST /v1/voice-contributions`, `DELETE`, `GET
-  /healthz`; limites, rate limit em memória, gravação atômica em `incoming/`→`quarantine/`,
-  metadados no SQLite sem IP; token de exclusão só em hash);
-- `tools/voice-pilot/validate.py`, `ingest.py`, `snapshot.py` (validação estrutural/WAV/VAD/hash/
-  dedupe, ASR leve opcional, fila de moderação, exclusão por lote, snapshots imutáveis com splits
-  por contribuidor+aparelho+sessão e held-out); `README.md` com layout de diretórios, env
-  (`$LUME_VOICE_DATA` fora do git), retenção e operação; testes stdlib (`unittest`) com WAVs
-  sintéticos gerados em teste (sem voz privada);
-- Deploy: novo container/add-on no `ha-addons` (PR separado, fora deste repo) + host no NPM
-  (`voz.<domínio-interno>` ou nome aprovado) + ingresso externo (Tailscale ou Cloudflare Tunnel
-  conforme decisão 3); `/share/lume-voice-pilot/` com permissões restritas; **sem mudanças no HA
-  nesta fase**.
+- `firebase.json`, `firestore.rules`/`storage.rules` (`allow read, write: if false`), functions
+  Python 3.12 em `southamerica-east1`: `prepareContribution`, `completeContribution`,
+  `deleteContribution`, `runRetention` agendada; validador portado `validate.py`; `admin.py`
+  (fila/play/approve/reject/snapshot/export/withdraw/cleanup local); `README.md` operacional,
+  `DESIGN.md`, `PRIVACY_FACTS.md`; segredos em Secret Manager/fora do repo; sem áudio no repo.
 
-**PR C — privacidade, Play Store e docs (incluído no PR #103, revisão Lume):**
+**PR C — privacidade, Play Store e docs (no PR #103):**
 
-- **Feito:** `docs/legal/privacy-policy.md` **v1.3** + `docs/legal/privacy-policy.html` regenerado
-  com `docs/legal/build-html.py` (`--check` ok): corrige "não recebe áudio" para distinguir
-  conversa vs contribuição opt-in e cria a **seção 7 — Contribuição de voz opcional (piloto “oi,
-  Lume”)** com dados/manifesto enumerados, finalidade, base legal (consentimento + legítimo
-  interesse de segurança/rate limit), licença CC0 condicional a publicação futura (sem prometer
-  dataset/modelo abertos enquanto `libritts_r`/`lessac`/RIR não resolvidos), retenção explícita
-  (incoming 24 h; rejeitados 7 d; quarentena sem moderação 30 d; **todo áudio** inclusive quarentena/
-  aceitos/snapshots 90 d pós-piloto; snapshot congelado nos metadados/índices; manifestos
-  sanitizados, índices de snapshot HMAC, tombstones e hashes de dedupe até 2 anos pós-piloto;
-  tombstones 2 anos da exclusão; backups com a mesma retenção), exclusão antes do snapshot com
-  anonimização de `install_id`/`session_id`/`device_model`/`android_api` (PR #104), pós-snapshot sem
-  exclusão/“desaprendizado”, Sentry/logs sem áudio, IP/proxy sem acesso ao lote. **Cloudflare
-  (condicional):** pode processar metadados de conexão e atuar como proxy reverso/TLS; se o túnel
-  for escolhido, política/Data Safety atualizados e avaliado TLS ponta a ponta ou Tailscale;
-  enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o
-  conteúdo. Referências de seção renumeradas (direitos §11, crianças §12, alterações §14).
-- **Feito:** `docs/play-store/README.md` com análise da ficha/screenshots (só anunciar se o build
-  distribuído tiver endpoint configurado; sem prometer dataset/modelo abertos), **matriz de Data
-  Safety** (Audio files → Voice or sound recordings opcional/consentido, não compartilhado com áudio
-  privado — muda se dataset público —, App functionality, em trânsito, exclusão até snapshot,
-  rejeitados 7 d, quarentena sem moderação 30 d, todo áudio ≤ 90 d pós-piloto; Device or other IDs →
-  `install_id` UUID aleatório persistente + dados técnicos do manifesto pseudonimizado (sem dados
-  pessoais diretos: nome, e-mail, conta, localização, IP), opcional, App functionality/segurança;
-  sem background; IP/metadados fora do lote; NPM sem access log ou retenção curta; após o cleanup
-  ficam manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe até 2 anos pós-piloto,
-  tombstones 2 anos da exclusão, backups com a mesma retenção; Cloudflare condicional: pode
-  processar metadados de conexão e atuar como proxy reverso/TLS; se túnel escolhido, política/Data
-  Safety atualizados e avaliado TLS ponta a ponta ou Tailscale; enquanto o áudio bruto for privado e
-  o ingresso não usar túnel, a Cloudflare não recebe o conteúdo) e passo manual do Play Console
-  (publicar URL da política v1.3 e revisar Data safety).
-- **Feito:** `tools/wakeword/DATA_SOURCES.md` com a seção condicional do piloto (consentimento,
-  CC0/áudio privado, splits, retenção, anonimização/limpeza do PR #104, dados fora do git); ADR
-  0027/0035/índice e `docs/design/crowdsourcing.md` atualizados; `docs/e2e-roteiro-device.md` com
-  U-21/U-22.
-- **Pendente (manual/`verificar`):** publicar a política v1.3 no GitHub Pages e salvar Data Safety
-  + URL no Play Console (passo a passo no `docs/play-store/README.md`); cartões do usuário podem
-  ajustar licença/áudio/backend antes do merge (condicionais na matriz); backend/ingestão PR #104
-  (não alterado aqui).
+- **Feito:** `docs/legal/privacy-policy.md` **v1.4** + `.html` regenerado
+  (`build-html.py --check`): Firebase/Google LLC como subprocessador, componentes (Auth anônimo/
+  UID, App Check/Play Integrity, Storage, Functions, Firestore, Logging), região
+  `southamerica-east1`/transferência internacional, UID pseudônimo/HMAC, “não recebe áudio” e
+  “sem conta” explicados, retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d), +90 d Auth/
+  HMAC, sanitizados/HMAC 2 anos, backups/export local com mesma purga, canal manual pós-snapshot,
+  CC0 × áudio privado, GCS sem soft delete/PITR off, logs sem `remoteIp`/corpo/áudio/token/URL/
+  convite, Sentry sem áudio.
+- **Feito:** consentimento v2 (`piloto-2026-12-28-v2`) em `strings_contribution.xml`; mensagens
+  pt-BR de erros novos; Play Store README com Data Safety e passos manuais (política v1.4/URL +
+  e-mail/site, Data Safety, Play Integrity/faixa interna, SHA-256 Play App Signing, conferência do
+  `PRIVACY_FACTS.md`); `tools/wakeword/DATA_SOURCES.md` (Firebase/Google, export local fora do
+  git, CC0/áudio privado, condicional); ADR 0035/índice; `docs/design/crowdsourcing.md` +
+  `configuracoes.md`; `docs/e2e-roteiro-device.md` U-21/U-22; prints regenerados se UI/texto
+  mudarem.
+- **Pendente (manual/`verificar`):** publicar a política v1.4 no GitHub Pages e salvar Data Safety
+  + URL/e-mail/site no Play Console; vincular Play Integrity API ao projeto Firebase/Google Cloud e
+  registrar SHA-256 do Play App Signing/App Check; configurar projeto/ID Firebase real e billing;
+  deploy do backend; validação real no A32 via faixa interna (release-smoke sideload não passa no
+  App Check); conferir `PRIVACY_FACTS.md`; revisão única final do Lume.
 
-**Matriz de Data Safety (condicional aos cartões do usuário; espelho no `docs/play-store/README.md`):**
+**Matriz de Data Safety (espelho no `docs/play-store/README.md`):**
 
 | Categoria Play | Dado | Coletado? | Compartilhado? | Finalidade | Observações |
 | --- | --- | --- | --- | --- | --- |
-| Audio files → Voice or sound recordings | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional 3 s; WAV 16 kHz mono) | Sim, opcional/consentido (opt-in off; só ao tocar Enviar; sem background) | Não com áudio privado (default); **Sim se dataset público** (condicional) | App functionality (melhorar a wake word “oi, Lume”) | Em trânsito (HTTPS); sem áudio no Sentry/logs; exclusão até o snapshot; rejeitados 7 d; quarentena sem moderação 30 d; **todo áudio** (inclusive quarentena/aprovados/snapshots) 90 d pós-piloto; snapshot imutável nos metadados/índices e sem áudio além de 90 d |
-| Device or other IDs | `install_id` UUID v4 aleatório persistente + dados técnicos do manifesto pseudonimizado, sem dados pessoais diretos (nome, e-mail, conta, localização, IP) (modelo sanitizado, API Android, versão do app/modelo) | Sim, opcional/consentido (só no lote enviado) | Não com áudio privado; **Sim se dataset público** (condicional) | App functionality + Security/fraud prevention (rate limit e splits) | Não é conta/publicidade/ID de hardware; anonimizado no DELETE (PR #104); tombstones sem ele. Após o cleanup: manifesto sanitizado, índices HMAC sem IDs crus/device/`accepted_at`, tombstones/hashes de dedupe até 2 anos pós-piloto (tombstones 2 anos da exclusão); backups com a mesma retenção |
+| Audio files → Voice or sound recordings | Clipes da contribuição (5 “oi, Lume” + 5 negativas + ambiente opcional 3 s; WAV 16 kHz mono) | Sim, opcional/consentido (opt-in off; só ao tocar Enviar; sem background) | **Não** (Google/Firebase como subprocessador em nome do desenvolvedor; muda só se dataset público futuro) | App functionality (melhorar a wake word “oi, Lume”) | Em trânsito (HTTPS/TLS; URL V4 assinada); sem áudio no Sentry/logs; exclusão pelo app até o snapshot e depois explicada no canal manual (áudio apagado nuvem/export local; futuros snapshots excluem; modelo treinado não desaprende); 24 h/7 d/30 d; **todo áudio** 90 d pós-fim do piloto (teto 90 d → ≤180 d do início); +90 d apaga Auth anônimo/HMAC; snapshot só metadados/índices sem áudio além de 90 d |
+| Device or other IDs | UID anônimo persistente do Firebase Auth (pseudônimo/HMAC), App Check/Play Integrity, identificadores técnicos das SDKs Firebase (ex.: Firebase Installations/FID), `install_id` UUID v4 persistente, modelo sanitizado/API/versão do app/modelo | Sim, opcional/consentido (só no fluxo da contribuição enviada; conta anônima criada após consentimento no 1º envio) | **Não** para finalidade própria; Google/Firebase como subprocessador/SDK de terceiro (conferir “Firebase data disclosure”) | App functionality (envio/limite/splits) + Security/fraud prevention (App Check/Play Integrity/rate limit) | Não é login/e-mail/perfil nem ID de publicidade/hardware; HMAC no servidor, sem UID cru em metadados/export; anonimizado no DELETE/quarentena/rejeição/purga; Google processa metadados de conexão; logs de apps sem corpo/áudio/token/URL/convite e retenção curta; `remoteIp` de request logs excluído/desativado; GCS sem soft delete/versionamento; Firestore sem PITR/backup de áudio; após cleanup: manifesto sanitizado/índices HMAC/tombstones/hashes até 2 anos pós-piloto (tombstones 2 anos da exclusão); backups/export local com mesma retenção |
+| Dados técnicos do aparelho/app | Versão do app, wake model/hash, modelo sanitizado/API, métricas/hashes dos clipes | Sim, opcional/consentido (manifesto da contribuição) | Não para finalidade própria; Google/Firebase subprocessador | App functionality + Security/fraud prevention (integridade/limite) | Sem nome/e-mail/conta/localização/contatos/publicidade/IMEI/serial/`ANDROID_ID`; sem background |
 | Relatórios técnicos de erro (existente) | Dados técnicos/Sentry | Sim em release, sem áudio/conteúdo | Não | App functionality/Diagnostics | Sentry não recebe áudio da contribuição nem armazena IP |
 
-Notas: IP/metadados de conexão processados transitoriamente só para segurança/limite, fora do
-lote; NPM sem access log ou retenção curta; **Cloudflare (condicional):** pode processar metadados
-de conexão e atuar como proxy reverso/TLS; se o túnel for escolhido, declarar Cloudflare como
-provedor de ingresso/terceiro, atualizar política/Data Safety e avaliar TLS ponta a ponta ou
-Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe o
-conteúdo. Sem coleta em segundo plano. Criptografia em trânsito = Sim; exclusão = Sim (apagar pelo
-app antes do snapshot ou pedir por e-mail com o `batch_id`; explicar limitação pós-snapshot e que o
-áudio é removido em até 90 dias após o fim do piloto).
+Notas: criptografia em trânsito = Sim; exclusão = Sim (app até snapshot; depois canal manual por
+e-mail com `batch_id` apaga áudio bruto nuvem/export local e exclui de snapshots futuros, sem
+desaprender modelo treinado); sem coleta em segundo plano; Google/Firebase (Google LLC)
+subprocessador para Auth anônimo/App Check+Play Integrity/Storage/Functions/Firestore/Logging;
+IP/metadados processados pelo Google fora do lote; projeto sem logs de request com `remoteIp`,
+logs de aplicação sem corpo/áudio/token/URL/convite e retenção curta; região `southamerica-east1` +
+transferência internacional; conferir `PRIVACY_FACTS.md` e “Firebase data disclosure” no Play
+Console.
 
 **Fronteira do lead Lume (aprovação antes do merge):**
 
-- **Design System/previews:** aprovar componentes/tokens novos (se houver), previews claro/escuro e
-  prints das telas reais no PR; a página entra em Configurações (hub + página, sem controles na
-  tela principal) e o guardrail `mise run design-check` não pode aumentar baseline.
-- **Privacidade/Data Safety/política de privacidade:** revisar e aprovar o texto final do
-  consentimento, a política v1.3 + `.html`, a matriz de Data Safety/Play Console e a retenção.
-- **Play Store:** textos, screenshots, análise da página e declarações atualizadas no PR.
-- **Revisão única:** um PR de revisão do lead (UI, privacidade, Play Store) antes do merge; nada de
-  áudio/dados privados no repo, PR, issue ou Sentry.
+- **Design System/previews:** aprovar componentes/tokens novos (se houver), previews claro/escuro
+  e prints das telas reais no PR; hub em Sobre oculto sem config; guardrail sem aumento de baseline.
+- **Privacidade/Data Safety/política:** revisar/aprovar consentimento v2, política v1.4 + `.html`,
+  matriz de Data Safety/Play Console, `DATA_SOURCES`/ADR e fatos de infraestrutura do backend
+  (`PRIVACY_FACTS.md`).
+- **Play Store:** textos, screenshots, análise da página, passos manuais (política/URL/Data Safety/
+  Play Integrity/SHA-256/e-mail/site) no PR.
+- **Revisão única final:** um PR de revisão do lead (UI, privacidade, Play Store) antes do merge;
+  nada de áudio/dados privados no repo, PR, issue, Sentry ou logs.
 
 ## 14. Decisões abertas (cartões)
 
-> **Ainda pendentes com o usuário (26/12/2026):** os defaults recomendados estão implementados
-> (CC0, áudio bruto privado, backend próprio atrás do NPM), mas licença/áudio bruto/backend não
-> estão fechados como definitivos. Se o áudio bruto virar público (cartão 2) ou o ingresso usar
-> Cloudflare Tunnel (cartão 3), a política, o consentimento, `DATA_SOURCES.md` e a matriz de Data
-> Safety acima precisam ser atualizados antes do merge/publicação (no túnel, a Cloudflare pode
-> processar metadados de conexão e atuar como proxy reverso/TLS; será avaliado TLS ponta a ponta ou
-> Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare não recebe
-> o conteúdo); nenhuma promessa de dataset/modelo abertos deve ser publicada enquanto
-> `libritts_r`/`lessac`/RIR não forem resolvidos.
+## 14. Decisões fechadas e pendências de projeto
 
-1. **Licença dos lotes aceitos:** `CC0-1.0` (recomendado — mais simples para publicação futura +
-   modelo Apache-2.0) × `CC-BY-4.0` (atribuição obrigatória; precisa de registro de autoria sem
-   PII) × só uso interno (não redistribuir). Afeta consentimento, manifesto, política e
-   `DATA_SOURCES.md`.
-2. **Áudio bruto:** privado (recomendado — só modelo/snapshot privados no piloto) × dataset
-   público (ex.: Hugging Face; muda Data Safety para "compartilhado", retenção, exclusão e
-   política).
-3. **Backend:** servidor próprio atrás do NPM (recomendado, R$ 0) × Firebase Blaze (exige cartão).
-   Se próprio: ingresso externo por **Tailscale** (mais fechado, exige instalar/compartilhar nó) ×
-   **Cloudflare Tunnel** gratuito (URL pública para testadores; exige autorizar na conta
-   Cloudflare e declarar Cloudflare como ingresso/terceiro que pode processar metadados de conexão e
-   atuar como proxy reverso/TLS; se escolhido, atualizar política/Data Safety e avaliar TLS ponta a
-   ponta ou Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare
-   não recebe o conteúdo) × piloto só de conhecidos na LAN/Tailscale.
-4. **Moderação:** lead/owner revisa todos os lotes do piloto (recomendado) × amostragem; quem
-   revisa, prazo (ex.: semanal) e destino dos rejeitados.
-5. **Recrutamento/testadores e convite:** quem recruta os 5–10, se `X-Pilot-Invite` é exigido e
-   como é distribuído; se o ambiente opcional de 3 s entra no v1 (recomendado sim).
-6. **Retenção e snapshots:** aprovar prazos recomendados (incoming 24 h; rejeitados 7 dias;
-   quarentena sem moderação 30 dias; **todo áudio** inclusive quarentena/aceitos/snapshots até 90
-   dias pós-piloto; snapshot congelado nos metadados/índices; manifestos sanitizados, índices HMAC,
-   tombstones e hashes de dedupe até 2 anos pós-piloto; tombstones 2 anos da exclusão; backups com a
-   mesma retenção) e o tamanho mínimo do held-out (ex.: ≥ 2 contribuidores inteiros).
+**Fechadas em 28/12/2026:** 1) licença **CC0 1.0** nos lotes aceitos (publicação futura condicional,
+sem prometer dataset/modelo abertos); 2) **áudio bruto privado/não publicado**; 3) backend
+**Firebase Blaze** (Storage + Auth anônimo + App Check/Play Integrity + Firestore + Functions +
+Logging em `southamerica-east1`), com billing/cartão do Google Cloud cientes pelo usuário; 4)
+moderação humana de todos os lotes no piloto; 5) convite opcional desligado por padrão (campo
+`invite` do `prepare`); ambiente opcional de 3 s entra no v1; 6) retenção 24 h/7 d/30 d/90 d pós-fim
+do piloto (teto de 90 d → áudio ≤ 180 d do início), +90 d apaga usuários anônimos do Auth e
+destrói/rotaciona HMAC do UID, manifesto sanitizado/índices HMAC/tombstones/hashes 2 anos
+(tombstones 2 anos da exclusão), backups/export local com a mesma purga, canal manual LGPD
+pós-snapshot (apaga áudio nuvem/export local e exclui de snapshots futuros, sem desaprender);
+`consent_version = piloto-2026-12-28-v2`, `schema_version = 1`, região `southamerica-east1`,
+alerta de orçamento US$ 5/mês, debug provider só em debug/emulador.
+
+**Ainda pendentes (não bloqueiam a implementação app/legal, mas o merge/deploy):** projeto/ID
+Firebase real e conta Blaze/cartão do usuário; deploy do backend Firebase e execução do
+`PRIVACY_FACTS.md`; SHA-256 do Play App Signing/App Check/Play Integrity link; publicação da
+política v1.4/URL e Data Safety no Play Console; validação no A32 via faixa interna; revisão única
+final do Lume; cartões/decisões futuras (ex.: dataset público) exigiriam nova revisão de
+política/Data Safety/consentimento.
 
 ## 15. Pendências (`verificar`)
 
-- Cartões 1–6 ainda pendentes com o usuário; se algo mudar (licença/áudio público/Cloudflare),
-  atualizar consentimento/política/Data Safety/`DATA_SOURCES.md` antes do merge. O texto
-  atual/final do consentimento está em `strings_contribution.xml` e a política v1.3 no mesmo PR
-  #103; não fechar como definitivo enquanto os cartões estiverem abertos.
-- **Revisão do lead Lume aplicada (PR #103):** página movida para o grupo **Sobre** e oculta com
-  `VOICE_CONTRIBUTION_URL` vazio (sem "indisponível"); consentimento com manifesto técnico
-  pseudonimizado (sem dados pessoais diretos: nome, e-mail, conta, localização, IP) enumerado,
-  "sem conta"/IP fora do lote, retenção explícita (incoming 24 h; rejeitados 7 d; quarentena 30 d;
-  todo áudio 90 d pós-piloto; manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe até 2
-  anos pós-piloto; tombstones 2 anos da exclusão; backups com a mesma retenção), CC0 condicional a
-  publicação futura e link "Ler a política de privacidade"; recibo mostra/copia `batch_id`
-  completo; acessibilidade (liveRegion/heading na rejeição, medidor rotulado, headings de
-  revisão/envio); PR C incluído (política v1.3 + `.html`, play-store/README, DATA_SOURCES, matriz
-  Data Safety; Cloudflare condicional verdadeira: pode processar metadados de conexão e atuar como
-  proxy reverso/TLS; se túnel escolhido, política/Data Safety atualizados e avaliado TLS ponta a
-  ponta ou Tailscale; enquanto o áudio bruto for privado e o ingresso não usar túnel, a Cloudflare
-  não recebe o conteúdo). Prints/previews: hub (Sobre + selos), rejeição, erro e enviando,
-  Creme/Maré, em `docs/design/crowdsourcing/prints/`.
-- **Ajustes da revisão automática (P1–P3):** auto-stop para antes do limite e trunca o PCM em
-  `maxDurationMs * 16` amostras (teste de auto-stop frases/ambiente); cancelar/revogar durante o
-  envio cancela `contributionUploadJob` e ignora callbacks tardios (geração/fase); **Regravar** na
-  revisão volta direto a `REVIEW_ALL` quando os demais já existem; `device.model` sanitizado em
-  `^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$` (sem pontuação inicial, fallback `unknown`, testado com modelos reais e `.foo`/`_x`/`+a`/`-`); negação de
-  `RECORD_AUDIO` mostra feedback com **Abrir ajustes**; retry manual reusa os mesmos
-  `batch_id`/`session_id`/`delete_token` (token gerado no app em `X-Delete-Token`, 200/201 de
-  sucesso, `retryOnConnectionFailure=false`); `wake_model.sha256` usa `MicroWakeWordModel.SHA256`;
-  convite opcional por `VOICE_CONTRIBUTION_INVITE` → `X-Pilot-Invite` (vazio por padrão); testes
-  novos de auto-stop, regravar individual, permissão negada, revogação durante envio e contrato
-  cruzado (`ContributionContractTest`).
-- Testes desta revisão: `mise run check` e `mise run design-check` verdes; `VoiceContributionDeviceTest`
-  (U-21 fluxo com rejeição/recibo copiável/exclusão e U-22 endpoint vazio ocultando linha/página)
-  no emulador API 37; A32 ficou com a tela bloqueada na execução anterior — rodar no A32 e validar
-  limiares locais/servidor com áudio real no A32 e em outro aparelho.
-- Rascunho local da sessão: nesta entrega o rascunho vive no `SettingsViewModel` (sobrevive à
-  rotação, à navegação e a erro/cancelamento de envio); persistir os clipes em `filesDir/contribute/draft`
-  para sobreviver à morte do processo não foi implementado (fica como `verificar`/próximo).
-- Backend/ingestão (PR #104, outro owner): endpoint HTTPS real, limites/rate limit, validação de
-  zip/áudio/manifesto, quarentena/moderação/snapshot, exclusão por lote com anonimização de
-  `install_id`/`session_id`/`device_model`/`android_api` no DELETE (mantendo `batch_id`, token
-  hash, hashes e timestamps) e limpeza automática (incoming 24 h, rejected 7 d, quarentena sem
-  moderação 30 d, **todo áudio** inclusive quarentena/aprovados/snapshots 90 d pós-piloto
-  configurável; após o cleanup, manifesto sanitizado sem `install_id`/`session_id`/`device`/
-  `accepted_at`, índices de snapshot com `contributor_id`/`session_key` HMAC e sem IDs crus/device/
-  `accepted_at`, tombstones e hashes de dedupe até 2 anos pós-piloto, tombstones 2 anos da exclusão;
-  backups privados com a mesma retenção e expurgo/rotação após o cleanup); deploy no HA/NPM e
-  ingresso externo (Tailscale × Cloudflare Tunnel condicional) — não alterado neste PR.
-- Play Console (manual): publicar `docs/legal/privacy-policy.html` v1.3 no GitHub Pages, colar a
-  URL da política em Configurar → Política do app/ficha e preencher/confirmar Data Safety com a
-  matriz do §13 (passo a passo em `docs/play-store/README.md`); revisão de privacidade do lead.
-- Configuração real do host/ingresso no NPM/HA (fora desta fase; só depois da aprovação): host
-  `voz.<domínio-interno>` (ou nome escolhido), TLS wildcard, NPM sem access log ou retenção curta,
-  container/serviço, volume em `/share/lume-voice-pilot/`, cota/limites; testar de fora (Tailscale
-  e/ou Cloudflare Tunnel).
-- Teste de campo dos limiares locais/servidor no A32 e em outro aparelho (não só emulador).
-- Validação de que o `allowBackup=false`/Keystore/Network Security Config continuam válidos sem
-  nova permissão (só `INTERNET`/`ACCESS_NETWORK_STATE`/`RECORD_AUDIO` já existentes; Wi-Fi-only usa
-  `ConnectivityManager` sem nova permissão).
+- **Backend Firebase (owner B, branch `openchamber/crowdsourcing-75-firebase`):** implementar
+  callables/rules/validador/admin/cleanup/PRIVACY_FACTS; deploy no projeto Firebase real (Blaze,
+  região `southamerica-east1`, bucket dedicado sem soft delete/versionamento, PITR off, logs com
+  `remoteIp` excluído/desativado, retention scheduler, Auth/HMAC purge +90 d) e conferir os fatos
+  contra política v1.4/Data Safety/ADR; sem áudio real no repo.
+- **Projeto/credenciais:** criar/confirmar projeto Firebase/Google Cloud, billing/cartão/alerta de
+  orçamento, configurar `VOICE_FIREBASE_*` em CI/local (sem versionar config/segredos), SHA-256 do
+  Play App Signing no Firebase, Play Integrity API vinculada, debug token em secret/allowlist;
+  release-smoke com sideload não passa no App Check e não deve depender do upload real.
+- **Play Console (manual):** publicar política v1.4 + `.html` no GitHub Pages, colar URL em
+  Política do app/ficha, preencher Data Safety com a matriz do §13 (incluindo enquadramento
+  Firebase/Google e SDKs de terceiros), conferir e-mail/site/política e passos de Play
+  Integrity/faixa interna; anotar no PR #103.
+- **Validação em aparelho (A32):** fluxo real via faixa de teste interno da Play (Play Integrity
+  não funciona em sideload/emulador); limiares locais/servidor com áudio real; `VoiceContributionDeviceTest`
+  U-21/U-22 com fakes passou no emulador API 37 em 28/12/2026 (2 testes, 0 falhas); A32 ficou
+  bloqueado nas execuções anteriores.
+- **Rascunho local da sessão:** vive no `SettingsViewModel` (sobrevive a rotação/navegação/erro);
+  persistir em `filesDir/contribute/draft` para sobreviver à morte do processo não foi
+  implementado (fica `verificar`/próximo).
+- **Testes/CI:** `mise run check`, `design-check`, `build-html.py --check` verdes sem chaves;
+  U-21/U-22 no emulador; smoke real com App Check debug token e faixa interna no A32; simulação de
+  retenção no backend; R8/licenças de Firebase/SDKs e release smoke; nenhum áudio em log/Sentry.
+- **Decisões futuras:** persistência do rascunho, dataset público/derivados (decisão condicional),
+  licenças `libritts_r`/`lessac`/RIR e treino/avaliação v6e.
+

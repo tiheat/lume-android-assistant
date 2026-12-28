@@ -532,6 +532,50 @@ class VoiceContributionViewModelTest {
     }
 
     @Test
+    fun `upload incompleto permite reenviar o mesmo lote e novos erros tem texto proprio`() {
+        val fake = FakeContributionBackend()
+        val vm = viewModel(fake)
+        readyToSend(vm, fake)
+        fake.uploadResult = ContributionUploadResult.Failure(UploadFailureKind.UPLOAD_INCOMPLETE)
+        vm.requestContributionSend()
+        assertEquals(1, fake.uploadCalls)
+        val first = fake.lastBatch!!
+        assertTrue(first.sessionId.isNotBlank())
+        assertTrue(first.installId.isNotBlank())
+        assertEquals(ContributionPolicy.CONSENT_VERSION, first.consentVersion)
+        assertEquals(ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
+        assertEquals("${R.string.contribution_error_upload_incomplete}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
+
+        fake.uploadResult = ContributionUploadResult.Success(first.batchId, first.deleteToken)
+        vm.requestContributionSend()
+        assertEquals(2, fake.uploadCalls)
+        val second = fake.lastBatch!!
+        assertEquals(first.batchId, second.batchId)
+        assertEquals(first.deleteToken, second.deleteToken)
+        assertEquals(first.sessionId, second.sessionId)
+        assertEquals(1, vm.form.contribution.receipts.size)
+
+        val expected = mapOf(
+            UploadFailureKind.APP_CHECK to R.string.contribution_error_app_check,
+            UploadFailureKind.UNAUTHENTICATED to R.string.contribution_error_unauthenticated,
+            UploadFailureKind.CONSENT_VERSION to R.string.contribution_error_consent_version,
+            UploadFailureKind.BAD_REQUEST to R.string.contribution_error_bad_request,
+            UploadFailureKind.BAD_MANIFEST to R.string.contribution_error_bad_manifest,
+            UploadFailureKind.BAD_ZIP to R.string.contribution_error_bad_zip,
+            UploadFailureKind.BAD_AUDIO to R.string.contribution_error_bad_audio,
+            UploadFailureKind.UPLOAD_INCOMPLETE to R.string.contribution_error_upload_incomplete,
+            UploadFailureKind.FORBIDDEN to R.string.contribution_error_forbidden,
+            UploadFailureKind.NOT_FOUND to R.string.contribution_error_not_found,
+        )
+        for ((kind, stringId) in expected) {
+            readyToSend(vm, fake)
+            fake.uploadResult = ContributionUploadResult.Failure(kind)
+            vm.requestContributionSend()
+            assertEquals("erro $kind", "${stringId}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
+        }
+    }
+
+    @Test
     fun `sem permissao de microfone nao grava e avisa`() {
         val fake = FakeContributionBackend()
         fake.mic = false

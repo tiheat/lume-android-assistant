@@ -569,9 +569,10 @@ Gerados no emulador API 37 (Pixel 7, 1080×2400, 420 dpi) com a `DesignPreviewAc
 ## 13. Piloto de voz "oi, lume" (issue #75)
 
 A página **Ajude a melhorar o “oi, Lume”** fica no grupo **Sobre** do hub (junto de "Sobre o
-Lume"; oculta quando `VOICE_CONTRIBUTION_URL` vazio) e é especificada em
+Lume"; oculta sem configuração Firebase completa no build) e é especificada em
 [crowdsourcing.md](crowdsourcing.md): opt-in desligado por padrão, consentimento versionado com
-link da política, sessão guiada de 10 clipes + ambiente opcional, validação local, revisão, upload
-sem conta em primeiro plano e recibos com `batch_id` completo/cópia e exclusão. Prints em
+link da política v1.4, sessão guiada de 10 clipes + ambiente opcional, validação local, revisão,
+upload Firebase em primeiro plano (Auth anônimo + App Check/Play Integrity + Functions + URL V4
+assinada) e recibos com `batch_id` completo/cópia e exclusão. Prints em
 [`crowdsourcing/prints/`](crowdsourcing/prints/). A tela principal continua sem controles de
 escuta/contribuição.
