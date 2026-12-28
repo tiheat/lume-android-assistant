@@ -1,0 +1,43 @@
+name: Backend de voz (Python)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/voice-pilot-firebase/**'
+      - '.github/workflows/voice-pilot-backend.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/voice-pilot-firebase/**'
+      - '.github/workflows/voice-pilot-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-pilot-backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Testes offline do backend (sem chaves)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Python disponível
+        run: python3 --version
+
+      - name: Testes offline stdlib (python3 -I)
+        working-directory: tools/voice-pilot-firebase
+        run: python3 -I -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Sintaxe dos scripts
+        working-directory: tools/voice-pilot-firebase
+        run: |
+          bash -n scripts/deploy.sh scripts/verify.sh scripts/test-emulator.sh
+          python3 -m py_compile admin.py scripts/init_config.py functions/core.py functions/validate.py

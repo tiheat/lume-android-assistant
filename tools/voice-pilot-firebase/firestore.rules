@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Piloto de voz: o cliente NUNCA lê/escreve Firestore direto.
+    // Toda operação passa pelos callables/admin SDK (que ignoram rules).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Piloto de voz: o app não usa SDK de Storage; upload só por URL V4 assinada
+    // emitida pelo callable prepareContribution (fora das Storage rules).
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
