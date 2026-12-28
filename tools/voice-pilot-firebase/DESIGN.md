@@ -1,7 +1,9 @@
 # Proposta de design — backend Firebase do piloto de voz "oi, lume" (#75)
 
-- **Status:** proposta de design (pivô aprovado em 28/12/2026; **sem implementação**; requisitos
-  de aceite do lead Lume incorporados em §14 para a revisão única final)
+- **Status:** design **aprovado com ajustes pelo lead Lume (28/12/2026)** e **backend Firebase
+  implementado localmente** no branch `openchamber/crowdsourcing-75-firebase` (sem deploy/merge;
+  projeto/billing ainda a confirmar). Testes offline e de regras no Emulator Suite passaram;
+  inventário em §16. Checklist de aceite em §14 e ajustes do parecer em §15.
 - **Base:** branch `openchamber/crowdsourcing-75-firebase`, a partir de `origin/main` (`cdc4fd5`)
 - **Decisão do piloto:** Firebase **Blaze** (Cloud Storage + Auth anônimo + App Check/Play Integrity +
   Firestore + Cloud Functions 2nd gen), licença **CC0 1.0** dos lotes aceitos, **áudio bruto privado**
@@ -32,8 +34,8 @@ por um fluxo **callable + URL assinada de upload direto**:
    congelados em metadados no Firestore e exportados pelo admin para
    `~/.cache/lume-wakeword/crowd/<snapshot_id>/` (fora do git), baixando o áudio aprovado antes dos
    90 dias pós-piloto.
-7. Uma função agendada diária (Cloud Scheduler) + regras de lifecycle do Storage + TTL do Firestore
-   aplicam a retenção: 24 h incompleto, 7 d rejeitado, 30 d quarentena, 90 d pós-piloto todo áudio,
+7. Uma função agendada horária (`scheduler_fn.on_schedule`, cria o job/SA) + regras de lifecycle do
+   Storage + TTL do Firestore aplicam a retenção: 24 h incompleto, 7 d rejeitado, 30 d quarentena, 90 d pós-piloto todo áudio,
    2 anos metadados/tombstones/manifestos/índices sanitizados e hashes.
 
 **Por que não um callable único com o ZIP em base64:** 8 MiB viram ~10,7 MiB de JSON/base64, perto
@@ -53,10 +55,10 @@ separado do projeto de desenvolvimento do app.
 | Firebase Auth | Login anônimo; `uid` pseudônimo | Global; provedor Anonymous habilitado; App Check enforcement ligado |
 | App Check | Play Integrity (release) / debug provider (debug) | Global; Play Integrity com SHA-256 do certificado de release |
 | Cloud Firestore (Native) | Metadados técnicos, fila de moderação, snapshots, rate limits, config | **`southamerica-east1`** (São Paulo; localização imutável após criar) |
-| Cloud Storage | ZIPs privados (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | Bucket **`southamerica-east1`**; Uniform access; Public Access Prevention; **sem versionamento**; sem website/CORS amplo |
-| Cloud Functions 2nd gen (Cloud Run) | Callables `prepareContribution`, `completeContribution`, `deleteContribution`; HTTP autenticado `runRetention` | **`southamerica-east1`**; Python 3.12; `max_instance_count` baixo |
-| Cloud Scheduler | 1 job diário chamando `runRetention` com OIDC | `southamerica-east1`; timezone `America/Sao_Paulo` (ex.: 03:17) |
-| Secret Manager | HMACs/servidor, hash do convite, OIDC/segredos de admin | Global; acesso só pelas SAs do serviço/admin |
+| Cloud Storage | ZIPs privados (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | Bucket **`southamerica-east1`**; Uniform access; Public Access Prevention; **sem versionamento**; **soft delete = 0**; sem retention lock; sem website/CORS amplo |
+| Cloud Functions 2nd gen (Cloud Run) | Callables `prepareContribution`, `completeContribution`, `deleteContribution`; função agendada `runRetention` (`scheduler_fn.on_schedule`) | **`southamerica-east1`**; Python 3.12; `min_instances=0`; `max_instance_count` baixo |
+| Cloud Scheduler | Job criado pelo `on_schedule` para `runRetention` (privado, sem HTTP público) | `southamerica-east1`; timezone `America/Sao_Paulo`; horário (`17 * * * *`) |
+| Secret Manager | `VOICE_UID_HMAC_SECRET`, `VOICE_HMAC_SECRET`, `VOICE_INVITE_SHA256` | Global; acesso só pela SA do serviço/admin |
 | App Check/Play Integrity/Auth | Serviços globais do Google | Dados podem transitar/processar fora do Brasil (ver §12) |
 
 Região dos dados de áudio e metadados é São Paulo (`southamerica-east1`); salientar na política que
@@ -69,13 +71,20 @@ gerenciados (Google LLC/EUA e infraestrutura global), com os termos/SCCs do Goog
 
 - `signInAnonymously()` antes de qualquer chamada; o app mantém o usuário anônimo e não mostra
   e-mail/login. O `uid` do Auth é pseudônimo; o servidor guarda apenas
-  `contributor_id = HMAC-SHA256(segredo_servidor, "uid:" + uid)` (mesmo UID anonimizado estável no
-  Auth, mas fora dos metadados/export).
+  `contributor_id = owner_hmac = HMAC-SHA256(segredo_uid, "uid:" + uid)` (mesmo UID anonimizado
+  estável no Auth, mas fora dos metadados/export) e `install_key = HMAC-SHA256(segredo, "install:" +
+  install_id)`, `session_key = HMAC-SHA256(segredo, "session:" + session_id)`. **Os UUIDs crus
+  `install_id`/`session_id` e `consent.accepted_at` nunca são gravados no Firestore**; ficam só
+  dentro do ZIP até o áudio ser apagado. Os splits de snapshot agrupam por `contributor_id` (HMAC
+  do UID) e usam `session_key` como chave de sessão; em fim+90d o segredo `uid:` é destruído e os
+  usuários anônimos do Auth são apagados, quebrando o vínculo UID↔snapshot.
 - App Check inicializado (`Play Integrity` em release, debug provider só em debug/emulador). O SDK
   de Functions anexa o token de App Check; as funções são implantadas com
   `enforce_app_check=True` e também confirmam `request.auth.uid` presente.
-- SDK `firebase-functions` (callable) apontando para `southamerica-east1`; o PUT do ZIP pode
-  continuar com o OkHttp existente (URL assinada), sem chave/token Firebase no header do PUT.
+- SDK **`firebase-functions` (callable) e `firebase-auth`/`firebase-appcheck-playintegrity`** apenas
+  (o app **NÃO usa `firebase-storage`/UploadTask**); callables em `southamerica-east1`; o PUT do ZIP
+  continua no **OkHttp existente** direto na URL V4 assinada, sem chave/token Firebase no header do
+  PUT. Contrato único app/backend em §3.2–§3.6 (fonte da verdade).
 - Build configs do app (injetadas por ambiente/CI, sem segredo no repo):
   `voiceFirebaseProjectId`, `voiceFirebaseApplicationId`, `voiceFirebaseApiKey`,
   `voiceFirebaseStorageBucket`, `voiceFirebaseRegion` (`southamerica-east1`),
@@ -127,7 +136,11 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
   "upload": {
     "method": "PUT",
     "url": "https://storage.googleapis.com/<bucket>/incoming/<batch_id>.zip?<V4-assinada>",
-    "headers": {"Content-Type": "application/zip"},
+    "headers": {
+      "Content-Type": "application/zip",
+      "x-goog-if-generation-match": "0",
+      "x-goog-content-length-range": "0,8388608"
+    },
     "expires_at": "2026-12-28T18:10:00Z"
   },
   "idempotent": false
@@ -136,10 +149,19 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
 
 - URL V4 assinada por `getSignedUrl` (service account da função com
   `iam.serviceAccountTokenCreator` em si mesma; sem chave JSON em disco), **somente escrita** no
-  caminho exato `incoming/{batch_id}.zip`, expira em **10 min**, `Content-Type: application/zip`;
-  se a API permitir, incluir `x-goog-content-length-range: 0,8388608`; em qualquer caso o
-  `completeContribution` confere tamanho/conteúdo reais. O bucket não tem leitura pública; o
-  cliente nunca recebe URL de leitura/listagem.
+  caminho exato `incoming/{batch_id}.zip`, expira em **10 min**, com `Content-Type: application/zip`,
+  **`x-goog-if-generation-match: 0`** (somente criação; não sobrescreve objeto existente) e
+  **`x-goog-content-length-range: 0,8388608`** (≤8 MiB). O app envia exatamente os três headers
+  retornados em `upload.headers`; um `412 Precondition Failed` no PUT significa **"objeto já
+  enviado"** → o app chama `completeContribution` em vez de repetir o PUT. Em qualquer caso o
+  `completeContribution` confere tamanho/conteúdo/generation reais. O bucket não tem leitura
+  pública; o cliente nunca recebe URL de leitura/listagem.
+- **Minimização já no `prepare`:** os UUIDs `install_id`/`session_id` chegam no request apenas para
+  calcular `install_key = HMAC-SHA256(segredo, "install:"+install_id)` e
+  `session_key = HMAC-SHA256(segredo, "session:"+session_id)` (domínios separados) e para conferir
+  contra o manifesto no `complete`; **nunca são gravados crus no Firestore** (nem `accepted_at`).
+  O `batch_id` é o doc ID técnico/UUID; `delete_token` só vira SHA-256; `owner_hmac`/
+  `contributor_id` são HMAC do UID Auth.
 - Se já existir o mesmo lote `pending_upload` com mesmo `uid`+`delete_token_hash`+`zip_size`+
   `zip_sha256`, devolve nova URL assinada com `idempotent: true`, **sem consumir nova cota**.
 - Se o lote já estiver `quarantine`/`approved` com o mesmo owner/token/zip, não reabre upload:
@@ -153,13 +175,17 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
 
 ### 3.3 Upload direto (PUT)
 
-- O app faz `PUT` binário na `upload.url` com `Content-Type: application/zip`, tamanho exato
-  `zip_size` ≤ 8 MiB, timeout 30 s, em primeiro plano, com progresso/cancelamento. Não inclui
-  Authorization nem token de Auth/App Check (a URL assinada é a capability temporária).
+- O app faz `PUT` binário na `upload.url` com exatamente os headers de `upload.headers`
+  (`Content-Type: application/zip`, `x-goog-if-generation-match: 0`,
+  `x-goog-content-length-range: 0,8388608`), tamanho exato `zip_size` ≤ 8 MiB, timeout 30 s, em
+  primeiro plano, com progresso/cancelamento. Não inclui Authorization nem token de Auth/App Check
+  (a URL assinada é a capability temporária).
 - Em erro de rede: o app pode repetir o mesmo PUT enquanto a URL não expirar ou chamar
   `prepareContribution` de novo (idempotente, nova URL) — nunca há upload em background/WorkManager.
-- O objeto cai em `incoming/` (privado, sem versionamento); objetos `incoming/` órfãos são apagados
-  pelo lifecycle/serviço em 24 h (ver §7).
+- **`412` no PUT** (objeto já criado, ex.: resposta perdida) → o app **não** reenvia bytes; chama
+  `completeContribution` com o mesmo `batch_id`/`delete_token`.
+- O objeto cai em `incoming/` (privado, sem versionamento/soft delete); objetos `incoming/`
+  órfãos são apagados pelo lifecycle/serviço em 24 h (ver §7).
 
 ### 3.4 `completeContribution` (callable HTTPS, `southamerica-east1`)
 
@@ -176,27 +202,47 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
   áudio). Se `state` é `rejected`/`deleted`, ou token/hash divergente, devolve
   `already-exists`/`DUPLICATE` (o app não recebe recibo de lote rejeitado/excluído).
 - Se `state` é `pending_upload`:
-  1. Confere o objeto `incoming/{batch_id}.zip` (existe, ≤8 MiB, `Content-Type` zip); baixa os bytes.
-  2. Verifica `sha256(bytes) == zip_sha256` do prepare (se divergir: rejeita/remove corpo e marca
-     `rejected` com `reason=bad_zip:sha_mismatch`).
+  1. Lê o objeto `incoming/{batch_id}.zip` **fixando a `generation` atual** (metadados + bytes
+     baixados com `ifGenerationMatch=generation`/leitura condicionada); se o objeto sumiu,
+     retornar `failed-precondition` com `details.error="UPLOAD_INCOMPLETE"` e manter
+     `pending_upload` para o app refazer o PUT (novo `prepare`/URL), sem queimar o `batch_id`. A
+     leitura/validação usa exatamente a `generation` fixada; se o objeto mudar no meio (nova
+     generation/`412`), o `complete` devolve `UPLOAD_INCOMPLETE` sem alterar o lote.
+  2. Confere `≤ 8 MiB` e `sha256(bytes) == zip_sha256` do prepare. **`sha_mismatch`/upload
+     truncado/corrompido é transitório:** apaga o objeto `incoming/` (com `ifGenerationMatch` da
+     generation lida), mantém `state=pending_upload` (mesmo `batch_id`/token) e devolve
+     `failed-precondition`/`UPLOAD_INCOMPLETE`; o app refaz `prepare` (nova URL) + PUT e
+     `complete`. Não vira `rejected`/DUPLICATE.
   3. Roda o **validador portado** (§4): limites/entradas/sem traversal/symlink/zip bomb, manifesto
      fechado/versão de consentimento/licença/enums/UUIDs, WAV PCM16 16 kHz mono, SHA-256 PCM/WAV,
      recálculo de duração/níveis/clipping/VAD e tolerâncias, duração/VAD/ambiente (regras do app).
+     O manifesto é validado em memória e **sanitizado já na validação antes de persistir** (IDs
+     crus `install_id`/`session_id` substituídos por `install_key`/`session_key` HMAC; sem
+     `device`/`consent.accepted_at`; só consent version/license + metadados técnicos/clipes/hashes);
+     os UUIDs crus do request são conferidos contra o manifesto e descartados imediatamente.
   4. Dedupe: `zip_sha256` e cada `clip_sha` contra `zip_hashes`/`clip_hashes` (exceto o próprio
      `batch_id`). Duplicata de outro lote → `rejected` (`duplicate_zip`/`duplicate_clip`), corpo
      apagado imediatamente; erro callable `already-exists`/`DUPLICATE`.
-  5. Se inválido: move/remove o objeto conforme o caso (`rejected/{batch_id}.zip` só se ≤8 MiB e
-     seguro; zip bomb/traversal/oversize apaga o corpo imediatamente), atualiza `batches` para
-     `rejected` com `reason` curto (`bad_zip:*`, `bad_manifest:*`, `bad_audio:*`, `consent_version`),
-     indexa hashes que couberem e devolve erro callable `invalid-argument` com
-     `details.error` em `BAD_ZIP|BAD_MANIFEST|BAD_AUDIO|CONSENT_VERSION` e `details.reason` slug.
-     (O lote rejeitado segue retenção de 7 dias de áudio; metadados sanitizados até 2 anos.)
-  6. Se válido: transação Firestore grava `batches/{batch_id}` em `state=quarantine`,
-     `validated=true`, `reason=awaiting_moderation`, `received_at`, `quarantine_expires_at=+30d`,
-     manifesto/clipes/métricas/hashes, `contributor_id`, `session_key`, `zip_sha256`, `zip_size`,
-     `consent_version/license`, `device_model/android_api` já sanitizados; cria/atualiza
-     `zip_hashes/{zip_sha}` e `clip_hashes/{sha}`; move o objeto de `incoming/` para
-     `quarantine/{batch_id}.zip` (Admin SDK; sem URL pública). Devolve o recibo:
+  5. Se inválido por **conteúdo** (ZIP/manifesto/áudio): marca `rejected` com `reason` curto
+     (`bad_zip:*`, `bad_manifest:*`, `bad_audio:*`, `consent_version`), move/remove o objeto
+     conforme o caso (`rejected/{batch_id}.zip` só se ≤8 MiB e seguro; zip bomb/traversal/oversize
+     apaga o corpo imediatamente), indexa hashes que couberem e devolve erro callable
+     `invalid-argument` com `details.error` em
+     `BAD_ZIP|BAD_MANIFEST|BAD_AUDIO|CONSENT_VERSION` e `details.reason` slug. (Rejeitado segue
+     retenção de 7 dias de áudio; metadados sanitizados até 2 anos.)
+  6. Se válido: **ordem de integridade (TOCTOU):** copia exatamente a `generation` lida de
+     `incoming/{batch_id}.zip` para `quarantine/{batch_id}.zip` com
+     `if_source_generation_match=generation` e `if_generation_match=0` (sem sobrescrever destino);
+     em seguida transaciona o Firestore (`batches/{batch_id}` em `state=quarantine`,
+     `validated=true`, `reason=awaiting_moderation`, `received_at`,
+     `quarantine_expires_at=+30d`, `install_key`/`session_key`/`contributor_id` HMACs,
+     manifesto sanitizado/clipes/métricas/hashes, `zip_sha256`, `zip_size`,
+     `consent_version/license`, `device_model/android_api` sanitizados; `zip_hashes/{zip_sha}` e
+     `clip_hashes/{sha}`; contadores) e **só depois** apaga `incoming/{batch_id}.zip` com
+     `ifGenerationMatch=generation`. Se a cópia falhar/`412` no destino, reconciliação/erro
+     `UPLOAD_INCOMPLETE`/retry sem corromper estado; se o Firestore falhar depois da cópia, o
+     objeto em `quarantine/` órfão é removido na reconciliação (estado ainda `pending_upload`/
+     `incoming` intacto). Devolve o recibo:
 
 ```json
 {
@@ -222,32 +268,40 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
   `permission-denied`/`FORBIDDEN`; lote com `snapshot_id != null` →
   `failed-precondition`/`SNAPSHOTTED` (nada é apagado). Se já `deleted` e token confere → sucesso
   idempotente `{batch_id, state:"deleted", deleted_at}`.
-- Antes do snapshot: apaga o objeto de áudio (qualquer prefixo), atualiza `batches` na transação
+- Antes do snapshot: apaga o objeto de áudio em todos os prefixos, atualiza `batches` na transação
   para `state=deleted`, `reason=deleted_by_owner`, `deleted_at/updated_at`, anonimiza
-  `install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`, `owner_hmac/contributor_id`
-  (lote não entra em snapshot), remove `clips` da linha após copiar os SHAs para `clip_hashes` com
-  `batch_id`/`deleted_at`; mantém `batch_id`, `delete_token_hash`, `zip_sha256`, hashes,
-  timestamps, `consent_version/license`, `state/reason`. Devolve sucesso
-  `{batch_id, state:"deleted", deleted_at}`.
+  `owner_hmac=NULL`, `contributor_id=NULL`, `install_key=NULL`, `session_key=NULL`,
+  `device_model=NULL`, `android_api=NULL`, `manifest_sanitized`/`clips` removidos após copiar os
+  SHAs para `clip_hashes` com `batch_id`/`deleted_at`; mantém `batch_id`, `delete_token_hash`,
+  `zip_sha256`, `clip_hashes`, timestamps, `consent_version/license`, `state/reason`. Devolve
+  sucesso `{batch_id, state:"deleted", deleted_at}`.
 
 ### 3.6 Mapeamento de erros callable → app
 
 | Situação | Callable HttpsError | `details.error` | Ação do app |
 | --- | --- | --- | --- |
-| Auth ausente | `unauthenticated` | `UNAUTHENTICATED` | refazer login anônimo |
-| App Check inválido | `permission-denied`/rejeitado pelo enforcement | `APP_CHECK` | falha de integridade; não repetir em loop |
+| Auth ausente/token inválido | `unauthenticated` (sem details) | — | refazer `signInAnonymously` uma vez; se repetir, tratar como falha de integridade/rede |
+| App Check/Play Integrity rejeitado pelo **enforcement** (`enforce_app_check=True`) | `unauthenticated` **sem `details`** (framework rejeita antes do handler) | — | após tentar login anônimo uma vez, mostrar `APP_CHECK`/falha de integridade; falha local do provider Play Integrity no aparelho também vira `APP_CHECK` no cliente |
 | Convite exigido errado/ausente | `permission-denied` | `INVITE_REQUIRED` | pedir/build config de convite |
 | Formato/JSON inválido | `invalid-argument` | `BAD_REQUEST` | falha definitiva |
-| ZIP/limite/manifesto/áudio inválido | `invalid-argument` | `BAD_ZIP`/`BAD_MANIFEST`/`BAD_AUDIO`/`TOO_LARGE`/`CONSENT_VERSION` | mostrar motivo curto/regravar; `CONSENT_VERSION` pedir novo consentimento |
-| Duplicata/token divergente/retry não ativo | `already-exists` | `DUPLICATE` | mostrar já enviado/erro de lote |
+| ZIP/limite/manifesto/áudio inválido (validação de conteúdo) | `invalid-argument` | `BAD_ZIP`/`BAD_MANIFEST`/`BAD_AUDIO`/`TOO_LARGE`/`CONSENT_VERSION` | mostrar motivo/regravar; `CONSENT_VERSION` pedir novo consentimento; não repetir automático |
+| Duplicata/token divergente/retry não ativo (`rejected`/`deleted`) | `already-exists` | `DUPLICATE` | mostrar já enviado/erro de lote |
+| Upload ausente/truncado/corrompido/`sha_mismatch` ou generation divergente | `failed-precondition` | `UPLOAD_INCOMPLETE` | **retentável:** o servidor mantém `pending_upload` e limpa `incoming`; app refaz `prepare` (nova URL) + PUT + `complete`, mesmo `batch_id`/token (não vira rejeitado) |
 | Quota/teto por UID/IP | `resource-exhausted` | `RATE_LIMITED` | mostrar tentar mais tarde |
+| `max_instances`/429 do Cloud Run (pode chegar `resource-exhausted` **sem details**) | `resource-exhausted` | — | tratar como retryable/`RATE_LIMITED` com backoff |
 | Teto global/desligado/indisponível | `unavailable` | `UNAVAILABLE` | tentar mais tarde |
-| DELETE após snapshot | `failed-precondition` | `SNAPSHOTTED` | explicar snapshot imutável |
+| DELETE após snapshot | `failed-precondition` | `SNAPSHOTTED` | explicar snapshot imutável/canal manual de retirada |
 | DELETE token errado | `permission-denied` | `FORBIDDEN` | falha definitiva |
+| Lote não encontrado/expirado | `not-found` | `NOT_FOUND` | informar recibo expirado/inexistente |
 
-O app faz o mapeamento pelo `details.error` (e pelo `HttpsError.code` como reserva); os nomes de
-falha existentes (`UploadFailureKind`/`ContributionDeleteResult`) são preservados. Não há endpoint
-HTTP público `GET`/listagem; o recibo é local.
+O app adiciona ao contrato os tipos/falhas `APP_CHECK`, `UNAUTHENTICATED`, `CONSENT_VERSION`,
+`BAD_REQUEST`, `BAD_ZIP`, `BAD_MANIFEST`, `BAD_AUDIO`, `UPLOAD_INCOMPLETE` (além dos já existentes)
+e mapeia pelo `details.error`/`HttpsError.code`; `412` do PUT não é erro final: chama
+`completeContribution`. Retry: `UPLOAD_INCOMPLETE`/`unavailable`/`resource-exhausted` são
+retentáveis com backoff limitado; `DUPLICATE`/`SNAPSHOTTED`/`BAD_*`/`CONSENT_VERSION` não repetem
+automático. Não há endpoint HTTP público `GET`/listagem; o recibo é local. `App Check` enforcement
+também é aplicado; o app não pode distinguir a rejeição sem details de Auth inválido, por isso faz
+um único retry de login anônimo e então mostra falha de integridade.
 
 ## 4. Validação e testes offline (reaproveitando `validate.py`)
 
@@ -277,25 +331,34 @@ HTTP público `GET`/listagem; o recibo é local.
      (Storage emulator não assina V4 com IAM real); testar upload PUT, mover objeto, regras
      Firestore/Storage negando todo acesso de cliente, Auth anônimo e callables com token
      emulador. Em CI, instalar `firebase-tools`/Java via mise/action e rodar
-     `firebase emulators:exec --project demo-lume-voice "pytest/unittest ..."` sem credenciais.
-  4. Testes de regras (`@firebase/rules-unit-testing`/REST no emulador) confirmando que clientes
+     `firebase emulators:exec --project demo-lume-voice "python3 ..."` sem credenciais. O
+     emulador de Functions **não prova** o enforcement de App Check; o emulador de Storage **não
+     assina** V4 com IAM real — enforcement e URL assinada só são provados no smoke real (debug
+     token em debug/emulador e build da faixa interna na Play com Play Integrity).
+  4. Testes de regras (REST/`@firebase/rules-unit-testing` no emulador) confirmando que clientes
      não leem/escrevem Firestore/Storage diretamente e que só as Functions/admin SDK acessam.
+  5. Testes de contrato cobrem: 412 no re-PUT (com `x-goog-if-generation-match: 0`), sobrescrita
+     depois do `complete` (reconciliação apaga `incoming/` de lote não pendente), `sha_mismatch`
+     retentável (mantém `pending_upload`), crash entre cópia e transação, `incoming/` órfão e
+     retenção 24h/7d/30d/90d/2a com relógio injetado + auto-fim em `pilot_started_at+90d` +
+     remoção de usuários Auth/HMAC `uid:` e `withdraw`.
 
 ## 5. Modelo de dados (Firestore + Storage)
 
 ### Firestore (Native, `southamerica-east1`)
 
 - **`batches/{batch_id}`** (privado; doc ID = UUID do app; tamanho ~5–10 KiB):
-  `batch_id`, `state` (`pending_upload|quarantine|approved|rejected|deleted`), `reason`,
-  `validated`, `owner_hmac` (HMAC do UID Auth), `contributor_id` (HMAC de UID com domínio
-  separado), `session_key` (HMAC-SHA256(secret, `session:`+session_id)),
-  `install_id`, `session_id`, `device_model`, `android_api` (campos privados crus só enquanto
-  necessário; anonimizados em delete/rejected 7d/quarentena 30d/90d), `consent_version`,
-  `consent_license`, `app`, `wake_model`, `capture`, `zip_sha256`, `zip_size`,
-  `delete_token_hash` (SHA-256), `clips` (lista com id/kind/phrase/frase, condition, file,
-  duration_ms, peak_dbfs, rms_dbfs, clipped_ratio, vad_speech_ms, sha256), `ambient`, `asr_flags`
-  (se ASR opcional for ligado), `created_at`, `received_at`, `updated_at`, `rejected_at`,
-  `deleted_at`, `quarantine_expires_at`, `upload_expires_at`, `snapshot_id`, `audio_purged_at`.
+  `batch_id`, `state` (`pending_upload|quarantine|approved|rejected|deleted|withdrawn`),
+  `reason`, `validated`, `owner_hmac`/`contributor_id` (HMAC do UID Auth), `session_key`
+  (HMAC-SHA256(secret, `session:`+session_id)), `install_key` (HMAC-SHA256(secret,
+  `install:`+install_id)), **nunca `install_id`/`session_id` crus nem `consent.accepted_at`**,
+  `device_model`, `android_api` (técnicos sanitizados; anonimizados em delete/rejected
+  7d/quarentena 30d/90d), `consent_version`, `consent_license`, `manifest_sanitized` (schema_version,
+  batch_id, consent version/license, app, wake_model, capture, clips/ambient métricas/hashes;
+  IDs substituídos por `install_key`/`session_key` HMAC; sem device/accepted_at), `zip_sha256`,
+  `zip_size`, `delete_token_hash` (SHA-256), `created_at`, `received_at`, `updated_at`,
+  `rejected_at`, `deleted_at`, `withdrawn_at`, `quarantine_expires_at`, `upload_expires_at`,
+  `snapshot_id`, `audio_purged_at`.
 - **`zip_hashes/{zip_sha256}`** e **`clip_hashes/{sha256}`**: índice de dedupe privado
   (`batch_id`, `created_at`, `state`/`deleted_at`); hashes dos clipes são copiados/confirmados antes
   de remover `clips` (delete/rejected/quarentena expirada); removidos na expiração de 2 anos.
@@ -305,11 +368,14 @@ HTTP público `GET`/listagem; o recibo é local.
   hashes, **sem** install_id/session_id cru/device/accepted_at) + **`splits`** (mapa/partições
   train/val/test, held-out ≥2 contribuidores inteiros; regra ≥3 contribuidores) + metadados de
   integridade (`SHA256SUMS`/hashes dos documentos). Imutável após criação; escrita só Admin SDK.
-- **`config/pilot`**: `enabled`, `global_cap=200`, `pilot_ended_at` (ISO/null),
-  `accepted_consent_versions`, `invite_required` (bool; hash em Secret Manager), limites de retenção.
+- **`config/pilot`**: `enabled`, `global_cap=200`, `pilot_started_at` (ISO, obrigatório),
+  `pilot_planned_end_at` (ISO, alerta), `pilot_ended_at` (ISO/null; ausente → fim efetivo =
+  `pilot_started_at + 90d`), `accepted_consent_versions`, `invite_required` (bool; hash em Secret
+  Manager), limites de retenção. **`withdrawals/{batch_id}`**: registro de retirada manual
+  (`request_id`/`reason`/timestamps; sem áudio/PII) até +2 anos.
   **`config/counters`** (ou doc contador transacional): `active_count` = lotes
   `pending_upload|quarantine|approved` (rejeitados/deletados não contam).
-- **`rate_limits/{key}`**: contadores deslizantes por UID/IP HMAC (`expires_at` com TTL de 48 h);
+- **`rate_limits/{key}`** e **`uid_limits/{contributor_id}`**: contadores deslizantes por UID/IP HMAC (`expire_at` com TTL de 48 h no Firestore);
   nenhum IP cru persistido. **`audit_log/{auto}`**: ações de moderação/admin (quem, ação, batch_id,
   reason, timestamp; sem áudio/PII).
 - **Índices sugeridos:** `batches(state, quarantine_expires_at)`, `batches(state, snapshot_id)`,
@@ -343,17 +409,24 @@ gs://<bucket>/
   URL V4 assinada pelo `prepareContribution` (a URL assinada não passa pelas Storage rules, é
   capability de PUT exato); Admin SDK faz leitura/movimentação. Bucket sem listagem/leitura pública.
 - **App Check:** enforcement para Cloud Functions e Auth (e para Firestore/Storage embora o cliente
-  não os use); Play Integrity em release; debug provider apenas em builds debug/emulador com
-  debug token restrito; revogar tokens debug periodicamente.
+  não os use); **Play Integrity** só funciona para app instalado pela Play (`PLAY_RECOGNIZED`;
+  requer SHA-256 do **Play App Signing** e vínculo do projeto Cloud no Play Console), então o
+  teste real é via faixa interna; sideload/`release-smoke` **não passa**; debug provider apenas em
+  builds debug/emulador com debug token restrito; revogar tokens debug periodicamente. Com
+  `enforce_app_check=True`, o framework rejeita token inválido com `unauthenticated` **sem
+  `details`** antes do handler (documentado em §3.6; o app tenta login anônimo uma vez e mostra
+  `APP_CHECK`).
 - **IAM mínimo:** SA das Functions `voice-pilot-fn` com `roles/datastore.user`,
   `roles/storage.objectAdmin` restrito ao bucket, `roles/secretmanager.secretAccessor` nos segredos
   do piloto, `roles/iam.serviceAccountTokenCreator` nela mesma (assinar URLs) e logging padrão; sem
   Owner/Editor. SA/credencial de admin (`voice-pilot-admin` ou ADC do operador) com
   `roles/datastore.user`, `roles/storage.objectViewer/Admin` no bucket e leitura dos segredos;
   credenciais fora do repo (Keychain/1Password/secret de CI), nunca em `google-services.json`/git.
-- **Auditoria:** `audit_log` para aprovar/rejeitar/snapshot/delete administrativo; logs de
-  Functions/Cloud sem corpo/URL assinada/token/áudio (redigir/omitir payload; `cleanup` só
-  contagens); retenção de logs curta (ex.: 30 dias no Cloud Logging) e sem Sentry para áudio.
+- **Auditoria:** `audit_log` para aprovar/rejeitar/snapshot/delete/withdraw administrativo; logs
+  de Functions/Cloud sem corpo/URL assinada/token/convite/áudio (redigir/omitir payload;
+  `cleanup` só contagens); logs da aplicação só com IDs técnicos/códigos/contagens, bucket de log
+  com retenção de **1 dia** e **exclusão no sink `_Default`** dos request logs do Cloud Run que
+  contêm `httpRequest.remoteIp`; sem Sentry para áudio.
 
 ## 7. Moderação/admin, snapshots e export local
 
@@ -367,69 +440,113 @@ Ferramenta `tools/voice-pilot-firebase/admin.py` (proposta; Python + Firebase Ad
 - `approve <batch_id>` / `reject <batch_id> --reason <slug>`: transação Firestore + move objeto
   `quarantine/`→`approved/`/`rejected/`; `snapshot_id != null` bloqueia alteração; motivo curto
   `[a-z0-9_]{1,64}`; audit log. `reject` mantém áudio para moderação/auditoria por 7 dias.
-- `snapshot [--version snapshot-v1-AAAAMMDD]`: lê aprovados sem `snapshot_id`, exige ≥3
-  contribuidores e held-out ≥2 contribuidores inteiros (algoritmo de splits e HMACs do §5; contribuidor
-  = HMAC(uid), sessão = `session_key`, nunca conteúdo), grava `snapshots/{id}` + `index/*` +
-  `splits` sanitizados + hashes em transação (recusa sobrescrever versão), marca `snapshot_id` nos
-  lotes. A partir daí DELETE desses lotes devolve `SNAPSHOTTED`; correções viram snapshot novo.
+- `snapshot [--version snapshot-v1-AAAAMMDD]`: lê aprovados sem `snapshot_id` **e exclui
+  `withdrawn`/`deleted`**, exige ≥3 contribuidores e held-out ≥2 contribuidores inteiros (splits
+  e HMACs do §5; contribuidor = `contributor_id` = HMAC(uid), sessão = `session_key`, nunca
+  conteúdo), grava `snapshots/{id}` + `index/*` + `splits` sanitizados + hashes/`SHA256SUMS` em
+  transação (recusa sobrescrever versão), marca `snapshot_id` nos lotes. A partir daí DELETE
+  desses lotes devolve `SNAPSHOTTED`; correções viram snapshot novo. Imutável; o doc guarda o
+  SHA-256 do índice/splits e o export confere.
 - `export <snapshot_id> [--out ~/.cache/lume-wakeword/crowd/<snapshot_id>]`: recusa diretório dentro
   do git/repo; cria diretório `0700`, baixa os ZIPs aprovados daquele snapshot verificando SHA-256,
-  grava `index.json`/`splits.json`/`manifests/<batch_id>.json` sanitizados (`0600`) e `SHA256SUMS`;
-  não inclui áudio fora de `~/.cache/lume-wakeword` e nunca no git. Export não altera snapshot/cloud.
-  O áudio exportado localmente e backups seguem a mesma retenção (ápice 90d pós-piloto; metadados
-  sanitizados/hashes até 2 anos).
+  confere o SHA-256 do índice/splits gravado no snapshot, grava `index.json`/`splits.json`/
+  `manifests/<batch_id>.json` sanitizados (`0600`) e `SHA256SUMS`; não inclui áudio fora de
+  `~/.cache/lume-wakeword` e nunca no git. Export não altera snapshot/cloud. O áudio exportado
+  localmente e backups seguem a mesma retenção (ápice fim+90d; metadados sanitizados/hashes até
+  2 anos); `prune-local` remove áudio local conforme prazo.
+- `prune-local <dir> [--audio-only|--all]`: apaga/rotaciona áudio local de export/backup conforme
+  prazo (90d pós-fim; `--all` remove metadados após 2 anos), recusando diretório dentro do repo.
 - `status`/`cleanup` (opcional para operação/teste): contadores, pendências, execução manual da
   mesma rotina do Scheduler (idempotente).
+- `withdraw <batch_id> --reason <slug> [--request-id <id>] [--export-dir DIR]`: **canal manual
+  LGPD pós-snapshot** (exclusão por e-mail). Apaga o áudio na nuvem (objeto aprovado/quarentena/
+  rejeitado), remove o áudio de export local indicado (`--export-dir`, nunca automático fora do
+  caminho informado), anonimiza a linha (`install_id/session_id/device/api/owner_hmac` já ausentes;
+  limpa `clips` após copiar SHAs para `clip_hashes`), marca `state=withdrawn`, `reason=withdrawn_*`,
+  `withdrawn_at`, mantém tombstone/hashes sanitizados e registra `withdrawals/{batch_id}`; snapshots
+  **futuros** excluem lotes `withdrawn`; snapshots já congelados/exportados são imutáveis (a
+  política explica que não há desaprendizado de modelo treinado; o áudio bruto é removido da nuvem
+  e do export local indicado). Comando admin/SA fora do app. **Canal LGPD pós-snapshot:** o
+  controlador/lead atende pedido por e-mail, localiza o(s) lote(s) pelo recibo/token/dados
+  informados, roda `withdraw` para cada lote (nuvem + export local indicado) e registra
+  `withdrawals/{batch_id}`/`audit_log`; snapshots futuros não incluem lotes `withdrawn`; snapshots
+  já congelados/exportados/backups privados antigos são imutáveis/rotacionados conforme prazo e o
+  modelo treinado não desaprende — política e README deixam isso explícito.
 
 ## 8. Retenção idêntica à política
 
-Tabela normativa (aplicada pela função diária `runRetention` chamada pelo Cloud Scheduler;
+Tabela normativa (aplicada pela função horária `runRetention` chamada pelo Cloud Scheduler;
 GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 | Dado | Prazo | Ação |
 | --- | --- | --- |
 | upload incompleto em `incoming/` (`pending_upload`) | > 24 h | apaga objeto e linha `pending_upload`; libera contador/cota; lifecycle `incoming/` age > 1 dia como fallback |
-| áudio `rejected/` | > 7 dias | apaga ZIP; anonimiza `batches`: `install_id=''`, `session_id=''`, `device_model=NULL`, `android_api=NULL`, `owner_hmac=NULL`, remove `clips` após indexar SHAs em `clip_hashes`; mantém `batch_id`, `state=rejected`, `reason`, `zip_sha256`, hashes, timestamps, `consent_version/license`; lifecycle `rejected/` age > 7 dias como fallback |
-| `quarantine/` sem moderação | > 30 dias | marca `state=rejected`, `reason=quarantine_expired`, remove áudio, indexa SHAs, remove `clips` e anonimiza os mesmos campos; mantém hashes/metadados |
-| pós-fim do piloto + 90 dias (`config/pilot.pilot_ended_at`) | > 90 dias | apaga **todo áudio** restante: `approved/`, `quarantine/` (vira rejected/anonimizada), `rejected/` remanescente e qualquer referência de snapshot; `pending_upload`/incoming já devem estar vazios; anonimiza **todas** as linhas `state != deleted` (`install_id`, `session_id`, `device_model`, `android_api`, `owner_hmac`; contribuidor/sessão HMAC só mantidos nos snapshots aprovados); salva manifestos sanitizados dos aprovados (`schema_version`, `batch_id`, consent version/license, app, wake_model, capture, clips/ambient métricas/hashes; sem install/session/device/accepted_at); preserva snapshots/índices/hashes/metadados sanitizados |
+| áudio `rejected/` | > 7 dias | apaga ZIP; anonimiza `batches`: `device_model=NULL`, `android_api=NULL`, `owner_hmac=NULL`, `contributor_id=NULL`, `install_key=NULL`, `session_key=NULL`, remove `manifest_sanitized`/`clips` após indexar SHAs em `clip_hashes`; mantém `batch_id`, `state=rejected`, `reason`, `zip_sha256`, hashes, timestamps, `consent_version/license`; lifecycle `rejected/` age > 7 dias como fallback |
+| `quarantine/` sem moderação | > 30 dias | marca `state=rejected`, `reason=quarantine_expired`, remove áudio, indexa SHAs, remove `clips`/`manifest_sanitized` e anonimiza os mesmos campos; mantém hashes/metadados |
+| pós-fim efetivo + 90 dias (`fim = pilot_ended_at ou pilot_started_at + 90d`; teto 180d do início) | > 90 dias | apaga **todo áudio** restante: `approved/`, `quarantine/` (vira rejected/anonimizada), `rejected/`/`withdrawn` remanescente e qualquer referência de snapshot; `pending_upload`/incoming já devem estar vazios; anonimiza **todas** as linhas `state != deleted` (`device_model`, `android_api`, `owner_hmac`, `contributor_id`, `install_key`, `session_key`, `manifest_sanitized`); salva manifestos sanitizados dos aprovados (`schema_version`, `batch_id`, consent version/license, app, wake_model, capture, clips/ambient métricas/hashes; sem install/session/device/accepted_at); **apaga usuários anônimos do Auth e destrói versões do segredo HMAC `uid:`**; preserva snapshots/índices/hashes/metadados sanitizados |
 | pós-fim do piloto + 2 anos (`pilot_ended_at`) | > 2 anos | remove manifestos sanitizados (`install_id`/`session_id`/`device`/`consent.accepted_at` ausentes), `snapshots/{id}` e subcoleções (índices só com `contributor_id`/`session_key` HMAC), `zip_hashes`/`clip_hashes`, tombstones e linhas `batches` (e coleções de auditoria/rate limit expiradas) |
-| tombstones (`state=deleted`) e demais metadados/hashes sanitizados | 2 anos após `pilot_ended_at` | remove documento/tombstone, hashes em `clip_hashes`/`zip_hashes` e metadados; sem áudio (já apagado no DELETE ou na purga de 90d) |
-| backups privados/exports locais | mesmos prazos | áudio eliminado/rotacionado em até 90 dias pós-piloto; metadados/manifestos/hashes até 2 anos; **sem áudio além de 90 dias**; nunca em git/PR/logs; quem detém a cópia local (operador/lead) apaga/rotaciona |
-| usuários anônimos do Auth sem lotes | > 2 anos/pós-piloto+2a | rotina admin pode apagar usuários anônimos inativos via Auth Admin API; UID bruto não fica no Firestore (só HMAC, limpo na anonimização) |
+| tombstones (`state=deleted`/`withdrawn`) e demais metadados/hashes sanitizados | 2 anos após `pilot_ended_at` | remove documento/tombstone, `withdrawals`, hashes em `clip_hashes`/`zip_hashes` e metadados; sem áudio (já apagado no DELETE/withdraw ou na purga de 90d) |
+| backups privados/exports locais | mesmos prazos | áudio eliminado/rotacionado em até 90 dias pós-fim efetivo (teto 180d do início); metadados/manifestos/hashes até 2 anos; **sem áudio além de 90 dias**; nunca em git/PR/logs; quem detém a cópia local (operador/lead via `admin.py prune-local`) apaga/rotaciona |
 
-- **Cloud Scheduler:** job diário `retention-daily` (HTTP Function `runRetention` com OIDC
-  service account; valida audiência/issuer; `southamerica-east1`; 03:17
-  `America/Sao_Paulo`; timeout 120 s; max instances 1; idempotente; se falhar alerta no Cloud
-  Monitoring). Lê `config/pilot.pilot_ended_at`; enquanto nulo, só aplica 24h/7d/30d/tombstones e
-  não apaga aprovados/snapshots por prazo pós-piloto.
+- **Cloud Scheduler (função agendada):** `scheduler_fn.on_schedule(schedule="17 * * * *",
+  timezone="America/Sao_Paulo", region="southamerica-east1", max_instances=1, timeout_sec=180,
+  min_instances=0)` — **não** há HTTP público/OIDC manual; o framework cria o job e a SA. Roda de
+  hora em hora (idempotente) para que 24 h/7 d/30 d sejam aplicados em até ~1 h após o prazo.
+  Lê `config/pilot`: `pilot_started_at` (obrigatório) e `pilot_ended_at` (opcional). Teto de
+  duração e auto-fim em +90d descritos abaixo. Falha loga só evento seguro e o próximo ciclo
+  reexecuta.
 - **GCS lifecycle:** `incoming/` age ≥1 dia (incompletos); `rejected/` age ≥7 dias (fallback);
-  `nearline/coldline` não necessário; sem versionamento/noncurrent versions; opcionalmente regra de
-  segurança `age > 120 dias` em `approved/`/`quarantine/` só como kill switch manual (a rotina
-  normal remove antes em 90/30 dias).
-- **Firestore TTL:** política em `rate_limits.expires_at` (48 h) e documentos efêmeros de
-  quota/upload; **não** usar TTL em `batches` (precisa anonimizar/contar antes de apagar).
-- **Porte do cleanup do #104 (obrigatório na implementação):** `runRetention` deve repetir o
+  `nearline/coldline` não necessário; sem versionamento/noncurrent versions; **soft delete = 0**;
+  sem regra de 120 dias em `approved/` (apagaria áudio antes do export se o piloto durar mais).
+- **Firestore TTL:** política nos campos `expire_at` de `rate_limits` e `uid_limits` (48 h) e
+  documentos efêmeros de quota/upload; **não** usar TTL em `batches` (precisa anonimizar/contar
+  antes de apagar).
+- **Porte do cleanup do #104 (obrigatório na implementação):** `runRetention` repete o
   comportamento do PR #104 também nos detalhes de privacidade: `rejected` >7d, quarentena >30d
-  (`reason=quarantine_expired`) e purga pós-piloto+90d **anonimizam a linha** (`install_id=''`,
-  `session_id=''`, `device_model=NULL`, `android_api=NULL`, `owner_hmac=NULL`), copiam os SHAs dos
-  clipes/manifesto para `clip_hashes` e removem `clips`; o DELETE por `batch_id`+token apaga o
-  áudio, anonimiza os mesmos campos e remove `clips` após copiar os SHAs; a purga de +90d cobre
-  `approved`, `quarantine`, `rejected` e referências de snapshot e anonimiza todo `state != deleted`
-  (preservando `batch_id`, `state`, `reason`, `consent_version/license`, hashes e timestamps); o
-  expurgo de +2 anos remove manifestos sanitizados, `snapshots` (metadados/índices só com
+  (`reason=quarantine_expired`) e purga pós-fim+90d **anonimizam a linha** (`device_model=NULL`,
+  `android_api=NULL`, `owner_hmac=NULL`, `contributor_id=NULL`, `install_key=NULL`, `session_key=NULL`,
+  `manifest_sanitized` sem IDs), copiam os SHAs dos clipes/manifesto para `clip_hashes` e removem
+  `clips`; o DELETE por `batch_id`+token apaga o áudio, anonimiza os mesmos campos e remove
+  `clips` após copiar os SHAs; a purga de +90d cobre `approved`, `quarantine`, `rejected`,
+  `withdrawn` e referências de snapshot e anonimiza todo `state != deleted` (preservando
+  `batch_id`, `state`, `reason`, `consent_version/license`, hashes e timestamps); o expurgo de
+  +2 anos remove manifestos sanitizados, `snapshots` (metadados/índices só com
   `contributor_id`/`session_key` HMAC), tombstones e hashes; tudo idempotente.
-- **README operacional (a criar junto da implementação):** documentar região
+- **Teto de duração e vínculo de UID:** `config/pilot` guarda `pilot_started_at` (obrigatório),
+  `pilot_planned_end_at` (alerta quando passar) e `pilot_ended_at` (opcional). Fim efetivo =
+  `pilot_ended_at` se definido; senão **`pilot_started_at + 90 dias` (auto-fim)**. A purga pós-fim
+  roda em fim efetivo + 90 dias → **todo áudio é removido em até 180 dias do início** (teto
+  declarado na política). Em fim+90d, além de apagar áudio: **apaga todos os usuários anônimos do
+  Firebase Auth** (`listUsers`/`deleteUsers` em lotes; projeto dedicado só tem anônimos) e
+  **destrói todas as versões do segredo HMAC de domínio `uid:`** (`VOICE_UID_HMAC_SECRET`) para
+  `contributor_id` de snapshots não poder ser religado a um UID; os HMACs de sessão/install/ip
+  podem ser destruídos junto ou mantidos até +2a conforme necessidade (proposta: destruir o de
+  `uid:` em +90d e o restante em +2a).
+- **Reconciliação horária (na mesma `runRetention`):** lista objetos em `incoming/`, `quarantine/`,
+  `approved/`, `rejected/`:
+  - `incoming/<batch_id>.zip` cujo lote não existe ou não está `pending_upload` (>24h ou qualquer
+    estado) → apaga (cobre URL ainda válida depois do `complete`, PUT tardio e retries);
+  - `quarantine/<batch_id>.zip` de lote inexistente ou em estado `pending_upload` (crash entre o
+    copy e a transação) → apaga; de lote em `approved`/`rejected` (cópia antiga após moderar) →
+    apaga;
+  - `approved/`/`rejected/` de lote inexistente ou de estado divergente → apaga; objetos esperados
+    ausentes → só contam anomalia no log (sem conteúdo) para investigação;
+  - `incoming/` de `pending_upload` com mais de 24 h é tratado pela regra de 24 h (apaga objeto e
+    lote).
+- **README operacional (`tools/voice-pilot-firebase/README.md`, implementado):** documenta região
   (`southamerica-east1`), deploy (regras/índices/functions/segredos/IAM), execução manual e
-  agendada do `runRetention` (Cloud Scheduler + OIDC, conta de serviço `voice-pilot-fn`), como
+  agendada do `runRetention` (`scheduler_fn.on_schedule`, conta de serviço `voice-pilot-fn`), como
   verificar contadores/lotes/objetos/expiração, GCS lifecycle/TTL, kill switch, backup/rotação
-  privada e quem apaga snapshots privados: **nuvem** — a SA agendada apaga áudio em +90d e
-  metadados/índices/tombstones em +2 anos; **snapshots privados locais/exports/backups** — o
-  responsável pelo piloto/operador (lead/owner, `voice-pilot-admin` ou `admin.py prune-local` a
-  implementar) apaga/rotaciona áudio local em até 90d pós-piloto e metadados em até 2 anos; nenhuma
-  cópia local pode sobreviver a esses prazos, e nada vai para git/PR/log.
-- **Backups/Storage:** sem versionamento de objetos; nenhum backup/retenção de áudio além de 90d
-  pós-piloto; se houver backup de Firestore, só metadados sanitizados e ≤2 anos; lifecycle e
-  `runRetention` com a mesma purga; documentar no README que backup não é exceção à política.
+  privada e quem apaga snapshots privados: **nuvem** — a SA agendada apaga áudio em fim+90d,
+  usuários anônimos/HMAC `uid:` em fim+90d e metadados/índices/tombstones em +2 anos; **snapshots
+  privados locais/exports/backups** — o responsável pelo piloto/operador (lead/owner,
+  `voice-pilot-admin` ou `admin.py prune-local`) apaga/rotaciona áudio local em até 90d pós-fim e
+  metadados em até 2 anos; nenhuma cópia local pode sobreviver a esses prazos, e nada vai para
+  git/PR/log. Também documenta o canal manual pós-snapshot (`admin.py withdraw`).
+- **Backups/Storage:** sem versionamento de objetos e **soft delete 0**; nenhum backup/retenção de
+  áudio além de 90d pós-fim; **PITR e backups agendados do Firestore desligados**; se algum backup
+  for habilitado no futuro, só metadados sanitizados e ≤2 anos; lifecycle e `runRetention` com a
+  mesma purga; documentar no README que backup não é exceção à política.
 
 ## 9. Rate limit, abuso e idempotência operacional
 
@@ -440,8 +557,12 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 - **Quotas no `prepareContribution` (transação Firestore):**
   - por `contributor_id`/UID: **10 uploads aceitos/24 h**, no máximo **3 `pending_upload`
     simultâneos** (evita reservar URLs e não concluir);
-  - por IP: **20/h e 100/24 h**, chaveado por `HMAC-SHA256(segredo, "ip:"+ip)` (IP obtido do
-    request do Cloud Run/Google Front End; nunca cru no Firestore, sem log; TTL 48 h);
+  - por IP: **20/h e 100/24 h**, chaveado por `HMAC-SHA256(segredo, "ip:"+ip)`; o IP é extraído da
+    **entrada mais à direita** do `X-Forwarded-For` acrescentada pelo Google Front End/Cloud Run
+    (a primeira é forjável pelo cliente); nunca cru no Firestore/log, TTL 48 h;
+  - rate limit por UID também em `complete`/`delete` (limites de tentativas/erros para não abusar
+    de CPU/Storage mesmo com App Check); `consume` do token App Check no `prepare` se o SDK/versão
+    permitir (anti-replay), sem quebrar retry idempotente;
   - teto global **200 lotes ativos** (`pending_upload` + `quarantine` + `approved`; `rejected` e
     `deleted` não contam); contador transacional em `config/counters` reconcilia diariamente;
   - `config/pilot.enabled=false` → `UNAVAILABLE` (kill switch de custo/incidente).
@@ -452,10 +573,16 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
   `zip_sha256` e `clip_sha`; retry idempotente só em `pending_upload`/`quarantine`/`approved` (nunca
   `rejected`/`deleted`: `DUPLICATE`); token divergente/ausente → `DUPLICATE`/`BAD_REQUEST`;
   `complete` só para owner/token corretos.
-- **Logs sem conteúdo:** Cloud Logging/Functions sem corpo, ZIP, WAV, transcrição, URL assinada,
-  token ou convite; log estruturado só com `batch_id`/estado/código curto/duração; Cloud Logging
-  retenção curta (ex.: 30 dias), sem Sentry para áudio/PII; IP só aparece nos logs de
-  infraestrutura do Google (política/Data Safety cientes) e é hash temporário no nosso rate limit.
+- **Logs sem conteúdo (e sem IP no nosso projeto):** Cloud Logging/Functions sem corpo, ZIP, WAV,
+  transcrição, URL assinada, token ou convite; log estruturado só com `batch_id`/estado/código
+  curto/duração; **excluir/desativar no sink `_Default` os logs de request do Cloud Run
+  (`run.googleapis.com/requests`) que gravam `httpRequest.remoteIp`/user agent** (filtro de
+  exclusão no sink; não habilitar Data Access audit logs de GCS/Firestore); logs de aplicação do
+  projeto com retenção curta (**1 dia**, bucket de log com retenção mínima configurada) e
+  preferir desligar/limitar logging de request quando possível; sem Sentry para áudio/PII; IP
+  só em hash temporário de rate limit (48 h). Documentar que **sistemas internos/segurança do
+  Google/Firebase podem processar metadados de conexão/logs pelos prazos próprios do provedor**
+  (não configuráveis pelo projeto), com fontes em §15/PRIVACY_FACTS.
 - **Abuso de custo:** orçamento/billing alertas; limites de instâncias/timeout/memória; Storage
   lifecycle; desligar/rotacionar convite; bloquear app/App Check; teto global; monitorar Storage
   bytes, invocações e erros.
@@ -486,40 +613,59 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
    Firestore, Cloud Storage, Cloud Functions/Cloud Run/Artifact Registry/Eventarc (se 2nd gen),
    Cloud Scheduler, Cloud Build (se deploy), Secret Manager, App Check/Play Integrity, IAM
    Service Account Credentials, Cloud Logging/Monitoring, Billing Budgets.
-2. **Região:** criar Firestore Native em `southamerica-east1`; criar bucket de áudio em
+2. **Região/infra:** criar Firestore Native em `southamerica-east1`; criar bucket de áudio em
    `southamerica-east1` (se o projeto já tiver bucket default em outra região, criar bucket
-   dedicado e configurá-lo nas funções; não migrar localização imutável). Uniform access, Public
-   Access Prevention, sem versionamento/CORS amplo.
-3. **App Android/App Check:** registrar app `com.tiago.lume` (SHA-256 release; debug opcional),
-   configurar provedor Play Integrity; gerar/guardar debug token só em debug; habilitar App Check
-   enforcement em Functions/Auth (e Firestore/Storage).
-4. **Segredos (Secret Manager, fora do repo):** `VOICE_HMAC_SECRET` (≥32 bytes aleatórios;
-   domínios `uid:`, `session:`, `ip:`), `VOICE_INVITE_SHA256` (se convite exigido; nunca o valor
-   cru em log), `VOICE_ADMIN_AUDIENCE/SA` (OIDC do Scheduler/retenção), opcional pepper de token.
-   Configs não secretas em Firestore `config/pilot` (teto, `pilot_ended_at`, consentimentos
-   aceitos, `enabled`). Credenciais de admin em Keychain/1Password/secret de CI fora do repo.
-5. **IAM:** criar SA `voice-pilot-fn` com roles mínimas (§6) e `iam.serviceAccountTokenCreator` em
-   si (assinar URL V4); SA do Scheduler `voice-pilot-scheduler` para invocar `runRetention` via
-   OIDC; operador/admin com ADC (`gcloud auth application-default login`) ou SA
-   `voice-pilot-admin` com roles de Firestore/Storage/leitura de segredos. Nenhuma chave JSON no
-   git/PR/CI público.
+   dedicado e configurá-lo nas funções; não migrar localização imutável) com **soft delete = 0**
+   (`gcloud storage buckets update ... --soft-delete-duration=0s` ou `--clear-soft-delete`),
+   Uniform access, Public Access Prevention, **sem versionamento/retention lock**; desligar
+   **PITR** e não criar backups agendados do Firestore; configurar exclusão de logs de request do
+   Cloud Run/remoteIp no sink `_Default` e não habilitar Data Access audit logs; bucket de logs do
+   app com retenção de **1 dia**.
+3. **App Android/App Check/Play Integrity:** registrar app `com.tiago.lume` com o **SHA-256 da
+   chave de assinatura do Play App Signing** (não a chave de upload) no Firebase/Play Integrity;
+   vincular o projeto Google Cloud no Play Console (Play Integrity API → Link Cloud project,
+   requer Owner); **Play Integrity só reconhece app instalado pela Play** (`PLAY_RECOGNIZED`):
+   testar envio real por faixa de teste interno; `release-smoke`/sideload por `adb` **não passa**
+   no App Check (esse smoke não exercita upload ou usa build debug); debug provider só em
+   debug/emulador com debug token restrito; habilitar App Check enforcement em Functions/Auth (e
+   Firestore/Storage).
+4. **Segredos (Secret Manager, fora do repo; nomes batem com o `SecretParam` do Functions):**
+   `VOICE_UID_HMAC_SECRET` (≥32 bytes aleatórios; domínio `uid:` — versões destruídas em fim+90d),
+   `VOICE_HMAC_SECRET` (≥32 bytes aleatórios; domínios `session:`, `install:`, `ip:`),
+   `VOICE_INVITE_SHA256` (hash SHA-256 do convite, nunca o valor cru em log; placeholder se
+   convite desligado). Configs não secretas em Firestore `config/pilot`
+   (`pilot_started_at` obrigatório, `pilot_planned_end_at` para alerta, `pilot_ended_at`,
+   `accepted_consent_versions`, `enabled`, teto). Credenciais de admin em
+   Keychain/1Password/secret de CI fora do repo.
+5. **IAM:** criar SA `voice-pilot-fn` (`voice-pilot-fn@<projeto>.iam.gserviceaccount.com`) com
+   `roles/datastore.user`, `roles/storage.objectAdmin` só no bucket, `roles/firebaseauth.admin`
+   (apagar usuários anônimos), `roles/secretmanager.secretAccessor` nos três segredos,
+   `roles/secretmanager.secretVersionManager` só em `VOICE_UID_HMAC_SECRET` (destruir versões em
+   fim+90d) e `roles/iam.serviceAccountTokenCreator` nela mesma (assinar URL V4); o
+   `scheduler_fn.on_schedule` herda a SA `voice-pilot-fn` via `VOICE_SERVICE_ACCOUNT` no deploy;
+   operador/admin com ADC (`gcloud auth application-default login`) ou SA `voice-pilot-admin`
+   com roles de Firestore/Storage/leitura de segredos. Nenhuma chave JSON no git/PR/CI público.
 6. **Regras/índices/functions:** deployar `firestore.rules`, `storage.rules`, índices
    compostos/consultas, funções Python 3.12 em `southamerica-east1` (variáveis/segredos via
    Secret Manager), com `max_instance_count`/timeouts/memória do §10; deploy via
    `firebase deploy --only functions,firestore:rules,storage:rules` em máquina/CI com credencial
    fora do repo (não no app).
-7. **Scheduler/lifecycle/TTL/monitor:** criar job Cloud Scheduler diário `retention-daily`
-   (OIDC) para `runRetention`; GCS lifecycle `incoming/` 1d e `rejected/` 7d (e regra de segurança
-   de teto máximo); políticas TTL Firestore `rate_limits.expires_at`; alertas de erro/latência,
-   Storage bytes, Functions e orçamento; retenção curta de Cloud Logging; sem backups que
-   retenham áudio.
+7. **Scheduler/lifecycle/TTL/monitor:** deployar `runRetention` via
+   `scheduler_fn.on_schedule` (uma função agendada privada; sem HTTP público/OIDC manual; cron
+   horário `17 * * * *`, `America/Sao_Paulo`, `max_instances=1`); GCS lifecycle `incoming/` 1d e
+   `rejected/` 7d; soft delete 0/versionamento off; TTL Firestore `rate_limits.expire_at`;
+   PITR/backups off; exclusion sink para request logs com `remoteIp`; bucket de log de app 1 dia;
+   alertas de erro/latência, Storage bytes, Functions, orçamento; budget→Pub/Sub→função que grava
+   `config/pilot.enabled=false` (opcional P3, corte automático); retenção curta de Cloud Logging.
 8. **Build do app/CI:** configurar secrets/parâmetros de build Firebase client
-   (`VOICE_FIREBASE_*`/props Gradle, região, convite opcional) e `google-services.json` injetado
-   (não versionado, se aplicável); rodar testes offline/emulador e depois smoke real com build
-   debug/App Check debug token; registrar evidência no ADR/issue.
-9. **Piloto:** validar upload/complete/delete, moderação, snapshot/export local; só então liberar
-   convite/build aos testadores; definir `pilot_ended_at` no fim; executar export antes dos 90
-   dias; acompanhar retenção.
+   (`VOICE_FIREBASE_*`/props Gradle, região, convite opcional); rodar testes offline/emulador e
+   depois smoke real com build debug/App Check debug token e com build da faixa interna
+   (Play Integrity); `release-smoke` por sideload **não** exercita upload; registrar evidência no
+   ADR/issue.
+9. **Piloto:** inicializar `config/pilot.pilot_started_at`; validar upload/complete/delete,
+   moderação, snapshot/export local; só então liberar convite/build aos testadores; definir
+   `pilot_ended_at` no fim (ou auto-fim em +90d do início); executar export antes de fim+90d;
+   acompanhar retenção (em fim+90d: áudio, Auth/HMAC `uid:`; em +2 anos: metadados/hashes).
 
 ## 12. O que muda no app/PR #103 e nos textos
 
@@ -568,14 +714,18 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
   sem áudio.
 - **Política de privacidade v1.4 + `.html` regenerado:** atualizar
   `docs/legal/privacy-policy.md` para v1.4 e **regerar `docs/legal/privacy-policy.html`** com o
-  gerador do repo (`docs/legal/build-html.py`); seção de contribuição de voz atualizada para
+  gerador do repo (`docs/legal/build-html.py`); fatos exatos em
+  `tools/voice-pilot-firebase/PRIVACY_FACTS.md`; seção de contribuição de voz atualizada para
   Firebase/Google LLC (subprocessador/terceiro de infraestrutura), dados coletados (áudio, manifesto
   técnico **pseudonimizado, sem campos diretos de identidade no arquivo** — nome, e-mail, conta,
   localização, IP não entram no manifesto; UID anônimo persistente/HMAC ligado aos lotes no
   servidor, produto App Check/Play Integrity, dados técnicos do aparelho/app, logs/IP de
   infraestrutura do Google), finalidade, região/transferência internacional e salvaguardas
-  (SCCs/termos Google Cloud), retenção, backups, exclusão antes do snapshot e impossibilidade de
-  "desaprendizado" após snapshot/treino, contato do controlador, direitos LGPD; corrigir a frase
+  (SCCs/termos Google Cloud), retenção (teto 180d do início para áudio; 2 anos metadados;
+  usuários anônimos/HMAC `uid:` em fim+90d), backups, exclusão antes do snapshot, canal manual
+  pós-snapshot (retirada por e-mail que apaga áudio na nuvem/export local e exclui de snapshots
+  futuros) e impossibilidade de "desaprendizado" de modelo treinado, prazos próprios do Google,
+  contato do controlador, direitos LGPD; corrigir a frase
   genérica de "não envia áudio/o desenvolvedor não recebe" para distinguir conversa vs contribuição
   opt-in processada por Firebase/Google; áudio bruto privado e licença CC0 1.0 dos lotes aceitos
   (sem prometer dataset/modelo público).
@@ -625,14 +775,16 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 1. **Projeto/billing:** qual projeto Firebase/ID, conta de faturamento e limite exato de alerta
    (proposta: US$ 5/mês; conta Blaze aprovada em 28/12, cartão do usuário).
-2. **Nome do bucket e `pilot_ended_at`:** confirmar bucket dedicado em `southamerica-east1` e quem
-   define a data de fim do piloto no `config/pilot`.
+2. **Nome do bucket e datas do piloto:** confirmar bucket dedicado em `southamerica-east1`, quem
+   define `pilot_started_at`/`pilot_planned_end_at`/`pilot_ended_at` no `config/pilot` e o teto
+   de 90d para auto-fim.
 3. **Convite:** se será obrigatório no piloto (`invite_required=true`) e qual valor/rotação; o app
    já tem build config opcional.
 4. **Versão exata do consentimento:** proposta `piloto-2026-12-28-v2`; confirmar se `schema_version`
    do manifesto fica 1 (proposta) ou sobe para 2.
 5. **App Check em debug/CI:** política de debug tokens e como o CI/emulador valida sem chaves;
-   confirmar Play Integrity com certificado de release do app.
+   confirmar SHA-256 do **Play App Signing** (não da chave de upload) e o vínculo do projeto
+   Google Cloud no Play Console; smoke real só na faixa interna (sideload/release-smoke não passa).
 6. **Admin/export local:** confirmar que moderação/export rodam no Mac do responsável com ADC/SA
    fora do repo, destino `~/.cache/lume-wakeword/crowd/` e política de retenção/backup local
    (áudio até 90d pós-piloto; metadados/hashes até 2 anos).
@@ -709,12 +861,13 @@ abaixo estiverem implementados, testados e documentados (sem áudio real no repo
 - [ ] **DELETE:** por `batch_id`+token apaga áudio e anonimiza `install_id`/`session_id`/
   `device_model`/`android_api`/`owner_hmac`, remove `clips` e mantém hashes/timestamps/estado
   tombstone até o prazo de 2 anos; retry após exclusão/rejeição não devolve recibo.
-- [ ] **README operacional:** região, conta de serviço, deploy, cron/Cloud Scheduler + OIDC,
+- [x] **README operacional:** região, conta de serviço, deploy, cron/Cloud Scheduler (`on_schedule`),
   verificação de contadores/objetos/expiração, backup/rotação e **quem apaga snapshots privados**
   (nuvem: SA agendada; exports/backups locais: operador/lead via `admin.py prune-local`/procedimento
   documentado) com prazos 90d/2 anos.
-- [ ] **Testes de retenção:** unidade offline + emulador para 24h/7d/30d/90d/2 anos, idempotência,
-  anonimização, `clips`/hashes, tombstone e purge pós-piloto.
+- [x] **Testes de retenção:** unidade offline com relógio injetado para 24h/7d/30d/90d/2a,
+  idempotência, auto-fim, Auth/HMAC+90d, anonimização, `clips`/hashes, tombstone e purge
+  pós-piloto; reconciliação de objetos.
 
 ### 14.4 Documentação e governança
 
@@ -727,3 +880,107 @@ abaixo estiverem implementados, testados e documentados (sem áudio real no repo
   **sem áudio real no repo** em nenhum commit/teste/PR.
 - [ ] **Evidência de testes/deploy no PR:** comandos offline/emulador/regras, smoke com App Check
   debug, simulação de retenção e checklist de credenciais fora do repo.
+
+
+## 15. Ajustes do parecer de arquitetura (28/12/2026) — implementados neste branch
+
+### P1
+- **Contrato único (§3):** app sem `firebase-storage`/`UploadTask`; callables + PUT OkHttp na URL
+  V4 com headers exatos `Content-Type`, `x-goog-if-generation-match: 0`,
+  `x-goog-content-length-range: 0,8388608`; `UploadFailureKind`/mapeamento com `APP_CHECK`,
+  `UNAUTHENTICATED`, `CONSENT_VERSION`, `BAD_REQUEST`, `BAD_ZIP`, `BAD_MANIFEST`, `BAD_AUDIO`,
+  `UPLOAD_INCOMPLETE` e retry documentado (§3.6). `412` no PUT = já enviado → `complete`.
+- **Integridade/TOCTOU (§3.4, §8):** `complete` fixa `generation`, valida esses bytes, copia a
+  mesma generation para `quarantine/` com `if_source_generation_match`/destino
+  `if_generation_match=0`, transaciona Firestore e só então apaga `incoming/` com
+  `if_generation_match=generation`; `runRetention` reconcilia objetos órfãos/divergentes
+  (inclusive `incoming/` de lote não `pending_upload` por URL ainda válida); `sha_mismatch`/objeto
+  ausente mantém `pending_upload` e devolve `UPLOAD_INCOMPLETE`.
+- **Infra × política (§8, §9, §11, PRIVACY_FACTS):** bucket dedicado com soft delete `0`, sem
+  versionamento/retention lock; PITR/backups Firestore desligados; exclusão no sink `_Default`
+  dos request logs do Cloud Run com `remoteIp`; logs da app só IDs/códigos/contagens e retenção
+  de 1 dia; sem áudio/corpo/ZIP/token/convite/URL assinada em logs; prazos próprios do Google
+  documentados.
+
+### P2
+- **Play Integrity:** SHA-256 do Play App Signing + vínculo Cloud no Play Console; teste real via
+  faixa interna; sideload/`release-smoke` não passa; debug provider só debug/emulador.
+- **Enforcement:** `enforce_app_check=True` rejeita com `unauthenticated` sem `details`; app faz
+  um retry de login anônimo e mostra `APP_CHECK`; `max_instances`/429 sem details é retryable.
+- **Agendamento:** `scheduler_fn.on_schedule` (sem HTTP+OIDC manual), horário, `max_instances=1`.
+- **Teto de duração:** `pilot_started_at` obrigatório; auto-fim em +90d se `pilot_ended_at` nulo;
+  purga pós-fim +90d ⇒ áudio removido em até 180d do início; `pilot_planned_end_at` alerta.
+- **IP/rate limit:** entrada mais à direita do `X-Forwarded-For`; HMAC de IP (`ip:`) com TTL 48h;
+  limites também em `complete`/`delete`.
+- **Minimização:** sem `install_id`/`session_id`/`accepted_at` crus no Firestore; só
+  `install_key`/`session_key`/`contributor_id`/`owner_hmac`; manifesto sanitizado já na validação;
+  splits mantêm HMACs.
+- **Fim do vínculo UID:** em fim+90d apaga usuários anônimos do Auth e destrói versões do segredo
+  HMAC `uid:`.
+- **LGPD pós-snapshot:** `admin.py withdraw` (nuvem + export local indicado, tombstone/retirada,
+  snapshots futuros excluem; modelo treinado não desaprende) documentado na política/README.
+- **Data Safety:** baseado na página oficial "Firebase data disclosure"; Firebase inicializado de
+  forma preguiçosa só depois do opt-in; `PRIVACY_FACTS.md` entrega os fatos exatos ao owner A.
+
+### P3 (registrados / parciais)
+- Snapshots guardam SHA-256 do índice/splits e o export verifica; `min_instances=0`; policy de
+  limpeza do Artifact Registry no script de deploy; `admin.py play` baixa para arquivo temporário
+  0600 (ADC de usuário não assina URL sem impersonar SA); `complete`/`delete` com rate limit.
+- Budget alert US$ 5 e (opcional) budget→Pub/Sub→função de kill switch: alerta obrigatório no
+  script de deploy; Pub/Sub kill switch documentado como opcional.
+
+
+## 16. Implementação neste branch (inventário e evidências)
+
+Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado privado):
+
+- `functions/main.py` — callables `prepareContribution`/`completeContribution`/
+  `deleteContribution` (`enforce_app_check=True`, `southamerica-east1`, Python 3.12, limites de
+  instância/memória/timeout, `min_instances=0`) e `runRetention` via `scheduler_fn.on_schedule`
+  (horário, `America/Sao_Paulo`, privado). Logs só de eventos seguros; `HttpsError` sempre
+  mapeado de `core.CoreError`/`ValidationError` (enforcement de App Check devolve
+  `unauthenticated` sem details, como documentado).
+- `functions/core.py` — regras stdlib: contrato/erros/retry, HMACs separados (`uid:` x
+  `session:/install:/ip:`), sanitização do manifesto, prepare/complete (generation fixada,
+  `sha_mismatch` retentável, cópia para `quarantine/` antes da transação e só então apaga
+  `incoming/`), delete por token, retenção 24h/7d/30d/90d/2a + auto-fim + Auth/HMAC `uid:` +
+  reconciliação + contadores, snapshot/export/withdraw/prune-local/moderação.
+- `functions/validate.py` — porte stdlib do `validate.py` do PR #104, `CONSENT_VERSION =
+  piloto-2026-12-28-v2`, sem SDK Firebase.
+- `functions/adapters.py` — adaptadores reais Firestore (transação com buffer de escritas para
+  garantir todas as leituras antes das escritas), Cloud Storage (V4 assinada com
+  `x-goog-if-generation-match: 0` e `x-goog-content-length-range`, copy com
+  `if_source_generation_match`/`if_generation_match=0`), Auth Admin (apaga anônimos em lotes) e
+  Secret Manager (destrói versões do segredo `uid:`).
+- `admin.py` — CLI local: `queue`, `play` (temp 0600), `approve`, `reject`, `snapshot`, `export`,
+  `config`, `status`, `cleanup`, `withdraw` (canal manual LGPD), `prune-local`.
+- `firestore.rules`/`storage.rules` — `allow read, write: if false` (cliente nunca acessa direto).
+- `firebase.json`, `firestore.indexes.json`, `lifecycle.json`, `functions/requirements.txt` —
+  deploy Python 3.12, rules, lifecycle `incoming/` 1d + `rejected/` 7d.
+- `scripts/deploy.sh` — APIs, Firestore em `southamerica-east1` + PITR off, bucket dedicado com
+  soft delete 0/PAP/uniform/sem versionamento/lifecycle, segredos (gerados/rotacionados sem
+  imprimir), SA `voice-pilot-fn` + IAM mínimo, TTL `expire_at` (`rate_limits`/`uid_limits`),
+  bucket de logs do app 1 dia + sink + exclusões no `_Default` (`run.googleapis.com/requests` e
+  logs do app), budget alert US$ 5, deploy via `firebase-tools`, init `config/pilot`
+  (`enabled=false`), `functions/.env` gitignored.
+- `scripts/verify.sh` — confere bucket/região/soft delete/PAP/versionamento, Firestore região/PITR,
+  exclusões de logs, bucket de logs 1 dia, TTL, budget, scheduler, segredos/SA.
+- `scripts/init_config.py` — cria `config/pilot`/`config/counters` via REST (stdlib, sem dependência).
+- `PRIVACY_FACTS.md` — fatos exatos para política v1.4/Data Safety/consentimento (serviços, região,
+  HMACs, IDs crus, logs/config, retenção, poderes/limites do Google, canal pós-snapshot).
+- `README.md` — deploy, verification, operação, retenção local e quem apaga snapshots/exports.
+- `tests/` — suíte offline stdlib (35 testes): `test_validate.py` (porte do #104 + golden fixo),
+  `test_core.py` (contrato prepare/complete/delete, generation/412/sha_mismatch, duplicatas,
+  erros/mapeamento, rate limit, minimização), `test_retention.py` (24h/7d/30d/90d/2a, auto-fim,
+  Auth/segredo `uid:`, reconciliação, tombstones) e `test_admin.py` (moderação, snapshot
+  sanitizado/imutável, export com SHA256SUMS fora do repo, withdraw/prune-local);
+  `tests/emulator/check_rules.py` + `scripts/test-emulator.sh` (regras negando cliente anônimo e
+  sem token no Emulator Suite).
+
+**Evidências executadas localmente (28/12/2026):**
+- `python3 -m unittest discover -s tests -p 'test_*.py'` → 35 testes OK.
+- Emulator Suite (firebase-tools 13.35.1, JDK 17) com `auth,firestore,storage` →
+  `OK: Firestore/Storage negam leitura e escrita direta (cliente anônimo e sem token)`.
+- O emulador de Functions **não** prova enforcement de App Check nem URL V4 assinada (Storage
+  emulator não assina V4 com IAM real); esses pontos ficam para o smoke real (debug token em
+  debug + build da faixa interna na Play) após o deploy, que **não** foi feito neste branch.
