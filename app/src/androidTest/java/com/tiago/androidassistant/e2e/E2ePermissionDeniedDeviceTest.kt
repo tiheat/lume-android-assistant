@@ -77,31 +77,44 @@ class E2ePermissionDeniedDeviceTest {
         val settings = AppContainer.get(targetContext).settingsRepository
         val modeBefore = runBlocking { settings.readListeningMode() }
         val gear = targetContext.getString(R.string.action_open_settings)
-        // A hierarquia do Compose só existe depois da splash (ADR 0021).
-        compose.waitUntil(30_000) {
-            runCatching { compose.onAllNodesWithContentDescription(gear).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
-        }
+        // A hierarquia do Compose só existe depois da splash (ADR 0021) e pode sumir
+        // temporariamente enquanto outra janela (permission controller) está em primeiro plano.
+        waitForCompose(30_000) { compose.onAllNodesWithContentDescription(gear).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(gear).performClick()
         val system = targetContext.getString(R.string.settings_page_system)
-        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription(system, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        waitForCompose(10_000) { compose.onAllNodes(hasContentDescription(system, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasContentDescription(system, substring = true)).performScrollTo().performClick()
         val always = targetContext.getString(R.string.settings_listen_always)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(always).fetchSemanticsNodes().isNotEmpty() }
+        waitForCompose(10_000) { compose.onAllNodesWithText(always).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(always).performScrollTo().performClick()
 
         // Diálogo do sistema (permissioncontroller no Android 10+, packageinstaller antes).
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val deny = device.wait(Until.findObject(By.res(Pattern.compile(".*:id/permission_deny_button"))), 15_000)
+        val denyButton = By.res(Pattern.compile(".*:id/permission_deny_button"))
+        val deny = device.wait(Until.findObject(denyButton), 15_000)
         assertNotNull("diálogo de permissão não apareceu", deny)
         deny.click()
+        // Espera a janela do permission controller fechar antes de voltar a ler a hierarquia do app.
+        device.wait(Until.gone(denyButton), 5_000)
 
         val denied = targetContext.getString(R.string.settings_result_mic_denied)
-        compose.waitUntil(15_000) { compose.onAllNodesWithText(denied, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitForCompose(15_000) { compose.onAllNodesWithText(denied, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(targetContext.getString(R.string.settings_result_open_settings)).assertExists()
         assertEquals("o modo não muda sem microfone", modeBefore, runBlocking { settings.readListeningMode() })
         assertEquals("escuta não começa sem microfone", AssistantState.Stopped, h.controller.state.value)
         assertEquals(0, h.mic.opens)
         e2eLog("U-04: aviso de permissão negada exibido")
+    }
+
+    /**
+     * O `waitUntil` não captura exceções do lambda; durante a troca de foco com o permission
+     * controller o Compose pode não ter hierarquia por alguns instantes. "No compose hierarchies
+     * found" aqui é espera, não falha (o app não crashou).
+     */
+    private fun waitForCompose(timeoutMs: Long, condition: () -> Boolean) {
+        compose.waitUntil(timeoutMs) {
+            runCatching(condition).getOrDefault(false)
+        }
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExists() = assertExists()
