@@ -48,15 +48,33 @@ loc=d.get("locationId","")
 pitr=d.get("pointInTimeRecoveryEnablement","")
 print("firestore location:",loc)
 print("firestore pitr:",pitr)
-# PITR pode vir ausente/POINT_IN_TIME_RECOVERY_DISABLED
-raise SystemExit(0 if loc.lower()=="southamerica-east1" and pitr in ("","POINT_IN_TIME_RECOVERY_DISABLED") else 1)
+# PITR desligado (off); qualquer estado ENABLED reprova
+pitr_off = pitr in ("","POINT_IN_TIME_RECOVERY_DISABLED")
+raise SystemExit(0 if loc.lower()=="southamerica-east1" and pitr_off else 1)
 ' || { echo "FALHA Firestore (localização southamerica-east1 / PITR desligado)"; FAIL=1; }
 
-# Exclusões no sink _Default (request logs com remoteIp e logs do app)
+# Exclusões no sink _Default: request logs do Cloud Run (remoteIp) e logs do app
 sink_json="$(gcloud logging sinks describe _Default --project="${PROJECT_ID}" --format=json 2>/dev/null || echo '{}')"
-printf '%s' "${sink_json}" | grep -q 'exclude-run-requests-remote-ip' || { echo "FALHA exclusão exclude-run-requests-remote-ip no sink _Default"; FAIL=1; }
-printf '%s' "${sink_json}" | grep -q 'exclude-voice-pilot-app-logs' || { echo "FALHA exclusão exclude-voice-pilot-app-logs no sink _Default"; FAIL=1; }
-printf '%s' "${sink_json}" | grep -q 'exclude-run-requests-remote-ip' && printf 'OK   exclusões de logs no sink _Default\n'
+printf '%s' "${sink_json}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+exc={e.get("name"): e for e in d.get("exclusions",[]) if isinstance(e,dict)}
+req=exc.get("exclude-run-requests-remote-ip")
+app=exc.get("exclude-voice-pilot-app-logs")
+req_ok=bool(req and not req.get("disabled") and "run.googleapis.com%2Frequests" in str(req.get("filter","")))
+app_ok=bool(app and not app.get("disabled") and "cloud_run_revision" in str(app.get("filter","")) and "prepareContribution" in str(app.get("filter","")))
+print("log exclusion request logs:", "ok" if req_ok else "missing/invalid")
+print("log exclusion app logs:", "ok" if app_ok else "missing/invalid")
+raise SystemExit(0 if (req_ok and app_ok) else 1)
+' || { echo "FALHA exclusões de log no sink _Default (remoteIp/request logs e logs do app)"; FAIL=1; }
+printf '%s' "${sink_json}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+exc={e.get("name"): e for e in d.get("exclusions",[]) if isinstance(e,dict)}
+req=exc.get("exclude-run-requests-remote-ip"); app=exc.get("exclude-voice-pilot-app-logs")
+ok=bool(req and not req.get("disabled") and "run.googleapis.com%2Frequests" in str(req.get("filter","")) and app and not app.get("disabled") and "cloud_run_revision" in str(app.get("filter","")) and "prepareContribution" in str(app.get("filter","")))
+raise SystemExit(0 if ok else 1)
+' >/dev/null 2>&1 && printf 'OK   exclusões de logs no sink _Default (request logs/remoteIp e logs do app)\n'
 
 # Bucket de logs do app com retenção 1 dia
 log_json="$(gcloud logging buckets describe "${LOG_BUCKET}" --project="${PROJECT_ID}" --location="${REGION}" --format=json 2>/dev/null || echo '{}')"
@@ -68,10 +86,26 @@ print("app log bucket retentionDays:",rd)
 raise SystemExit(0 if rd==1 else 1)
 ' || { echo "FALHA bucket de logs ${LOG_BUCKET} com retentionDays=1"; FAIL=1; }
 
-# TTL habilitado
+# TTL habilitado no Firestore (estado ENABLED, não "disabled")
 for coll in rate_limits uid_limits; do
-  ttl="$(gcloud firestore fields ttls describe expire_at --collection-group="${coll}" --project="${PROJECT_ID}" --format=json 2>/dev/null || echo '{}')"
-  printf '%s' "${ttl}" | grep -qi 'ENABLED\|TTL_CONFIG_STATE_ENABLED\|enabled' || { echo "FALHA TTL ${coll}.expire_at"; FAIL=1; }
+  ttl_json="$(gcloud firestore fields ttls list --collection-group="${coll}" --project="${PROJECT_ID}" --format=json 2>/dev/null || echo '[]')"
+  printf '%s' "${ttl_json}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+def states(x):
+    if isinstance(x,dict):
+        cfg=x.get("ttlConfig")
+        if isinstance(cfg,dict):
+            yield str(cfg.get("state","")).upper()
+        for v in x.values():
+            yield from states(v)
+    elif isinstance(x,list):
+        for v in x:
+            yield from states(v)
+found="ENABLED" in set(states(d))
+print("ttl", sys.argv[1], "ENABLED" if found else "not enabled")
+raise SystemExit(0 if found else 1)
+' "${coll}" || { echo "FALHA TTL ${coll}.expire_at (esperado estado ENABLED)"; FAIL=1; }
 done
 
 # Budget alert (nome lume-voice-pilot-5)

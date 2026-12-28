@@ -69,13 +69,20 @@ class FakeBlobStore:
         self._generation += 1
         return str(self._generation)
 
-    def put(self, prefix: str, batch_id: str, data: bytes, generation: str | None = None) -> str:
+    def put(
+        self,
+        prefix: str,
+        batch_id: str,
+        data: bytes,
+        generation: str | None = None,
+        updated: str | None = None,
+    ) -> str:
         gen = generation or self._next_gen()
         self.objects[(prefix, batch_id)] = {
             "data": bytes(data),
             "generation": gen,
             "size": len(data),
-            "updated": datetime.now(timezone.utc).isoformat(),
+            "updated": updated or datetime.now(timezone.utc).isoformat(),
         }
         return gen
 
@@ -125,6 +132,7 @@ class FakeBlobStore:
         batch_id: str,
         source_generation: str | None,
         dest_generation_match: int | None = 0,
+        updated: str | None = None,
     ) -> dict[str, Any]:
         if self.fail_next_copy:
             self.fail_next_copy = False
@@ -141,7 +149,7 @@ class FakeBlobStore:
             "data": src["data"],
             "generation": new_gen,
             "size": src["size"],
-            "updated": datetime.now(timezone.utc).isoformat(),
+            "updated": updated or datetime.now(timezone.utc).isoformat(),
         }
         return {"generation": new_gen, "size": src["size"]}
 

@@ -37,6 +37,7 @@ QUARANTINE_RETENTION = timedelta(days=30)
 POST_PILOT_AUDIO_RETENTION = timedelta(days=90)
 PILOT_MAX_DURATION = timedelta(days=90)  # auto-fim se pilot_ended_at ausente
 POST_PILOT_METADATA_YEARS = 2
+ORPHAN_MIN_AGE = timedelta(hours=1)  # reconciliação não apaga objeto recém-criado (copy→tx)
 
 UID_DAILY_LIMIT = 10
 UID_PENDING_LIMIT = 3
@@ -301,6 +302,20 @@ def _log(log: Callable[[str], None] | None, event: str, **fields: Any) -> None:
     log(json.dumps(safe, separators=(",", ":"), sort_keys=True, ensure_ascii=True))
 
 
+def _persist_pilot_config(store: DocStore, **updates: Any) -> dict[str, Any]:
+    """Lê o config atual, aplica updates e grava (sempre com enabled explícito)."""
+    conf = get_pilot_config(store)
+    conf.update(updates)
+    stored = {
+        k: v
+        for k, v in conf.items()
+        if k not in DEFAULT_PILOT_CONFIG or v != DEFAULT_PILOT_CONFIG[k] or k == "enabled"
+    }
+    stored["enabled"] = bool(conf.get("enabled", False))
+    store.set("config", "pilot", stored)
+    return stored
+
+
 # ---------------------------------------------------------------------------
 # Adaptadores (protocolos)
 # ---------------------------------------------------------------------------
@@ -549,6 +564,9 @@ def prepare_contribution(
         conf = get_pilot_config(store, tx)
         if not conf.get("enabled"):
             raise CoreError("unavailable", "UNAVAILABLE", "pilot_disabled", 503)
+        end, _planned, _auto = effective_pilot_end(conf)
+        if end is not None and current >= end:
+            raise CoreError("unavailable", "UNAVAILABLE", "pilot_ended", 503)
         existing = tx.get("batches", batch_id)
         if existing is not None:
             if (
@@ -1079,15 +1097,75 @@ def delete_contribution(
 # Retenção + reconciliação + auto-fim + Auth/HMAC em fim+90d
 # ---------------------------------------------------------------------------
 def effective_pilot_end(config: dict[str, Any]) -> tuple[datetime | None, datetime | None, bool]:
-    """Retorna (fim_efetivo, fim_planejado, auto_fim)."""
+    """Retorna (fim_efetivo, fim_planejado, auto_fim).
+
+    Teto absoluto: se `pilot_started_at` existe, o fim efetivo nunca passa de
+    `pilot_started_at + 90 dias` (auto-fim), mesmo que `pilot_ended_at` seja maior.
+    """
     started = parse_optional_datetime(config.get("pilot_started_at"))
     ended = parse_optional_datetime(config.get("pilot_ended_at"))
     planned = parse_optional_datetime(config.get("pilot_planned_end_at"))
+    cap = (started + PILOT_MAX_DURATION) if started is not None else None
     if ended is not None:
+        if cap is not None and ended > cap:
+            return cap, planned, True
         return ended, planned, False
-    if started is not None:
-        return started + PILOT_MAX_DURATION, planned, True
+    if cap is not None:
+        return cap, planned, True
     return None, planned, False
+
+
+def apply_config_update(
+    existing: dict[str, Any],
+    *,
+    enabled: bool | None = None,
+    started_at: str | None = None,
+    planned_end_at: str | None = None,
+    ended_at: str | None = None,
+    global_cap: int | None = None,
+    invite_required: bool | None = None,
+) -> dict[str, Any]:
+    """Aplica ajustes de config/pilot respeitando o teto absoluto do piloto.
+
+    - `pilot_started_at` é imutável depois de definido (não pode ser alterado).
+    - `pilot_ended_at` não pode passar de `pilot_started_at + 90 dias`.
+    - `ended_at == ""` limpa `pilot_ended_at` (volta ao auto-fim).
+    """
+    cfg = copy.deepcopy(existing)
+    existing_start_raw = cfg.get("pilot_started_at")
+    existing_start = parse_optional_datetime(existing_start_raw)
+    if started_at is not None:
+        new_start = parse_datetime(started_at)
+        if existing_start is not None:
+            if new_start != existing_start:
+                raise CoreError("invalid-argument", "BAD_REQUEST", "pilot_started_immutable", 400)
+        elif existing_start_raw not in (None, ""):
+            raise CoreError("invalid-argument", "BAD_REQUEST", "pilot_started_invalid", 400)
+        else:
+            cfg["pilot_started_at"] = iso(new_start)
+    start_dt = parse_optional_datetime(cfg.get("pilot_started_at"))
+    cap = (start_dt + PILOT_MAX_DURATION) if start_dt is not None else None
+
+    if planned_end_at is not None:
+        planned = parse_datetime(planned_end_at)
+        cfg["pilot_planned_end_at"] = iso(planned)
+    if ended_at is not None:
+        if ended_at == "":
+            cfg["pilot_ended_at"] = None
+        else:
+            ended = parse_datetime(ended_at)
+            if cap is not None and ended > cap:
+                raise CoreError("invalid-argument", "BAD_REQUEST", "pilot_ended_exceeds_cap", 400)
+            cfg["pilot_ended_at"] = iso(ended)
+    if enabled is not None:
+        cfg["enabled"] = bool(enabled)
+    if global_cap is not None:
+        if type(global_cap) is not int or global_cap < 1:
+            raise CoreError("invalid-argument", "BAD_REQUEST", "global_cap", 400)
+        cfg["global_cap"] = global_cap
+    if invite_required is not None:
+        cfg["invite_required"] = bool(invite_required)
+    return cfg
 
 
 def _object_batch_id(obj_name: str) -> str | None:
@@ -1133,7 +1211,10 @@ def run_retention(
         "batches_removed": 0,
         "hashes_removed": 0,
         "reconciled_objects_removed": 0,
+        "reconcile_skipped_recent": 0,
+        "missing_objects": 0,
         "active_count_reconciled": 0,
+        "pilot_disabled": False,
     }
     config = get_pilot_config(store)
     end, _planned, auto_end = effective_pilot_end(config)
@@ -1335,11 +1416,11 @@ def run_retention(
         summary["approved_audio_removed"] = summary["audio_objects_removed"]
         summary["auth_users_deleted"] = auth.delete_all_users()
         summary["uid_secret_versions_destroyed"] = secrets.destroy_uid_secret()
-        cfg = copy.deepcopy(config)
-        cfg["post_pilot_purged_at"] = iso(current)
-        cfg.pop("_raw", None)
-        store.set("config", "pilot", {k: v for k, v in cfg.items() if k not in DEFAULT_PILOT_CONFIG or v != DEFAULT_PILOT_CONFIG[k]} | {"enabled": config.get("enabled", False)})
+        _persist_pilot_config(
+            store, enabled=False, post_pilot_purged_at=iso(current)
+        )
         summary["post_pilot_purged"] = True
+        summary["pilot_disabled"] = True
         _log(log, "retention_post_pilot", action="purge90")
 
     # 5) Pós-fim + 2 anos: remove manifestos sanitizados, snapshots, tombstones, hashes, metadados
@@ -1367,10 +1448,7 @@ def run_retention(
             store.delete("audit_log", doc_id)
         # snapshots list may include nested? apenas docs snapshot
         summary["snapshot_docs_removed"] = len(snapshots)
-        cfg = copy.deepcopy(config)
-        cfg["metadata_expired_at"] = iso(current)
-        cfg["post_pilot_purged_at"] = cfg.get("post_pilot_purged_at") or iso(current)
-        store.set("config", "pilot", {k: v for k, v in cfg.items() if k not in DEFAULT_PILOT_CONFIG or v != DEFAULT_PILOT_CONFIG[k]} | {"enabled": config.get("enabled", False)})
+        _persist_pilot_config(store, metadata_expired_at=iso(current))
         summary["metadata_expired"] = True
         _log(log, "retention_metadata", action="expire2y")
 
@@ -1390,6 +1468,12 @@ def run_retention(
             batch = batches.get(batch_id)
             want = expected.get((batch or {}).get("state", ""))
             if want != prefix:
+                # Só remove órfão com idade mínima (>1h pelo updated do GCS): evita
+                # apagar objeto recém-copiado entre copy e transação do complete/moderate.
+                updated = parse_optional_datetime(obj.get("updated"))
+                if updated is None or updated > current - ORPHAN_MIN_AGE:
+                    summary["reconcile_skipped_recent"] += 1
+                    continue
                 if blobs.delete(prefix, batch_id, obj.get("generation")):
                     summary["reconciled_objects_removed"] += 1
                     _log(log, "reconcile_delete", batch_id=batch_id, action=prefix)

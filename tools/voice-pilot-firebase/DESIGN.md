@@ -488,6 +488,13 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 | tombstones (`state=deleted`/`withdrawn`) e demais metadados/hashes sanitizados | 2 anos após `pilot_ended_at` | remove documento/tombstone, `withdrawals`, hashes em `clip_hashes`/`zip_hashes` e metadados; sem áudio (já apagado no DELETE/withdraw ou na purga de 90d) |
 | backups privados/exports locais | mesmos prazos | áudio eliminado/rotacionado em até 90 dias pós-fim efetivo (teto 180d do início); metadados/manifestos/hashes até 2 anos; **sem áudio além de 90 dias**; nunca em git/PR/logs; quem detém a cópia local (operador/lead via `admin.py prune-local`) apaga/rotaciona |
 
+- **Recusa após o fim:** `prepareContribution` retorna `unavailable`/`UNAVAILABLE`
+  (`reason=pilot_ended`) quando `now >= effective_end` (fim explícito ou auto-fim
+  `pilot_started_at+90d`); a purga pós-fim+90d grava `enabled=false` em `config/pilot`. O
+  `admin.py config` não altera `pilot_started_at` após definido e recusa `pilot_ended_at` acima de
+  `pilot_started_at+90d`; `effective_end = min(ended, started+90d)`. Após destruir as versões de
+  `VOICE_UID_HMAC_SECRET` em fim+90d, o `main.py` fica inoperante por desenho (callables dependem
+  do segredo; `prepare` já é recusado pelo fim).
 - **Cloud Scheduler (função agendada):** `scheduler_fn.on_schedule(schedule="17 * * * *",
   timezone="America/Sao_Paulo", region="southamerica-east1", max_instances=1, timeout_sec=180,
   min_instances=0)` — **não** há HTTP público/OIDC manual; o framework cria o job e a SA. Roda de
@@ -963,22 +970,28 @@ Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado pr
   bucket de logs do app 1 dia + sink + exclusões no `_Default` (`run.googleapis.com/requests` e
   logs do app), budget alert US$ 5, deploy via `firebase-tools`, init `config/pilot`
   (`enabled=false`), `functions/.env` gitignored.
-- `scripts/verify.sh` — confere bucket/região/soft delete/PAP/versionamento, Firestore região/PITR,
-  exclusões de logs, bucket de logs 1 dia, TTL, budget, scheduler, segredos/SA.
+- `scripts/verify.sh` — confere bucket/região/**soft delete 0**/PAP/uniform/versionamento,
+  Firestore região/**PITR off**, exclusões do sink `_Default` (request logs `remoteIp` e logs do
+  app), bucket de logs 1 dia, TTL Firestore (`ENABLED`), budget, scheduler, segredos/SA.
+- `.github/workflows/voice-pilot-backend.yml` — job de CI barato roda `python3 -I -m unittest
+  discover -s tests -p 'test_*.py'` e sintaxe dos scripts em PR/push que toquem o backend;
+  Emulator Suite fica manual (`scripts/test-emulator.sh`).
 - `scripts/init_config.py` — cria `config/pilot`/`config/counters` via REST (stdlib, sem dependência).
 - `PRIVACY_FACTS.md` — fatos exatos para política v1.4/Data Safety/consentimento (serviços, região,
   HMACs, IDs crus, logs/config, retenção, poderes/limites do Google, canal pós-snapshot).
 - `README.md` — deploy, verification, operação, retenção local e quem apaga snapshots/exports.
-- `tests/` — suíte offline stdlib (35 testes): `test_validate.py` (porte do #104 + golden fixo),
+- `tests/` — suíte offline stdlib (39 testes): `test_validate.py` (porte do #104 + golden fixo),
   `test_core.py` (contrato prepare/complete/delete, generation/412/sha_mismatch, duplicatas,
-  erros/mapeamento, rate limit, minimização), `test_retention.py` (24h/7d/30d/90d/2a, auto-fim,
-  Auth/segredo `uid:`, reconciliação, tombstones) e `test_admin.py` (moderação, snapshot
-  sanitizado/imutável, export com SHA256SUMS fora do repo, withdraw/prune-local);
+  erros/mapeamento, rate limit, recusa após fim explícito/auto-fim, minimização),
+  `test_retention.py` (24h/7d/30d/90d/2a, auto-fim, `enabled=false` na purga, teto/`started_at`
+  imutável, Auth/segredo `uid:`, reconciliação só de órfãos >1h/missing_objects, tombstones) e
+  `test_admin.py` (moderação, snapshot sanitizado/imutável, export com SHA256SUMS fora do repo,
+  withdraw/prune-local, config sem alterar `started_at`/acima do teto);
   `tests/emulator/check_rules.py` + `scripts/test-emulator.sh` (regras negando cliente anônimo e
   sem token no Emulator Suite).
 
 **Evidências executadas localmente (28/12/2026):**
-- `python3 -m unittest discover -s tests -p 'test_*.py'` → 35 testes OK.
+- `python3 -m unittest discover -s tests -p 'test_*.py'` e `python3 -I ...` → 39 testes OK.
 - Emulator Suite (firebase-tools 13.35.1, JDK 17) com `auth,firestore,storage` →
   `OK: Firestore/Storage negam leitura e escrita direta (cliente anônimo e sem token)`.
 - O emulador de Functions **não** prova enforcement de App Check nem URL V4 assinada (Storage

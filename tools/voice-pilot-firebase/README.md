@@ -22,10 +22,10 @@ em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.
 | `functions/requirements.txt` | dependências fixadas |
 | `admin.py` | CLI local de moderação, snapshot, export, retenção manual e retirada LGPD |
 | `scripts/deploy.sh` | provisiona região/bucket/segredos/IAM/TTL/logs/budget e faz deploy |
-| `scripts/verify.sh` | verifica soft delete 0, PAP, sem versionamento, PITR off, exclusões de log, TTL, budget, scheduler e SA |
+| `scripts/verify.sh` | verifica região, soft delete 0, PAP, sem versionamento, PITR off, exclusões de log (`remoteIp`/request logs e logs do app), TTL `ENABLED` (`rate_limits`/`uid_limits`), budget, scheduler, segredos e SA |
 | `scripts/init_config.py` | cria `config/pilot`/`config/counters` (enabled=false por padrão) |
 | `scripts/test-emulator.sh` | roda testes de regras no Firebase Emulator Suite |
-| `tests/` | 35 testes offline stdlib + teste de regras no emulador |
+| `tests/` | 39 testes offline stdlib + teste de regras no emulador |
 
 ## 2. Contrato app ↔ backend (fonte: `DESIGN.md` §3)
 
@@ -143,11 +143,22 @@ python3 admin.py --project <id> config --invite-required true --global-cap 200
 ```
 
 **Teto de duração:** se `pilot_ended_at` ficar nulo, o fim efetivo é
-`pilot_started_at + 90 dias` (auto-fim); a purga pós-fim roda em fim efetivo + 90 dias ⇒ **todo
-áudio é removido em até 180 dias do início do piloto** (mesmo se o operador esquecer). Em
-fim+90d também são apagados os usuários anônimos do Auth e destruídas as versões de
-`VOICE_UID_HMAC_SECRET`; em fim+2 anos são removidos manifestos sanitizados, snapshots,
-tombstones, hashes e metadados.
+`pilot_started_at + 90 dias` (auto-fim); se informado além disso, o fim efetivo é limitado a
+`min(pilot_ended_at, pilot_started_at + 90 dias)`. O `admin.py config` **não altera**
+`pilot_started_at` depois de definido e recusa `pilot_ended_at` acima de
+`pilot_started_at + 90 dias`. A partir do fim efetivo, `prepareContribution` é recusado com
+`unavailable`/`UNAVAILABLE` (mesmo com `enabled=true`); a purga pós-fim roda em fim efetivo +
+90 dias, **força `enabled=false`** em `config/pilot` e remove **todo áudio** ⇒ **áudio removido
+em até 180 dias do início do piloto** (mesmo se o operador esquecer). Em fim+90d também são
+apagados os usuários anônimos do Auth e destruídas as versões de `VOICE_UID_HMAC_SECRET`; em
+fim+2 anos são removidos manifestos sanitizados, snapshots, tombstones, hashes e metadados.
+
+**Após a destruição do segredo HMAC `VOICE_UID_HMAC_SECRET` (fim+90d):** o `functions/main.py`
+fica **inoperante por desenho** (os callables dependem desse segredo para calcular
+`contributor_id`/`owner_hmac`; sem versão no Secret Manager o handler falha fechado/erro interno,
+e `prepare` também já é recusado pelo fim efetivo). É o comportamento esperado da purga pós-piloto:
+para um novo piloto é preciso criar um novo segredo/versão e nova configuração; o segredo antigo
+destruído não é recuperável.
 
 ## 5. Operação/admin (`admin.py`)
 
@@ -194,7 +205,10 @@ python3 admin.py prune-local ~/.cache/lume-wakeword/crowd/<snapshot_id> --all
 
 **Quem apaga snapshots privados:** **nuvem** — a SA agendada `voice-pilot-fn` remove áudio em
 fim+90d e metadados/snapshots/hashes em fim+2 anos (e `admin.py cleanup` é idempotente para
-execução manual). **Exports/backups locais** — o responsável pelo piloto/operador (lead/owner,
+execução manual). A reconciliação horária só apaga objeto órfão/divergente com **mais de 1 h**
+(`updated` do GCS), preservando objetos recém-copiados na janela copy→transação do
+`complete`/`moderate`; objetos esperados ausentes são apenas contados em `missing_objects`
+(sem apagar o lote). **Exports/backups locais** — o responsável pelo piloto/operador (lead/owner,
 via `admin.py prune-local` ou remoção manual) com os mesmos prazos: áudio até fim+90d,
 metadados/hashes até fim+2 anos. Nada de áudio/export em git, PR, issue ou log; o `export` já
 recusa diretório dentro do repositório. Backups/PITR/versionamento/soft delete de áudio não
@@ -204,7 +218,8 @@ existem no projeto; se algum backup for criado, segue os mesmos prazos.
 
 ```bash
 cd tools/voice-pilot-firebase
-python3 -m unittest discover -s tests -p 'test_*.py' -v      # 35 testes offline, sem chaves
+python3 -m unittest discover -s tests -p 'test_*.py' -v      # 39 testes offline, sem chaves
+python3 -I -m unittest discover -s tests -p 'test_*.py'      # idem em modo isolado (-I)
 scripts/test-emulator.sh                                     # rules no Emulator Suite (sem chaves)
 ```
 
@@ -217,6 +232,10 @@ scripts/test-emulator.sh                                     # rules no Emulator
   de órfãos/URL tardia, contadores/tombstones), `test_admin.py` (moderação, snapshot sanitizado/
   imutável, export com SHA256SUMS fora do repo, withdraw pós-snapshot e snapshots futuros,
   prune-local 90d/2 anos).
+- **CI:** `.github/workflows/voice-pilot-backend.yml` roda `python3 -I -m unittest discover -s
+  tests -p 'test_*.py'` e checagem de sintaxe dos scripts a cada PR/push que toque
+  `tools/voice-pilot-firebase/**` (sem chaves/rede; o Emulator Suite de regras segue manual via
+  `scripts/test-emulator.sh`).
 - **Emulator Suite (regras):** `tests/emulator/check_rules.py` confirma que cliente anônimo
   autenticado do Auth emulator e requisição sem token recebem negação ao ler/escrever Firestore
   e ao subir/ler Storage. **Justificativa:** o emulador de Functions não prova o enforcement de

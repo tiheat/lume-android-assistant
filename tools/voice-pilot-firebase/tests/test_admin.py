@@ -1,14 +1,19 @@
+import contextlib
 import hashlib
+import io
 import json
 import os
 import stat
 import sys
 import tempfile
 import unittest
+from argparse import Namespace
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "functions"))
 sys.path.insert(0, str(ROOT / "tests"))
 
@@ -217,6 +222,47 @@ class AdminSnapshotTests(unittest.TestCase):
             self.assertNotIn(bid, index2)
             self.assertIn(w2[0], index2)
             self.assertEqual(snap2["counts"]["batches"], 4)  # n1,n2,n3,n5
+
+    def test_admin_config_blocks_start_change_and_ended_after_cap(self):
+        import admin
+
+        store = FakeStore()
+        seed(store)
+        store.set("config", "counters", {"active_count": 0})
+        blobs = FakeBlobStore()
+        ctx = contextlib.redirect_stdout(io.StringIO())
+
+        def run_config(**overrides):
+            values = {
+                "project": None,
+                "bucket": None,
+                "enabled": None,
+                "started_at": None,
+                "planned_end_at": None,
+                "ended_at": None,
+                "global_cap": None,
+                "invite_required": None,
+            }
+            values.update(overrides)
+            with mock.patch.object(admin, "_setup_runtime", return_value=(store, blobs)), ctx:
+                return admin.cmd_config(Namespace(**values))
+
+        # pilot_started_at definido não pode ser alterado
+        with self.assertRaises(core.CoreError) as exc:
+            run_config(started_at=core.iso(NOW + timedelta(days=1)))
+        self.assertEqual(exc.exception.reason, "pilot_started_immutable")
+        # ended_at não pode passar de started_at + 90d
+        with self.assertRaises(core.CoreError) as exc:
+            run_config(ended_at=core.iso(NOW + timedelta(days=90, seconds=1)))
+        self.assertEqual(exc.exception.reason, "pilot_ended_exceeds_cap")
+        # limite exato é aceito e fica gravado
+        run_config(ended_at=core.iso(NOW + timedelta(days=90)))
+        stored = store.get("config", "pilot")
+        self.assertEqual(stored["pilot_ended_at"], core.iso(NOW + timedelta(days=90)))
+        self.assertEqual(stored["pilot_started_at"], core.iso(NOW))
+        # enabled continua ajustável (kill switch)
+        run_config(enabled="false")
+        self.assertIs(store.get("config", "pilot")["enabled"], False)
 
     def test_prune_local_respects_90d_and_all(self):
         with tempfile.TemporaryDirectory(prefix="lume-wakeword-prune-") as tmp:

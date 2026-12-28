@@ -215,27 +215,15 @@ def cmd_config(args: argparse.Namespace) -> int:
     raw = store.get("config", "pilot")
     if raw is None:
         raise core.CoreError("not-found", "NOT_FOUND", "config_missing", 404)
-    cfg = dict(raw)
-    if args.enabled is not None:
-        cfg["enabled"] = args.enabled.lower() == "true"
-    if args.started_at is not None:
-        core.parse_datetime(args.started_at)
-        cfg["pilot_started_at"] = args.started_at
-    if args.planned_end_at is not None:
-        core.parse_datetime(args.planned_end_at)
-        cfg["pilot_planned_end_at"] = args.planned_end_at
-    if args.ended_at is not None:
-        if args.ended_at == "":
-            cfg["pilot_ended_at"] = None
-        else:
-            core.parse_datetime(args.ended_at)
-            cfg["pilot_ended_at"] = args.ended_at
-    if args.global_cap is not None:
-        if args.global_cap < 1:
-            raise ValueError("global_cap inválido")
-        cfg["global_cap"] = args.global_cap
-    if args.invite_required is not None:
-        cfg["invite_required"] = args.invite_required.lower() == "true"
+    cfg = core.apply_config_update(
+        raw,
+        enabled=(args.enabled.lower() == "true") if args.enabled is not None else None,
+        started_at=args.started_at,
+        planned_end_at=args.planned_end_at,
+        ended_at=args.ended_at,
+        global_cap=args.global_cap,
+        invite_required=(args.invite_required.lower() == "true") if args.invite_required is not None else None,
+    )
     store.set("config", "pilot", cfg)
     print(_safe_json({k: cfg.get(k) for k in ("enabled", "global_cap", "invite_required", "pilot_started_at", "pilot_planned_end_at", "pilot_ended_at")}))
     return 0

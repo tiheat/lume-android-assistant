@@ -309,6 +309,39 @@ class PrepareCompleteTests(unittest.TestCase):
         self.assertIsNone(self.blobs.head("incoming", dup_manifest["batch_id"]))
         self.assertIsNone(self.blobs.head("quarantine", dup_manifest["batch_id"]))
 
+
+    def test_prepare_refused_after_explicit_or_auto_end(self):
+        manifest, files = helpers.make_batch_parts(key="ended")
+        data = helpers.build_zip(manifest, files)
+        payload = make_payload(manifest, data)
+        self.store.set(
+            "config",
+            "pilot",
+            {**self.store.get("config", "pilot"), "pilot_started_at": NOW_ISO, "pilot_ended_at": core.iso(NOW + timedelta(days=5))},
+        )
+        # antes do fim explícito ainda aceita
+        ok = core.prepare_contribution(self.store, self.blobs, KEYS, "u1", payload, now=NOW + timedelta(days=1))
+        self.assertEqual(ok["state"], "pending_upload")
+        # no fim explícito recusa, mesmo com enabled=true
+        m2, f2 = helpers.make_batch_parts(key="ended2")
+        z2 = helpers.build_zip(m2, f2)
+        with self.assertRaises(core.CoreError) as ctx:
+            core.prepare_contribution(
+                self.store, self.blobs, KEYS, "u2", make_payload(m2, z2), now=NOW + timedelta(days=5)
+            )
+        self.assertEqual((ctx.exception.https_code, ctx.exception.error), ("unavailable", "UNAVAILABLE"))
+        # auto-fim (pilot_ended_at nulo) em start+90d
+        self.store.set(
+            "config",
+            "pilot",
+            {**self.store.get("config", "pilot"), "pilot_started_at": NOW_ISO, "pilot_ended_at": None},
+        )
+        with self.assertRaises(core.CoreError) as ctx:
+            core.prepare_contribution(
+                self.store, self.blobs, KEYS, "u3", make_payload(m2, z2), now=NOW + timedelta(days=90)
+            )
+        self.assertEqual(ctx.exception.reason, "pilot_ended")
+
     def test_prepare_validation_errors_invite_cap_rate_limit(self):
         manifest, files = helpers.make_batch_parts(key="errs")
         data = helpers.build_zip(manifest, files)
