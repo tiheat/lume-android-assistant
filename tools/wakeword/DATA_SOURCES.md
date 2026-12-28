@@ -65,10 +65,11 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
   billing/cartão do Google Cloud cientes). Publicação futura de derivados (dataset/modelo) é
   condicional e não prometida; a base de treino do v3 ainda tem pendências de licença
   (`libritts_r`/`lessac` restrito a pesquisa; RIR do MIT só por fontes secundárias) a resolver antes
-  de qualquer distribuição pública/comercial. O PR #104 (endpoint próprio/NPM) foi fechado como
-  superado.
+  de qualquer distribuição pública/comercial. Projeto Firebase **`lume-android-assistant`** (Blaze
+  ativo); backend no branch/PR draft #105 (head `ea3429f`); PR #104 (endpoint próprio/NPM) foi
+  fechado como superado.
 - **Consentimento e subprocessador:** consentimento versionado `piloto-2026-12-28-v2` (o aceite
-  `piloto-2026-12-28-v2` anterior v1 não vale), opt-in desligado por padrão, só a própria voz (18+),
+  anterior v1, `piloto-2026-12-26-v1`, não vale), opt-in desligado por padrão, só a própria voz (18+),
   sem terceiros; **Google LLC (Firebase/Google Cloud/Play Integrity) como subprocessador/operador**
   para Auth anônimo (UID persistente pseudônimo/HMAC no servidor), App Check/Play Integrity, Storage,
   Functions, Firestore e Logging; áudio/metadados em `southamerica-east1` (São Paulo) e transferência
@@ -90,8 +91,11 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
   teste. Snapshot imutável gerado só de lotes aprovados, fora do git (ex.:
   `~/.cache/lume-wakeword/crowd/<snapshot_id>/` no export local privado e derivados no backend), com
   proveniência (hashes/contagens), sem áudio no repositório/PR/issue.
-- **Retenção e exclusão (Firebase/Google Cloud):** recepção incompleta 24 h; rejeitados apagados em
-  até 7 dias; quarentena sem moderação concluída em até 30 dias; **todo áudio** (inclusive
+- **Retenção e exclusão (Firebase/Google Cloud):** recepção incompleta 24 h; o **áudio** de
+  rejeitados é apagado em até 7 dias e o de quarentena sem moderação concluída em até 30 dias
+  (nesses dois casos permanece até +2 anos pós-piloto só o registro técnico anonimizado do lote:
+  `batch_id`, `zip_sha256`/`clip_hashes`, datas, `consent.version`/`license`, `reason` e
+  `delete_token_hash`, sem áudio/IDs crus/HMACs/aparelho/API); **todo áudio** (inclusive
   quarentena, aprovados e snapshots) removido em até **90 dias após o fim do piloto**, com teto de
   duração do piloto de 90 dias (áudio ≤ 180 dias desde o início); o snapshot é congelado nos
   metadados/índices, sem guardar áudio além de 90 dias. Em +90 dias pós-fim, as contas anônimas do
@@ -109,7 +113,8 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
   **1 dia** e sem corpo/áudio/token/URL/convite, logs de requisição com `remoteIp` excluídos do
   sink `_Default`, Data Access audit logs não habilitados; Admin Activity/internos do Google seguem
   os prazos do provedor (até 400 dias para Admin Activity). IP de rate limit só em HMAC temporário
-  (validade 48 h). Conferido com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (branch Firebase `a0f48d3`). `deleteContribution` pelo app (batch_id + token) antes do snapshot apaga o
+  (validade 48 h). Conferido com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (branch Firebase head `ea3429f`).
+  `deleteContribution` pelo app (batch_id + token) antes do snapshot apaga o
   áudio e anonimiza `install_id`/`session_id`/`device_model`/`android_api`/`owner_hmac` mantendo
   `batch_id`, token hash, hashes e timestamps; depois do snapshot o app devolve `SNAPSHOTTED` e o
   canal manual de privacidade (e-mail com `batch_id`) apaga o áudio bruto na nuvem/export local e

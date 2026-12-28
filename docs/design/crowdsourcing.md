@@ -5,8 +5,9 @@
 > [ADR 0035](../decisions/0035-crowdsourcing-voz-oi-lume.md)); decisões fechadas: CC0 1.0, áudio
 > bruto privado e Firebase (Auth anônimo + App Check/Play Integrity + Functions + Firestore +
 > Storage + Logging em `southamerica-east1`; sem SDK Firebase Storage). Backend no branch/PR
-> próprio (`tools/voice-pilot-firebase/`, owner B; PR #104 superado) e projeto/ID Firebase real
-> ainda pendentes. Política **v1.4** e matriz de Data Safety em
+> próprio (`tools/voice-pilot-firebase/`, owner B, head `ea3429f`; PR #104 superado) no projeto
+> Firebase **`lume-android-assistant`** (Blaze ativo); restam deploy/smoke real e Play Console manual.
+> Política **v1.4** e matriz de Data Safety em
 > `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13.
 
 A página **Ajude a melhorar o “oi, Lume”** fica em **Configurações › Sobre** (`SettingsPage.CONTRIBUTE`,
@@ -38,7 +39,8 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    lotes (HMAC no servidor; não entra no manifesto/export). Explica **“não recebe áudio”** (conversa
    vs contribuição opt-in) e **“sem conta”** (sem login/e-mail/senha; conta anônima Firebase criada
    no primeiro envio; limpar dados/reinstalar gera novo UID e perde recibos). Retenção explícita
-   (incompleto ≤ 24 h; rejeitados ≤ 7 dias; quarentena sem moderação ≤ 30 dias; **todo áudio**
+   (incompleto ≤ 24 h; rejeitados ≤ 7 dias; quarentena sem moderação ≤ 30 dias; nesses dois casos o
+   áudio é apagado e o registro técnico anonimizado do lote fica até 2 anos pós-fim; **todo áudio**
    inclusive snapshots ≤ 90 dias após o fim do piloto, teto do piloto 90 d → ≤180 d do início;
    +90 d apaga usuários anônimos do Auth e destrói/rotaciona HMAC do UID; snapshots imutáveis nos
    metadados/índices; manifestos sanitizados/índices HMAC/tombstones/hashes de dedupe ≤ 2 anos
@@ -172,7 +174,7 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   versionamento, Firestore sem PITR/backups agendados, retenção 24 h (efetiva ~25 h)/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do
   início), +90 d Auth/HMAC, sanitizados/HMAC 2 anos, backups/export local com mesma purga e canal
   manual LGPD pós-snapshot; projetar/conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do
-  owner B. Firebase real, deploy, Play Console e A32/faixa interna ainda pendentes (`verificar`).
+  owner B. Projeto `lume-android-assistant` (Blaze) e backend head `ea3429f` (`PRIVACY_FACTS.md` conferido); deploy/smoke real, Play Console (inclui habilitar Anonymous no Auth) e A32/faixa interna ainda pendentes (`verificar`).
 
 ## Previews e prints
 
@@ -199,9 +201,9 @@ em [`crowdsourcing/prints/`](crowdsourcing/prints/).
 
 ## Pendências (fora do PR #103)
 
-- Backend/ingestão Firebase no branch/PR do owner B (`tools/voice-pilot-firebase/`), projeto/ID
-  Firebase real, billing Blaze, deploy e conferência do `PRIVACY_FACTS.md`; PR #104 (endpoint
-  próprio) fechado como superado.
+- Backend/ingestão Firebase no branch/PR do owner B (`tools/voice-pilot-firebase/`, head `ea3429f`),
+  projeto `lume-android-assistant` (Blaze ativo): falta deploy/smoke real; `PRIVACY_FACTS.md`
+  conferido; PR #104 (endpoint próprio) fechado como superado.
 - Play Console manual: publicar a política v1.4 no GitHub Pages, salvar URL/e-mail/site, Data
   Safety (matriz de `docs/play-store/README.md`), Play Integrity/App Check/faixa interna e SHA-256
   do Play App Signing; anotar no PR.

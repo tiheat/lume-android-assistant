@@ -1,14 +1,14 @@
 # ADR 0035 — Crowdsourcing de voz "oi, Lume": piloto opt-in, Firebase Blaze e dados privados
 
 - **Status:** em andamento — **PR #103 (app + legal/PR C) migrado para Firebase Blaze** no branch
-  `openchamber/crowdsourcing-75`, com revisão do lead Lume aplicada e **nova revisão única final
-  pendente**. Página opt-in em Configurações › Sobre ("Ajude a melhorar o “oi, Lume”"), oculta sem
+  `openchamber/crowdsourcing-75`, com revisão única final do Lume aprovando a base e **OK final
+  pendente dos últimos alinhamentos de texto/projeto**. Página opt-in em Configurações › Sobre ("Ajude a melhorar o “oi, Lume”"), oculta sem
   configuração Firebase completa; consentimento **`piloto-2026-12-28-v2`**, política **v1.4** +
   `.html` regenerado, sessão guiada, validação local, ZIP + manifesto técnico pseudonimizado,
   upload Firebase (Auth anônimo + App Check/Play Integrity + Functions `prepare`/`complete`/`delete`
   em `southamerica-east1` + PUT OkHttp na URL V4 assinada), recibos com `batch_id` completo/cópia e
   exclusão. Testes JVM, guardrail, previews/prints e U-21/U-22 no emulador API 37; A32/faixa interna
-  e projeto Firebase real `verificar`.
+  e projeto Firebase `lume-android-assistant` (Blaze ativo), backend head `ea3429f`; restam deploy/smoke real + Play Console manual + A32/faixa interna `verificar`.
 - **Decisões fechadas em 28/12/2026:** licença **CC0 1.0** nos lotes aceitos; **áudio bruto privado
   e NÃO publicado**; backend **Firebase Blaze** (Storage + Auth anônimo + App Check/Play Integrity +
   Firestore + Functions + Logging, região **`southamerica-east1`**), com ciência de billing/cartão do
@@ -16,12 +16,12 @@
   como superado**, preservado como referência histórica; convite opcional desligado por padrão
   (campo `invite` do `prepare`, não mais header HTTP); `schema_version=1`.
 - **Backend Firebase (owner B):** implementado no branch `openchamber/crowdsourcing-75-firebase`
-  (head `a0f48d3`, PR draft #105), com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` já conferido
-  contra a política v1.4/consentimento v2/ADR; **pendências** de projeto/deploy: projeto/ID Firebase real e billing
-  ainda a entregar pelo usuário; passos manuais da Play Console (publicar política v1.4/URL, Data
-  Safety, Play Integrity/faixa interna, SHA-256 do Play App Signing, e-mail/site/política);
-  validação real no A32 via faixa interna (release-smoke com sideload não passa no App Check);
-  revisão única final do Lume antes do merge. Nada de áudio/dado privado no repo/PR/issue/log.
+  (head `ea3429f`, PR draft #105), com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` conferido
+  contra a política v1.4/consentimento v2/ADR. Projeto Firebase **`lume-android-assistant`** (Blaze
+  já ativo); **pendências** de deploy/smoke real e passos manuais da Play Console (publicar política
+  v1.4/URL e e-mail/site, Data Safety, habilitar provedor **Anonymous** no Firebase Authentication,
+  vincular Play Integrity/App Check ao projeto, SHA-256 do Play App Signing); validação real no A32
+  via faixa interna (release-smoke com sideload não passa no App Check); OK final do Lume. Nada de áudio/dado privado no repo/PR/issue/log.
 - **Registrado em:** 26/12/2026 (emenda Firebase em 28/12/2026)
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
   voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6)
@@ -110,7 +110,7 @@
   hashes 2 anos, backups/export local com a mesma purga, canal manual LGPD pós-snapshot (apaga áudio
   bruto na nuvem/export local e exclui de snapshots futuros, sem “desaprendizado”), CC0 1.0 × áudio
   bruto privado coerentes, Sentry sem áudio. Data Safety atualizado no `docs/play-store/README.md` e
-  §13; `PRIVACY_FACTS.md` do backend conferido (head `a0f48d3`).
+  §13; `PRIVACY_FACTS.md` do backend conferido (head `ea3429f`).
 - **Histórico:** o backend próprio/NPM/Tailscale/Cloudflare e o PR #104 (fechado como superado)
   permanecem apenas como referência nas seções marcadas como históricas abaixo.
 
@@ -319,7 +319,10 @@ texto v2:
 - retenção: incompleto 24 h; rejeitado 7 d; quarentena 30 d; **todo áudio** 90 d pós-fim do piloto
   (teto de 90 d → ≤180 d do início); +90 d apaga usuários anônimos do Auth e destrói/rotaciona o
   HMAC do UID; manifesto sanitizado/índices HMAC/tombstones/hashes de dedupe 2 anos pós-piloto
-  (tombstones 2 anos da exclusão); backups/export local com a mesma purga; GCS sem soft delete (0)/
+  (tombstones 2 anos da exclusão; em rejeitados 7 d e quarentena expirada 30 d o áudio é apagado e
+  fica até +2 anos o registro técnico anonimizado do lote: batch_id, zip_sha256/clip_hashes, datas,
+  consent.version/license, reason e delete_token_hash, sem áudio/IDs crus/HMACs/aparelho/API);
+  backups/export local com a mesma purga; GCS sem soft delete (0)/
   versionamento, Firestore sem PITR/backups agendados, logs de app sem corpo/áudio/token/URL/
   convite em bucket de 1 dia e `remoteIp` excluído do sink `_Default` (Admin Activity/internos do
   Google até 400 dias); IP só em HMAC temporário de 48 h; Google/Firebase processa metadados de conexão;
@@ -562,7 +565,10 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
    fora de logs/PR/repo.
 4. **Estados e retenção:** `incoming` 24 h; `rejected` 7 d (apaga áudio, anonimiza linha, copia SHAs
    para `clip_hashes`, remove `clips`); quarentena sem moderação 30 d → `rejected`/
-   `quarantine_expired` (mesmo expurgo); **fim do piloto + 90 d** apaga **todo áudio**
+   `quarantine_expired` (mesmo expurgo; em rejeitados 7 d e quarentena expirada 30 d o áudio é
+   apagado e permanece até +2 anos o registro técnico anonimizado do lote: `batch_id`,
+   `zip_sha256`/`clip_hashes`, datas, `consent.version`/`license`, `reason`,
+   `delete_token_hash`, sem áudio/IDs crus/HMACs/aparelho/API); **fim do piloto + 90 d** apaga **todo áudio**
    (`approved`, `quarantine`, `rejected`, referências de snapshot), anonimiza todas as linhas
    `state != deleted`, apaga usuários anônimos do Auth e destrói/rotaciona o segredo HMAC do UID e
    preserva manifestos sanitizados (sem `install_id`/`session_id`/`device`/`accepted_at`) e índices
@@ -611,7 +617,10 @@ Antes de aceitar cada clipe (e o ambiente), calcular em PCM16 16 kHz mono:
   integridade; não guarda cópia de áudio. O snapshot é imutável nos metadados/índices (novo snapshot
   para correção); `admin.py export` baixa os ZIPs aprovados antes dos 90 d pós-piloto para diretório
   privado fora do git. Exclusão posterior só afeta snapshots futuros.
-- **Retenção e limpeza:** incoming 24 h; rejeitados 7 d; quarentena sem moderação 30 d; **todo
+- **Retenção e limpeza:** incoming 24 h; o **áudio** de rejeitados é apagado em 7 d e o de
+  quarentena sem moderação em 30 d (ficando até +2 anos só o registro técnico anonimizado do lote:
+  `batch_id`, `zip_sha256`/`clip_hashes`, datas, `consent.version`/`license`, `reason`,
+  `delete_token_hash`); **todo
   áudio** (inclusive quarentena/aceitos/snapshots) 90 d após o fim do piloto (teto de piloto 90 d →
   ≤ 180 d do início); em +90 d também apaga usuários anônimos do Auth e destrói/rotaciona o segredo
   HMAC do UID; manifesto sanitizado já na validação (`manifests/<batch_id>.json` com `install_id`/`session_id`
@@ -784,7 +793,7 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
   HMAC, sanitizados/HMAC 2 anos, backups/export local com mesma purga, canal manual pós-snapshot,
   CC0 × áudio privado, GCS sem soft delete (0)/versionamento/PITR/backups off, logs de app em bucket de 1 dia sem
   `remoteIp`/corpo/áudio/token/URL/convite (sink `_Default`), IP em HMAC 48 h, Admin Activity até
-  400 dias; Sentry sem áudio. **Conferido com `PRIVACY_FACTS.md` (head `a0f48d3`).**
+  400 dias; Sentry sem áudio. **Conferido com `PRIVACY_FACTS.md` (head `ea3429f`).**
 - **Feito:** consentimento v2 (`piloto-2026-12-28-v2`) em `strings_contribution.xml`; mensagens
   pt-BR de erros novos; Play Store README com Data Safety e passos manuais (política v1.4/URL +
   e-mail/site, Data Safety, Play Integrity/faixa interna, SHA-256 Play App Signing, conferência do
@@ -794,9 +803,10 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
   mudarem.
 - **Pendente (manual/`verificar`):** publicar a política v1.4 no GitHub Pages e salvar Data Safety
   + URL/e-mail/site no Play Console; vincular Play Integrity API ao projeto Firebase/Google Cloud e
-  registrar SHA-256 do Play App Signing/App Check; configurar projeto/ID Firebase real e billing;
-  deploy do backend; validação real no A32 via faixa interna (release-smoke sideload não passa no
-  App Check); `PRIVACY_FACTS.md` conferido (head `a0f48d3`); revisão única final do Lume.
+  registrar SHA-256 do Play App Signing/App Check e habilitar Anonymous no Firebase
+  Authentication; projeto **`lume-android-assistant`** (Blaze ativo); deploy/smoke real do backend
+  (head `ea3429f`); validação real no A32 via faixa interna (release-smoke sideload não passa no
+  App Check); `PRIVACY_FACTS.md` conferido (head `ea3429f`); OK final do Lume.
 
 **Matriz de Data Safety (espelho no `docs/play-store/README.md`):**
 
@@ -814,7 +824,7 @@ subprocessador para Auth anônimo/App Check+Play Integrity/Storage/Functions/Fir
 IP/metadados processados pelo Google fora do lote; projeto sem logs de request com `remoteIp`,
 logs de aplicação em bucket de 1 dia sem corpo/áudio/token/URL/convite; IP em HMAC temporário de
 48 h; Admin Activity/internos do Google até 400 dias; região `southamerica-east1` +
-transferência internacional; `PRIVACY_FACTS.md` conferido (head `a0f48d3`) e “Firebase data
+transferência internacional; `PRIVACY_FACTS.md` conferido (head `ea3429f`) e “Firebase data
 disclosure” a conferir no Play Console.
 
 **Fronteira do lead Lume (aprovação antes do merge):**
@@ -828,8 +838,6 @@ disclosure” a conferir no Play Console.
   Play Integrity/SHA-256/e-mail/site) no PR.
 - **Revisão única final:** um PR de revisão do lead (UI, privacidade, Play Store) antes do merge;
   nada de áudio/dados privados no repo, PR, issue, Sentry ou logs.
-
-## 14. Decisões abertas (cartões)
 
 ## 14. Decisões fechadas e pendências de projeto
 
@@ -846,29 +854,32 @@ pós-snapshot (apaga áudio nuvem/export local e exclui de snapshots futuros, se
 `consent_version = piloto-2026-12-28-v2`, `schema_version = 1`, região `southamerica-east1`,
 alerta de orçamento US$ 5/mês, debug provider só em debug/emulador.
 
-**Ainda pendentes (não bloqueiam a implementação app/legal, mas o merge/deploy):** projeto/ID
-Firebase real e conta Blaze/cartão do usuário; deploy do backend Firebase e execução do
-`PRIVACY_FACTS.md`; SHA-256 do Play App Signing/App Check/Play Integrity link; publicação da
-política v1.4/URL e Data Safety no Play Console; validação no A32 via faixa interna; revisão única
-final do Lume; cartões/decisões futuras (ex.: dataset público) exigiriam nova revisão de
-política/Data Safety/consentimento.
+**Ainda pendentes (não bloqueiam a implementação app/legal, mas o merge/deploy):** deploy/smoke
+real do backend Firebase no projeto **`lume-android-assistant`** (Blaze ativo, head `ea3429f`);
+habilitar provedor **Anonymous** no Firebase Authentication; SHA-256 do Play App Signing/App
+Check e vínculo do projeto no Play Integrity; publicação da política v1.4/URL, e-mail/site e Data
+Safety no Play Console; validação no A32 via faixa interna; OK final do Lume; cartões/decisões
+futuras (ex.: dataset público) exigiriam nova revisão de política/Data Safety/consentimento.
 
 ## 15. Pendências (`verificar`)
 
-- **Backend Firebase (owner B, branch `openchamber/crowdsourcing-75-firebase`):** implementar
-  callables/rules/validador/admin/cleanup/PRIVACY_FACTS; deploy no projeto Firebase real (Blaze,
-  região `southamerica-east1`, bucket dedicado sem soft delete/versionamento, PITR off, logs com
-  logs de app em bucket de 1 dia, PITR/backups off, `remoteIp` excluído do sink, retention
-  scheduler horário, Auth/HMAC purge +90 d) e fatos já conferidos contra política v1.4/Data
-  Safety/ADR (`PRIVACY_FACTS.md`, head `a0f48d3`); sem áudio real no repo.
-- **Projeto/credenciais:** criar/confirmar projeto Firebase/Google Cloud, billing/cartão/alerta de
-  orçamento, configurar `VOICE_FIREBASE_*` em CI/local (sem versionar config/segredos), SHA-256 do
-  Play App Signing no Firebase, Play Integrity API vinculada, debug token em secret/allowlist;
+- **Backend Firebase (owner B, branch `openchamber/crowdsourcing-75-firebase`):** implementado
+  (head `ea3429f`, PR draft #105) com callables/rules/validador/admin/cleanup/`PRIVACY_FACTS.md`
+  conferido contra política v1.4/Data Safety/ADR; **resta deploy/smoke real** no projeto
+  `lume-android-assistant` (Blaze, região `southamerica-east1`, bucket dedicado sem soft delete (0)/
+  versionamento, PITR/backups off, logs de app em bucket de 1 dia, `remoteIp` excluído do sink,
+  retention scheduler horário, Auth/HMAC purge +90 d); sem áudio real no repo.
+- **Projeto/credenciais:** projeto **`lume-android-assistant`** (Blaze já ativo, billing/cartão do
+  usuário; conferir alerta de orçamento), configurar `VOICE_FIREBASE_*` em CI/local (sem versionar
+  config/segredos), habilitar provedor **Anonymous** no Firebase Authentication, SHA-256 do Play
+  App Signing no Firebase, Play Integrity API vinculada ao projeto/App Check, debug token em
+  secret/allowlist;
   release-smoke com sideload não passa no App Check e não deve depender do upload real.
 - **Play Console (manual):** publicar política v1.4 + `.html` no GitHub Pages, colar URL em
   Política do app/ficha, preencher Data Safety com a matriz do §13 (incluindo enquadramento
-  Firebase/Google e SDKs de terceiros), conferir e-mail/site/política e passos de Play
-  Integrity/faixa interna; anotar no PR #103.
+  Firebase/Google e SDKs de terceiros), conferir e-mail/site/política, habilitar o provedor
+  **Anonymous** no Firebase Authentication e passos de Play Integrity/App Check/faixa interna;
+  anotar no PR #103.
 - **Validação em aparelho (A32):** fluxo real via faixa de teste interno da Play (Play Integrity
   não funciona em sideload/emulador); limiares locais/servidor com áudio real; `VoiceContributionDeviceTest`
   U-21/U-22 com fakes passou no emulador API 37 em 28/12/2026 (2 testes, 0 falhas); A32 ficou

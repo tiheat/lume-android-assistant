@@ -65,9 +65,9 @@ linha e a página só aparecem em builds com a configuração Firebase completa 
 `VOICE_FIREBASE_REGION`, sem `google-services.json` obrigatório); sem configuração o recurso fica oculto. Decisões fechadas em
 28/12/2026: **CC0 1.0** nos lotes aceitos, **áudio bruto privado/não publicado** e **Firebase
 Blaze** (billing/cartão cientes); o PR #104 (endpoint próprio/NPM) foi fechado como superado. O
-backend/ingestão Firebase é implementado no branch/PR próprio (owner B; `tools/voice-pilot-firebase/`,
-incluindo `PRIVACY_FACTS.md` para conferência final de infraestrutura). O projeto/ID Firebase real
-do usuário ainda está pendente.
+backend/ingestão Firebase está no branch/PR draft #105 (owner B; `tools/voice-pilot-firebase/`,
+head atual `ea3429f`, `PRIVACY_FACTS.md` conferido). O projeto Firebase é **`lume-android-assistant`**
+(plano Blaze já ativo); o que resta é deploy/smoke real + passos manuais da Play Console.
 
 ### Textos e screenshots da Play Store
 
@@ -89,6 +89,8 @@ do usuário ainda está pendente.
   prometer dataset/modelo abertos (publicação futura de derivados é condicional e depende das
   licenças de `libritts_r`/`lessac`/RIR). Tombstones/metadados/hashes seguem até 2 anos após o fim do
   piloto (tombstones 2 anos da exclusão).
+
+**Rejeitados/quarentena expirada:** em lotes rejeitados (em até 7 dias) e em quarentena sem moderação concluída (em até 30 dias), o **áudio** (ZIP/manifesto/clipes) é apagado; permanece até **2 anos após o fim do piloto** apenas o **registro técnico anonimizado do lote** — `batch_id`, `zip_sha256`/`clip_hashes`, datas, `consent.version`/`license`, `reason` e `delete_token_hash` (hash do token, nunca o token) — sem áudio, IDs crus, HMACs de install/session/UID, aparelho ou API.
 
 ### Matriz de Data Safety (Play Console → App content → Data safety)
 
@@ -128,11 +130,14 @@ Safety antes.
    Integrity + dados técnicos/Firebase Installations conforme “Firebase data disclosure”,
    App functionality/segurança, sem background; metadados sanitizados/índices HMAC/tombstones/hashes
    de dedupe até 2 anos pós-piloto, tombstones 2 anos da exclusão, backups/export local com mesma
-   retenção). Na seção de exclusão, explicar: apagar pelo app até o snapshot; depois, canal manual
-   por e-mail com `batch_id` apaga o áudio bruto e exclui de snapshots futuros, sem desaprender
-   modelo treinado.
-3. **Firebase/Play Integrity/faixa interna:** no projeto Firebase/Google Cloud Blaze (região
-   `southamerica-east1`), registrar o app `com.tiago.lume`, cadastrar o **SHA-256 do Play App
+   retenção; em rejeitados/quarentena expirada o áudio é apagado em 7/30 d e o registro técnico
+   anonimizado do lote fica até 2 anos pós-piloto). Na seção de exclusão, explicar: apagar pelo app
+   até o snapshot; depois, canal manual por e-mail com `batch_id` apaga o áudio bruto e exclui de
+   snapshots futuros, sem desaprender modelo treinado.
+3. **Firebase/Play Integrity/faixa interna:** no projeto Firebase/Google Cloud Blaze
+   **`lume-android-assistant`** (região `southamerica-east1`), no Firebase Console → Authentication →
+   Sign-in method, **habilitar o provedor Anonymous** (o `deploy.sh` não habilita; sem ele
+   `signInAnonymously` falha); registrar o app `com.tiago.lume`, cadastrar o **SHA-256 do Play App
    Signing** no Firebase/App Check e vincular o projeto em Play Console → Release → App integrity →
    Play Integrity API → **Link Cloud project** (mesmo projeto Firebase, conta Owner); habilitar
    Play Integrity API no Google Cloud e App Check (Play Integrity) para o app; após monitorar,
@@ -140,14 +145,14 @@ Safety antes.
    cliente); debug provider só em debug/emulador com debug token em secret/allowlist fora do git.
    Testar o fluxo real no A32 **somente com build da faixa de teste interno da Play**; o
    `release-smoke` com sideload (adb) **não passa no App Check** e não deve depender do upload real
-   (usar fake/backend oculto sem configuração). Projeto/ID Firebase real ainda pendente de entrega
-   do usuário.
+   (usar fake/backend oculto sem configuração). Projeto `lume-android-assistant` já criado no Blaze;
+   restam deploy/smoke real e passos manuais.
 4. **Conferir fatos de infraestrutura:** ao final, cruzar a política v1.4/Data Safety/ADR com
    `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do owner B (bucket sem soft delete/versionamento,
    PITR/backups off, sink de logs excluindo `remoteIp`, logs app 1 dia, Admin Activity Google até
    400 dias, cleanup horário +90 d/+2 anos, Auth users e HMAC destruídos, backups/export local com
-   mesma retenção, IP HMAC 48 h). **Conferido com `PRIVACY_FACTS.md` (branch Firebase a0f48d3);**
-   manter alinhado se o backend mudar.
+   mesma retenção, IP HMAC 48 h, reconciliação com idade mínima >1 h). **Conferido com
+   `PRIVACY_FACTS.md` (branch Firebase head `ea3429f`);** manter alinhado se o backend mudar.
 5. **Screenshots/descrição:** só atualizar a ficha se o piloto aparecer no build distribuído; nunca
    anunciar dataset/modelo abertos enquanto as pendências de licença (`libritts_r`/`lessac`/RIR) não
    estiverem resolvidas.
@@ -160,4 +165,4 @@ Safety antes.
 - Piloto de contribuição de voz: matriz e passo manual acima; política v1.4 em
   `docs/legal/privacy-policy.md`/`.html`; evidências de testes/prints em
   `docs/design/crowdsourcing.md` e ADR 0035; fatos de infraestrutura do backend em
-  `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (conferência final). Console pendente (`verificar`).
+  `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (conferido, head `ea3429f`). Console pendente (`verificar`).

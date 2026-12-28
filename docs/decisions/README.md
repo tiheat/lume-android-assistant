@@ -186,9 +186,9 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   PR C incluído: política v1.4 + `.html`, matriz de Data Safety/passo manual em
   `docs/play-store/README.md`, `tools/wakeword/DATA_SOURCES.md`, ADR 0027/0035/índice,
   `docs/design/crowdsourcing.md` + prints atualizados. Decisões fechadas: CC0 1.0, áudio bruto
-  privado; PR #104 (endpoint próprio) superado. Pendências: backend/projeto Firebase real,
-  `PRIVACY_FACTS.md`, Play Console (política/Data Safety/Play Integrity/SHA-256), A32 faixa interna
-  e revisão única final do Lume.
+  privado; PR #104 (endpoint próprio) superado. Projeto **`lume-android-assistant`** (Blaze ativo),
+  backend head `ea3429f` (`PRIVACY_FACTS.md` conferido); Pendências: deploy/smoke real, Play Console
+  (política/Data Safety/Anonymous provider/Play Integrity/SHA-256), A32 faixa interna e OK final do Lume.
 - **Telemetria do pipeline de voz no Sentry** (`openchamber/feat-observabilidade-sentry`): porta
   `Telemetry` em `observability/` (no-op sem DSN, `safe()` nunca quebra o fluxo) com spans
   `voice.turn` (filhos capture/stt/llm/tool/confirm/tts) e `voice.prepare` a 100%, logs
