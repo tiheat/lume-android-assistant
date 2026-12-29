@@ -7,8 +7,10 @@
 > Storage + Logging em `southamerica-east1`; sem SDK Firebase Storage). Backend no branch/PR
 > próprio (`tools/voice-pilot-firebase/`, owner B, head `ea3429f`; PR #104 superado) no projeto
 > Firebase **`lume-android-assistant`** (Blaze ativo); restam deploy/smoke real e Play Console manual.
-> Política **v1.4** e matriz de Data Safety em
-> `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13.
+> Política **v1.5** e matriz de Data Safety em
+> `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13. Roteiro
+> ampliado para 5 “oi, Lume” + 13 frases parecidas (hard negatives) = 18 clipes obrigatórios + 1
+> ambiente opcional; consentimento **v3** (`piloto-2026-12-28-v3`).
 
 A página **Ajude a melhorar o “oi, Lume”** fica em **Configurações › Sobre** (`SettingsPage.CONTRIBUTE`,
 dentro do grupo existente **Sobre**, junto de "Sobre o Lume"; não existe grupo "Lume" novo). A tela
@@ -25,10 +27,13 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    o selo **Desligado**; com configuração Firebase presente, os selos possíveis são **Desligado**,
    **Consentimento pendente**, **Pronto**, **Enviando…** e **Enviado** (resumo + selo em até 2 linhas).
 2. **Ligado sem consentimento atual.** Cartão **Consentimento** com versão
-   (`piloto-2026-12-28-v2`), texto completo, ação **Ler a política de privacidade** (abre
-   `settings_about_privacy_url`, política v1.4 no mesmo PR), resumo de licença (`CC0-1.0`) e áudio
+   (`piloto-2026-12-28-v3`), texto completo, ação **Ler a política de privacidade** (abre
+   `settings_about_privacy_url`, política v1.5 no mesmo PR), resumo de licença (`CC0-1.0`) e áudio
    bruto privado, checkbox “Li e aceito contribuir com a minha voz” e **Aceitar e continuar**
-   (desabilitado até marcar). O texto enumera: 10 clipes obrigatórios + ambiente opcional; UUIDs
+   (desabilitado até marcar). O texto enumera: 18 clipes obrigatórios (5 “oi, Lume” e 13 frases
+   parecidas — “lume”, “o lume”, “ei, lume”, “volume”, “o volume”, “oi, Luma”, “oi, Lula”,
+   “oi, Lucas”, “oi, Luana”, “oi, ilumina”, “liga a luz”, “apaga a luz”, “oi, tudo bem”) +
+   ambiente opcional; UUIDs
    aleatórios `batch_id`/`session_id`/`install_id` (`install_id` persistente no aparelho, usado
    para limite de abuso e splits); versão do app, wake model/hash, modelo do aparelho/API Android,
    consentimento (versão/data) e métricas/hashes; chama o manifesto de **pseudonimizado, sem dados
@@ -55,14 +60,17 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    0035 §5.
 3. **Pronto (consentimento aceito).** Switch **Enviar só no Wi-Fi** (padrão ligado), cartão de
    introdução com **Começar sessão**. Selo *Pronto* no hub.
-4. **Sessão guiada (11 passos, ~30–45 s).** Se o pedido de `RECORD_AUDIO` for negado (ou a
+4. **Sessão guiada (19 passos, ~1–2 min).** Se o pedido de `RECORD_AUDIO` for negado (ou a
    permissão faltar), a página mostra feedback de erro com ação **Abrir ajustes** (não fica
    silenciosa).
-   - 3× “oi, Lume” perto (~30 cm) → 2× “oi, Lume” a ~1 m → 5 negativas (“lume”, “volume”,
-     “oi, Luma”, “oi, tudo bem”, “liga a luz”) → ambiente/TV de 3 s **opcional** (pode pular).
-     IDs canônicos do manifesto (ADR 0035 §6/§7): `p1_near`, `p2_near`, `p3_near` (`near`),
-     `p4_meter`, `p5_meter` (`one_meter`), `n1_lume`, `n2_volume`, `n3_luma`, `n4_tudobem`,
-     `n5_ligaluz` (`near`) e `ambient` (campo `ambient`, opcional).
+   - 3× “oi, Lume” perto (~30 cm) → 2× “oi, Lume” a ~1 m → 13 negativas hard-negative agrupadas
+     por família fonética (“lume”, “o lume”, “ei, lume”, “volume”, “o volume”, “oi, Luma”,
+     “oi, Lula”, “oi, Lucas”, “oi, Luana”, “oi, ilumina”, “liga a luz”, “apaga a luz”, “oi, tudo
+     bem”) → ambiente/TV de 3 s **opcional** (pode pular). IDs canônicos do manifesto (ADR 0035
+     §6/§7): `p1_near`, `p2_near`, `p3_near` (`near`), `p4_meter`, `p5_meter` (`one_meter`),
+     `n1_lume`, `n6_olume`, `n7_eilume`, `n2_volume`, `n8_ovolume`, `n3_luma`, `n9_lula`,
+     `n10_lucas`, `n11_luana`, `n12_ilumina`, `n5_ligaluz`, `n13_apagaluz`, `n4_tudobem` (`near`)
+     e `ambient` (campo `ambient`, opcional).
    - Cada clipe: instrução (heading), aviso “só a sua voz (18+)”, medidor de nível rotulado
      (`contentDescription` “Nível do microfone: N%”), **Gravar** / **Parar** (auto-stop 5 s frases,
      3,5 s ambiente; o timer para antes do limite e o PCM é truncado em `maxDurationMs * 16`
@@ -84,10 +92,10 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    no ambiente. Captura pelo mesmo `AudioCapture` (`AudioRecord` 16 kHz mono, fonte
    `VOICE_RECOGNITION`) da wake word; microfone só com a tela aberta, sem serviço em primeiro plano
    novo.
-6. **Revisão final.** Título com heading **Revisão da contribuição**; lista dos 10 clipes
+6. **Revisão final.** Título com heading **Revisão da contribuição**; lista dos 18 clipes
    obrigatórios (+ ambiente, se gravado), com **Ouvir**, **Regravar** (apaga e volta só ao passo
    daquele clipe; ao usar, retorna direto a esta revisão) e **Apagar** só no ambiente opcional; se
-   o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar contribuição** só habilita com os 10
+   o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar contribuição** só habilita com os 18
    obrigatórios e o ambiente resolvido (gravado ou pulado). **Descartar sessão** pede confirmação;
    durante a gravação, **Cancelar sessão** também.
 7. **Envio (primeiro plano apenas).** Antes da primeira tentativa o app gera e guarda no rascunho
@@ -97,7 +105,7 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    de forma preguiçosa (config BuildConfig, sem `google-services.json` obrigatório), o App Check é
    instalado (Play Integrity em release; Debug provider só em debug/emulador) e o Auth faz
    `signInAnonymously` sem UI de login. Fluxo: `prepareContribution` (`southamerica-east1`; payload
-   com IDs, `consent_version` v2, tamanho/SHA-256 do ZIP, token e `invite` opcional) → **PUT
+   com IDs, `consent_version` v3, tamanho/SHA-256 do ZIP, token e `invite` opcional) → **PUT
    OkHttp** do ZIP ≤ 8 MiB na URL V4 assinada (headers exatos: `Content-Type: application/zip`,
    `x-goog-if-generation-match: 0`, `x-goog-content-length-range: 0,8388608`; sem token Firebase;
    HTTPS; sem redirect/retry oculto; **HTTP 412 = já enviado**) → `completeContribution`
@@ -165,8 +173,8 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   envio, retry com mesmos IDs/token, `UPLOAD_INCOMPLETE` retentável, strings novas) e
   `VoiceContributionDeviceTest` (U-21 fluxo com rejeição/recibo copiável/exclusão; U-22 sem config
   ocultando linha/página; `@Full`, emulador API 37 com fakes; sem chaves/áudio reais).
-- Privacidade/Play: política **v1.4** (`docs/legal/privacy-policy.md` + `.html` regenerado),
-  consentimento v2 (`piloto-2026-12-28-v2`), matriz de Data Safety e passo manual do Play Console
+- Privacidade/Play: política **v1.5** (`docs/legal/privacy-policy.md` + `.html` regenerado),
+  consentimento v3 (`piloto-2026-12-28-v3`), matriz de Data Safety e passo manual do Play Console
   em `docs/play-store/README.md` e ADR 0035 §13. Firebase/Google LLC (Auth anônimo/UID, App
   Check/Play Integrity, Storage, Functions, Firestore, Logging) como subprocessador, região
   `southamerica-east1`/transferência internacional, UID pseudônimo/HMAC, logs de request sem
@@ -204,7 +212,7 @@ em [`crowdsourcing/prints/`](crowdsourcing/prints/).
 - Backend/ingestão Firebase no branch/PR do owner B (`tools/voice-pilot-firebase/`, head `ea3429f`),
   projeto `lume-android-assistant` (Blaze ativo): falta deploy/smoke real; `PRIVACY_FACTS.md`
   conferido; PR #104 (endpoint próprio) fechado como superado.
-- Play Console manual: publicar a política v1.4 no GitHub Pages, salvar URL/e-mail/site, Data
+- Play Console manual: publicar a política v1.5 no GitHub Pages, salvar URL/e-mail/site, Data
   Safety (matriz de `docs/play-store/README.md`), Play Integrity/App Check/faixa interna e SHA-256
   do Play App Signing; anotar no PR.
 - Validação em aparelho (A32) dos limiares locais, microfone real e fluxo completo via faixa

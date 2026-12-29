@@ -53,7 +53,7 @@ import kotlin.math.sin
 
 /**
  * U-21 (issue #75, ADR 0035): Configurações › Ajude a melhorar o "oi, lume" — opt-in desligado,
- * consentimento versionado, sessão guiada (5 "oi, lume" + 5 negativas, ambiente pulado), revisão,
+ * consentimento versionado, sessão guiada (5 "oi, lume" + 13 negativas, ambiente pulado), revisão,
  * envio anônimo (fake) e exclusão do lote pelo app. Sem áudio real/privado.
  */
 @Full
@@ -187,7 +187,7 @@ class VoiceContributionDeviceTest {
         compose.waitForIdle()
         assertTrue(vm.form.contribution.consentCurrent)
 
-        // Sessão guiada: 5 "oi, Lume" + 5 negativas; ambiente pulado.
+        // Sessão guiada: 5 "oi, Lume" + 13 negativas; ambiente pulado.
         compose.onNodeWithText(str(R.string.contribution_start)).performScrollTo().performClick()
         compose.waitForIdle()
         // Medidor de nível rotulado para leitor de tela.
@@ -204,7 +204,7 @@ class VoiceContributionDeviceTest {
         compose.onNodeWithText(str(R.string.contribution_reject_silent), substring = true).assertExists()
         assertEquals(0, vm.form.contribution.recorded.size)
         fake.pcm = FakeContributionBackend.sinePcm()
-        repeat(10) { index ->
+        repeat(18) { index ->
             waitText(str(R.string.contribution_record))
             compose.onNodeWithText(str(R.string.contribution_record)).performScrollTo().performClick()
             compose.waitForIdle()

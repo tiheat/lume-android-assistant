@@ -254,14 +254,14 @@ class VoiceContributionViewModelTest {
     }
 
     @Test
-    fun `sessao guiada tem 10 obrigatorios e ambiente opcional`() {
+    fun `sessao guiada tem 18 obrigatorios e ambiente opcional`() {
         val fake = FakeContributionBackend()
         val vm = viewModel(fake)
         acceptAndStart(vm)
         assertEquals("p1_near", vm.form.contribution.currentSpec?.id)
         completeRequired(vm, fake)
         assertEquals("ambient", vm.form.contribution.currentSpec?.id)
-        assertEquals(10, vm.form.contribution.recorded.size)
+        assertEquals(18, vm.form.contribution.recorded.size)
         assertTrue(vm.form.contribution.requiredDone)
         assertFalse(vm.form.contribution.ambientResolved)
         assertFalse(vm.form.contribution.canSend)
@@ -378,7 +378,7 @@ class VoiceContributionViewModelTest {
         vm.requestContributionSend()
         assertEquals(1, fake.uploadCalls)
         assertEquals(ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
-        assertTrue(vm.form.contribution.recorded.size >= 10)
+        assertTrue(vm.form.contribution.recorded.size >= 18)
         assertTrue(vm.form.contribution.receipts.isEmpty())
         assertEquals(LumeFeedbackKind.ERROR, vm.feedback[SettingsPage.CONTRIBUTE]?.kind)
         assertEquals("${R.string.contribution_error_network}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
@@ -422,13 +422,13 @@ class VoiceContributionViewModelTest {
         val vm = viewModel(fake)
         readyToSend(vm, fake)
         val before = vm.form.contribution.recorded
-        assertEquals(10, before.size)
+        assertEquals(18, before.size)
         assertTrue(vm.form.contribution.ambientSkipped)
 
         vm.retakeContributionClipById("p1_near")
         assertEquals(ContributionPhase.CAPTURE, vm.form.contribution.phase)
         assertEquals("p1_near", vm.form.contribution.currentSpec?.id)
-        assertEquals(9, vm.form.contribution.recorded.size)
+        assertEquals(17, vm.form.contribution.recorded.size)
         assertTrue(vm.form.contribution.ambientSkipped)
 
         recordCurrent(vm, fake)
@@ -436,7 +436,7 @@ class VoiceContributionViewModelTest {
         vm.useContributionClip()
         assertEquals("outros clipes e ambiente continuam", ContributionPhase.REVIEW_ALL, vm.form.contribution.phase)
         assertTrue(vm.form.contribution.canSend)
-        assertEquals(10, vm.form.contribution.recorded.size)
+        assertEquals(18, vm.form.contribution.recorded.size)
         assertTrue(vm.form.contribution.ambientSkipped)
         for (id in before.keys - "p1_near") assertEquals(before[id], vm.form.contribution.recorded[id])
         assertNotNull(vm.form.contribution.recorded["p1_near"])

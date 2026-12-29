@@ -129,7 +129,7 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(res2["rejected_anonymized"], 1)
         b3 = self.store.get("batches", bid)
         self.assertEqual(b3["state"], "rejected")
-        self.assertEqual(len(b3["clip_hashes"]), 10)
+        self.assertEqual(len(b3["clip_hashes"]), 18)
         self.assertIsNone(b3.get("manifest_sanitized"))
 
     def test_rejected_7d_removes_audio_indexes_hashes_and_anonymizes(self):
@@ -158,8 +158,8 @@ class RetentionTests(unittest.TestCase):
         self.assertIsNone(b2.get("manifest_sanitized"))
         for field in ("owner_hmac", "contributor_id", "install_key", "session_key", "device_model", "android_api"):
             self.assertIsNone(b2.get(field))
-        # SHA dos 10 clipes indexados a partir do manifesto do ZIP
-        self.assertEqual(len(b2["clip_hashes"]), 10)
+        # SHA dos 18 clipes indexados a partir do manifesto do ZIP
+        self.assertEqual(len(b2["clip_hashes"]), 18)
         for h in b2["clip_hashes"]:
             self.assertEqual(self.store.get("clip_hashes", h)["batch_id"], bid)
 

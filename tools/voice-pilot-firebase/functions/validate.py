@@ -28,7 +28,7 @@ MAX_ZIP_BYTES = 8 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 40 * 1024 * 1024
 MAX_WAV_BYTES = 1_500_000
 MAX_MANIFEST_BYTES = 64 * 1024
-MAX_ENTRIES = 12
+MAX_ENTRIES = 20
 MAX_COMPRESSION_RATIO = 50.0
 
 SAMPLE_RATE_HZ = 16000
@@ -39,7 +39,7 @@ FRAME_MS = 20
 VAD_FRAME_SAMPLES = SAMPLE_RATE_HZ * FRAME_MS // 1000  # 320
 CLIP_SAMPLE = 32112  # 0.98 * 32767, igual ao ContributionAnalyzer do app
 
-CONSENT_VERSION = "piloto-2026-12-28-v2"
+CONSENT_VERSION = "piloto-2026-12-28-v3"
 ACCEPTED_CONSENT_VERSIONS = frozenset({CONSENT_VERSION})
 ACCEPTED_LICENSES = frozenset({"CC0-1.0"})
 ACCEPTED_RAW_AUDIO = frozenset({"private"})
@@ -66,7 +66,8 @@ TOL_CLIPPED_RATIO = 0.0001
 TOL_VAD_MS = 100.0
 
 # Roteiro fixo (ADR 0035 §6), idêntico ao ContributionScript do app:
-# 3 positivos perto, 2 a ~1 m, 5 negativas e ambiente opcional no campo top-level.
+# 5 positivos (3 perto, 2 a ~1 m), 13 negativas hard-negative agrupadas por família
+# fonética e ambiente opcional no campo top-level.
 CLIP_SPECS: tuple[dict[str, str], ...] = (
     {"id": "p1_near", "kind": "positive", "phrase_id": "oi_lume", "condition": "near"},
     {"id": "p2_near", "kind": "positive", "phrase_id": "oi_lume", "condition": "near"},
@@ -74,10 +75,18 @@ CLIP_SPECS: tuple[dict[str, str], ...] = (
     {"id": "p4_meter", "kind": "positive", "phrase_id": "oi_lume", "condition": "one_meter"},
     {"id": "p5_meter", "kind": "positive", "phrase_id": "oi_lume", "condition": "one_meter"},
     {"id": "n1_lume", "kind": "negative", "phrase_id": "lume", "condition": "near"},
+    {"id": "n6_olume", "kind": "negative", "phrase_id": "o_lume", "condition": "near"},
+    {"id": "n7_eilume", "kind": "negative", "phrase_id": "ei_lume", "condition": "near"},
     {"id": "n2_volume", "kind": "negative", "phrase_id": "volume", "condition": "near"},
+    {"id": "n8_ovolume", "kind": "negative", "phrase_id": "o_volume", "condition": "near"},
     {"id": "n3_luma", "kind": "negative", "phrase_id": "oi_luma", "condition": "near"},
-    {"id": "n4_tudobem", "kind": "negative", "phrase_id": "oi_tudo_bem", "condition": "near"},
+    {"id": "n9_lula", "kind": "negative", "phrase_id": "oi_lula", "condition": "near"},
+    {"id": "n10_lucas", "kind": "negative", "phrase_id": "oi_lucas", "condition": "near"},
+    {"id": "n11_luana", "kind": "negative", "phrase_id": "oi_luana", "condition": "near"},
+    {"id": "n12_ilumina", "kind": "negative", "phrase_id": "oi_ilumina", "condition": "near"},
     {"id": "n5_ligaluz", "kind": "negative", "phrase_id": "liga_a_luz", "condition": "near"},
+    {"id": "n13_apagaluz", "kind": "negative", "phrase_id": "apaga_a_luz", "condition": "near"},
+    {"id": "n4_tudobem", "kind": "negative", "phrase_id": "oi_tudo_bem", "condition": "near"},
 )
 AMBIENT_SPEC: dict[str, str] = {
     "id": "ambient",
@@ -91,10 +100,18 @@ ALL_SPECS = CLIP_SPECS + (AMBIENT_SPEC,)
 PHRASE_TEXT = {
     "oi_lume": "oi lume",
     "lume": "lume",
+    "o_lume": "o lume",
+    "ei_lume": "ei lume",
     "volume": "volume",
+    "o_volume": "o volume",
     "oi_luma": "oi luma",
-    "oi_tudo_bem": "oi tudo bem",
+    "oi_lula": "oi lula",
+    "oi_lucas": "oi lucas",
+    "oi_luana": "oi luana",
+    "oi_ilumina": "oi ilumina",
     "liga_a_luz": "liga a luz",
+    "apaga_a_luz": "apaga a luz",
+    "oi_tudo_bem": "oi tudo bem",
 }
 
 _MANIFEST_KEYS = frozenset(

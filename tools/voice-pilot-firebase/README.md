@@ -4,7 +4,7 @@ Backend Firebase do piloto de crowdsourcing de voz **"oi, lume"**: projeto Fireb
 **`lume-android-assistant`** (plano **Blaze ativo**), com Cloud **Storage** privado, **Auth
 anônimo**, **App Check/Play Integrity**, **Firestore**, **Cloud Functions 2nd gen (Python 3.12)**
 e **Cloud Scheduler**, em **`southamerica-east1`**.
-Design aprovado com ajustes em `DESIGN.md`; fatos de privacidade para a política v1.4/Data Safety
+Design aprovado com ajustes em `DESIGN.md`; fatos de privacidade para a política v1.5/Data Safety
 em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.**
 
 ## 1. O que existe neste diretório
@@ -12,13 +12,13 @@ em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.
 | Arquivo | Papel |
 | --- | --- |
 | `DESIGN.md` | design/contrato/ajustes P1–P3 do parecer de arquitetura |
-| `PRIVACY_FACTS.md` | fatos exatos para owner A redigir política v1.4/`.html`, consentimento e Data Safety |
+| `PRIVACY_FACTS.md` | fatos exatos para owner A redigir política v1.5/`.html`, consentimento e Data Safety |
 | `firestore.rules`, `storage.rules` | `allow read, write: if false` (cliente nunca acessa direto) |
 | `firebase.json` | deploy das Functions Python 3.12 + rules/índices + emuladores |
 | `lifecycle.json` | GCS lifecycle `incoming/` 1 dia e `rejected/` 7 dias (fallback) |
 | `functions/main.py` | callables `prepareContribution`/`completeContribution`/`deleteContribution` (App Check enforced) e `runRetention` (`scheduler_fn.on_schedule`, horário, privado) |
 | `functions/core.py` | regras stdlib (contrato, retenção, reconciliação, snapshot/export/withdraw/moderação) |
-| `functions/validate.py` | validador portado do PR #104 (ZIP/manifesto/WAV/VAD/hashes; consent v2) |
+| `functions/validate.py` | validador portado do PR #104 (ZIP/manifesto/WAV/VAD/hashes; consent v3, 5 positivos + 13 hard negatives) |
 | `functions/adapters.py` | adaptadores reais Firestore/Storage/Auth Admin/Secret Manager |
 | `functions/requirements.txt` | dependências fixadas |
 | `admin.py` | CLI local de moderação, snapshot, export (omite áudio após fim+90d), retenção manual (`prune-local` por prazos do piloto) e retirada LGPD |
@@ -118,7 +118,7 @@ O script (idempotente; não imprime segredos) faz:
    (ajustável por `FB_TOOLS_VERSION`; versões novas exigem JDK 25). O Cloud Scheduler horário
    `runRetention` é criado pelo `scheduler_fn.on_schedule` (sem HTTP público/OIDC manual);
 10. roda `scripts/init_config.py` criando `config/pilot` com `enabled=false`, `global_cap=200`,
-    `accepted_consent_versions=["piloto-2026-12-28-v2"]`, `pilot_started_at` UTC atual e
+    `accepted_consent_versions=["piloto-2026-12-28-v3"]`, `pilot_started_at` UTC atual e
     `pilot_ended_at=null`.
 
 Depois do deploy:
@@ -246,7 +246,7 @@ scripts/test-emulator.sh                                     # rules no Emulator
 - **Offline (stdlib, sem Firebase/segredo):** `test_validate.py` (porte do #104 + vetor golden
   fixo WAV/PCM/stats/VAD, zip bomb/traversal/symlink, tolerâncias, manifest exato do app),
   `test_core.py` (prepare/complete/delete, headers V4/`if-generation-match`/range, geração fixada,
-  `412`/`sha_mismatch` retentável, duplicata por zip/clip, consent v2, IDs HMAC, rate limit UID/IP/
+  `412`/`sha_mismatch` retentável, duplicata por zip/clip, consent v3, IDs HMAC, rate limit UID/IP/
   teto global/convite/kill switch, minimização sem IDs crus/device/accepted_at), `test_retention.py`
   (24h/7d/30d/90d/2a com relógio injetado, auto-fim 180d, Auth/HMAC `uid:` em +90d, reconciliação
   de órfãos/URL tardia, contadores/tombstones), `test_admin.py` (moderação, snapshot sanitizado/
@@ -279,7 +279,7 @@ scripts/test-emulator.sh                                     # rules no Emulator
   Data Access audit logs; Sentry continua sem áudio. Prazos internos do Google (ex.: audit logs
   administrativos 400 dias) estão em `PRIVACY_FACTS.md` §6 com fontes.
 - **Pendências/fora deste branch:** deploy real, smoke com Play Integrity/faixa interna, revisão
-  jurídica/política v1.4+`.html`/Data Safety (fatos em `PRIVACY_FACTS.md`), atualização de
+  jurídica/política v1.5+`.html`/Data Safety (fatos em `PRIVACY_FACTS.md`), atualização de
   ADR 0035/`docs/decisions/README.md`/`tools/wakeword/DATA_SOURCES.md`/Play README e das
   mudanças do app/PR #103 (já em andamento no branch do app). O PR #104 e o branch
   `openchamber/crowdsourcing-75-backend` permanecem apenas como referência histórica.

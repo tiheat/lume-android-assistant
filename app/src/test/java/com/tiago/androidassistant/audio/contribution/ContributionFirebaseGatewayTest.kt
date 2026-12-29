@@ -103,7 +103,7 @@ class ContributionFirebaseGatewayTest {
         assertEquals(BATCH_ID, payload["batch_id"])
         assertEquals(SESSION_ID, payload["session_id"])
         assertEquals(INSTALL_ID, payload["install_id"])
-        assertEquals("piloto-2026-12-28-v2", payload["consent_version"])
+        assertEquals("piloto-2026-12-28-v3", payload["consent_version"])
         assertEquals(batch.zip.size, payload["zip_size"])
         assertEquals(FirebaseContributionGateway.sha256Hex(batch.zip), payload["zip_sha256"])
         assertEquals(TOKEN, payload["delete_token"])
