@@ -238,7 +238,10 @@ necessários e com preview.
    permissão — mostrar feedback de erro com **Abrir ajustes**; não pedir outras permissões);
    verificar espaço livre mínimo (ex.: 20 MB) e microfone disponível; aviso "grave em lugar
    silencioso, só a sua voz; sem terceiros falando".
-4. **Sessão guiada (~1–2 min):** uma tela por clipe, com a frase/condição em destaque
+4. **Sessão guiada (~1–2 min)** — **design em validação** (`pendente`, aprovação do usuário):
+   durante gravar/revisar/enviar a página entra em modo foco (só o passo atual), o progresso aparece
+   também ao ouvir o clipe e o recibo mostra a data local; jornada, prints e perguntas em
+   [`../design/crowdsourcing.md`](../design/crowdsourcing.md#jornada-de-gravação-proposta-para-validação-do-usuário): uma tela por clipe, com a frase/condição em destaque
    ("Diga: **oi, Lume** — perto do celular, ~30 cm"), contador (1/18), medidor de nível em tempo
    real, parada automática (frase até 5 s; ambiente 3 s) ou botão parar. O auto-stop agenda ticks
    limitados ao tempo restante (nunca passa de `maxDurationMs`) e o PCM é truncado em
