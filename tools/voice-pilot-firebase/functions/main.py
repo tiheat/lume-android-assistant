@@ -98,6 +98,11 @@ def _init_firebase() -> None:
         firebase_admin.initialize_app()
 
 
+# O SDK dos callables valida Auth/App Check antes de chamar o handler; o app
+# default precisa existir já no import (não só no primeiro _store()).
+_init_firebase()
+
+
 def _store() -> FirestoreStore:
     if "store" not in _state:
         _init_firebase()
