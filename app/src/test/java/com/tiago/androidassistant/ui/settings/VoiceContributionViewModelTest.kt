@@ -41,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -367,6 +368,126 @@ class VoiceContributionViewModelTest {
         assertEquals(1, fake.state.receipts.size)
         assertEquals(LumeFeedbackKind.SUCCESS, vm.feedback[SettingsPage.CONTRIBUTE]?.kind)
         assertEquals("${R.string.contribution_sent_ok}", vm.feedback[SettingsPage.CONTRIBUTE]?.summary)
+        // Recibo novo em destaque no topo; o histórico fica sem duplicar.
+        assertEquals("batch-servidor", vm.form.contribution.highlightedReceiptId)
+        assertEquals("batch-servidor", vm.form.contribution.highlightedReceipt?.batchId)
+        assertTrue(vm.form.contribution.historyReceipts.isEmpty())
+    }
+
+    @Test
+    fun `recibo novo fica destacado ate iniciar nova sessao e o historico mantem os antigos`() {
+        val old = ContributionReceipt("batch-antigo", "tok-antigo", "2026-12-20T10:00:00Z")
+        val fake = FakeContributionBackend(
+            ContributionPreferencesState(
+                optIn = true,
+                consentVersion = ContributionPolicy.CONSENT_VERSION,
+                consentAcceptedAt = "2026-12-26T18:00:00Z",
+                installId = "install-1",
+                receipts = listOf(old),
+            ),
+        )
+        val vm = viewModel(fake)
+        assertEquals(listOf(old), vm.form.contribution.historyReceipts)
+        assertNull(vm.form.contribution.highlightedReceipt)
+        readyToSend(vm, fake)
+        vm.requestContributionSend()
+
+        assertEquals(2, vm.form.contribution.receipts.size)
+        assertEquals("batch-servidor", vm.form.contribution.highlightedReceipt?.batchId)
+        assertEquals(listOf(old), vm.form.contribution.historyReceipts)
+
+        // Nova sessão tira o destaque e o recibo novo entra no histórico (sem desaparecer).
+        vm.startContributionSession()
+        assertNull(vm.form.contribution.highlightedReceipt)
+        assertEquals(listOf(old, vm.form.contribution.receipts.last()), vm.form.contribution.historyReceipts)
+
+        // Recarregar/navegar: o estado local não destaca ninguém, mas todos os recibos estão no histórico.
+        val reloaded = viewModel(
+            FakeContributionBackend(
+                ContributionPreferencesState(
+                    optIn = true,
+                    consentVersion = ContributionPolicy.CONSENT_VERSION,
+                    consentAcceptedAt = "2026-12-26T18:00:00Z",
+                    installId = "install-1",
+                    receipts = listOf(old, ContributionReceipt("batch-novo", "tok-novo", "2026-12-26T18:00:00Z")),
+                ),
+            ),
+        )
+        assertNull(reloaded.form.contribution.highlightedReceipt)
+        assertEquals(listOf("batch-antigo", "batch-novo"), reloaded.form.contribution.historyReceipts.map { it.batchId })
+    }
+
+    @Test
+    fun `apagar o recibo destacado limpa o destaque e preserva o historico`() {
+        val old = ContributionReceipt("batch-antigo", "tok-antigo", "2026-12-20T10:00:00Z")
+        val fake = FakeContributionBackend(
+            ContributionPreferencesState(
+                optIn = true,
+                consentVersion = ContributionPolicy.CONSENT_VERSION,
+                consentAcceptedAt = "2026-12-26T18:00:00Z",
+                installId = "install-1",
+                receipts = listOf(old),
+            ),
+        )
+        val vm = viewModel(fake)
+        readyToSend(vm, fake)
+        vm.requestContributionSend()
+        val newReceipt = vm.form.contribution.highlightedReceipt!!
+        vm.requestDeleteContributionReceipt(newReceipt)
+        vm.confirmDeleteContributionReceipt()
+        assertNull(vm.form.contribution.highlightedReceipt)
+        assertNull(vm.form.contribution.highlightedReceiptId)
+        assertEquals(listOf(old), vm.form.contribution.receipts)
+        assertEquals(listOf(old), vm.form.contribution.historyReceipts)
+    }
+
+    @Test
+    fun `progresso da sessao acompanha os clipes gravados e o ambiente nao muda a contagem`() {
+        val fake = FakeContributionBackend()
+        val vm = viewModel(fake)
+        val state = vm.form.contribution
+        assertEquals(0f, state.sessionProgress, 0.0001f)
+        assertEquals(0, state.sessionProgressPercent)
+        acceptAndStart(vm)
+        assertEquals(0, state.requiredRecordedCount)
+        assertEquals(0, state.sessionProgressPercent)
+
+        recordCurrent(vm, fake)
+        assertEquals(ContributionPhase.REVIEW_CLIP, state.phase)
+        // Clipe pendente conta como feito no progresso (1 de 18 = 5%), mas ainda não está em recorded.
+        assertEquals(0, state.requiredRecordedCount)
+        assertEquals(1f / 18f, state.sessionProgress, 0.0001f)
+        assertEquals(5, state.sessionProgressPercent)
+        vm.useContributionClip()
+        assertEquals(1, state.requiredRecordedCount)
+        assertEquals(5, state.sessionProgressPercent)
+
+        vm.startContributionSession()
+        assertEquals(0, state.sessionProgressPercent)
+        completeRequired(vm, fake)
+        // 18 clipes obrigatórios concluídos (100%), mesmo no passo do ambiente opcional.
+        assertEquals(18, state.requiredRecordedCount)
+        assertEquals(1f, state.sessionProgress, 0.0001f)
+        assertEquals(100, state.sessionProgressPercent)
+        recordCurrent(vm, fake, ambient = true)
+        assertEquals(ContributionPhase.REVIEW_CLIP, state.phase)
+        assertEquals(100, state.sessionProgressPercent)
+        vm.useContributionClip()
+        assertEquals(ContributionPhase.REVIEW_ALL, state.phase)
+        assertEquals(100, state.sessionProgressPercent)
+
+        // Regravar um clipe já usado reduz o progresso enquanto ele não é usado de novo.
+        vm.retakeContributionClipById("p1_near")
+        assertEquals(17, state.requiredRecordedCount)
+        assertEquals(17f / 18f, state.sessionProgress, 0.0001f)
+        assertEquals(94, state.sessionProgressPercent)
+        recordCurrent(vm, fake)
+        assertEquals(17, state.requiredRecordedCount)
+        assertEquals(100, state.sessionProgressPercent)
+        vm.useContributionClip()
+        assertEquals(ContributionPhase.REVIEW_ALL, state.phase)
+        assertEquals(18, state.requiredRecordedCount)
+        assertEquals(100, state.sessionProgressPercent)
     }
 
     @Test

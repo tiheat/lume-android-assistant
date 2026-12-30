@@ -10,7 +10,9 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,16 +35,20 @@ import com.tiago.androidassistant.audio.contribution.ContributionClipSpec
 import com.tiago.androidassistant.audio.contribution.ContributionPolicy
 import com.tiago.androidassistant.audio.contribution.ContributionReceipt
 import com.tiago.androidassistant.audio.contribution.ContributionScript
+import com.tiago.androidassistant.audio.contribution.RecordedClip
 import com.tiago.androidassistant.ui.designsystem.AppTheme
+import com.tiago.androidassistant.ui.designsystem.LumeBadge
 import com.tiago.androidassistant.ui.designsystem.LumeButton
 import com.tiago.androidassistant.ui.designsystem.LumeButtonVariant
 import com.tiago.androidassistant.ui.designsystem.LumeCard
 import com.tiago.androidassistant.ui.designsystem.LumeConfirmDialog
 import com.tiago.androidassistant.ui.designsystem.LumeDivider
+import com.tiago.androidassistant.ui.designsystem.LumeIconTile
 import com.tiago.androidassistant.ui.designsystem.LumeIcons
 import com.tiago.androidassistant.ui.designsystem.LumeNotice
 import com.tiago.androidassistant.ui.designsystem.LumeProgressBar
 import com.tiago.androidassistant.ui.designsystem.LumeRichText
+import com.tiago.androidassistant.ui.designsystem.LumeSectionLabel
 import com.tiago.androidassistant.ui.designsystem.LumeSettingsSection
 import com.tiago.androidassistant.ui.designsystem.LumeSwitchRow
 import com.tiago.androidassistant.ui.designsystem.LumeText
@@ -73,6 +79,7 @@ fun VoiceContributionPage(
     val inSession = state.optIn && state.consentCurrent && state.phase != ContributionPhase.IDLE
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.section)) {
         if (!inSession) {
+            state.highlightedReceipt?.let { receipt -> NewReceiptCard(receipt, vm) }
             OptInCard(state, vm)
         }
 
@@ -96,7 +103,7 @@ fun VoiceContributionPage(
             }
         }
 
-        if (!inSession && state.receipts.isNotEmpty()) {
+        if (!inSession && state.historyReceipts.isNotEmpty()) {
             Receipts(state, vm)
         }
     }
@@ -231,18 +238,67 @@ private fun SessionIntro(state: ContributionFormState, vm: SettingsViewModel) {
     }
 }
 
-/** "Clipe N de 18" (ou "Ambiente (opcional)"): o mesmo rótulo ao gravar e ao revisar o clipe. */
+/**
+ * "Clipe N de 18" (ou "Ambiente (opcional)") + barra de progresso da sessão: o mesmo rótulo ao
+ * gravar e ao revisar o clipe; o percentual fica visível e no `contentDescription` da barra.
+ */
 @Composable
 private fun StepProgress(spec: ContributionClipSpec, state: ContributionFormState) {
-    LumeText(
-        stringResource(
-            if (spec.optional) R.string.contribution_step_progress_optional else R.string.contribution_step_progress,
-            state.stepIndex + 1,
-            ContributionScript.required.size,
-        ),
-        AppTheme.typography.labelMedium,
-        color = AppTheme.colors.muted,
-    )
+    val percent = state.sessionProgressPercent
+    val progressDescription = stringResource(R.string.contribution_session_progress_cd, percent)
+    Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LumeText(
+                stringResource(
+                    if (spec.optional) R.string.contribution_step_progress_optional else R.string.contribution_step_progress,
+                    state.stepIndex + 1,
+                    ContributionScript.required.size,
+                ),
+                AppTheme.typography.labelMedium,
+                color = AppTheme.colors.muted,
+                modifier = Modifier.weight(1f),
+            )
+            LumeText(
+                stringResource(R.string.contribution_progress_percent, percent),
+                AppTheme.typography.labelMedium,
+                color = AppTheme.colors.muted,
+            )
+        }
+        LumeProgressBar(
+            progress = state.sessionProgress,
+            modifier = Modifier.semantics { contentDescription = progressDescription },
+        )
+    }
+}
+
+/** Progresso geral da sessão na revisão final e no envio (18 clipes obrigatórios). */
+@Composable
+private fun SessionProgressSummary(state: ContributionFormState) {
+    val percent = state.sessionProgressPercent
+    val progressDescription = stringResource(R.string.contribution_session_progress_cd, percent)
+    Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LumeText(
+                stringResource(
+                    R.string.contribution_session_progress_count,
+                    state.requiredRecordedCount,
+                    ContributionScript.required.size,
+                ),
+                AppTheme.typography.labelMedium,
+                color = AppTheme.colors.muted,
+                modifier = Modifier.weight(1f),
+            )
+            LumeText(
+                stringResource(R.string.contribution_progress_percent, percent),
+                AppTheme.typography.labelMedium,
+                color = AppTheme.colors.muted,
+            )
+        }
+        LumeProgressBar(
+            progress = state.sessionProgress,
+            modifier = Modifier.semantics { contentDescription = progressDescription },
+        )
+    }
 }
 
 @Composable
@@ -361,43 +417,10 @@ private fun ReviewAll(state: ContributionFormState, vm: SettingsViewModel) {
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
             LumeText(stringResource(R.string.contribution_review_title), AppTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            SessionProgressSummary(state)
             LumeText(stringResource(R.string.contribution_review_hint), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
-            val items = ContributionScript.steps.mapNotNull { spec -> state.recorded[spec.id] }
-            items.forEachIndexed { index, clip ->
-                if (index > 0) LumeDivider()
-                val id = clip.spec.id
-                val playing = state.playingId == id
-                Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            LumeText(clipLabel(clip.spec), AppTheme.typography.bodyMedium, color = AppTheme.colors.onBackground)
-                            LumeText(
-                                stringResource(R.string.contribution_clip_ready, secondsOf(clip.stats.durationMs)),
-                                AppTheme.typography.bodySmall,
-                                color = AppTheme.colors.muted,
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                        LumeTextAction(
-                            stringResource(if (playing) R.string.contribution_stop_listening else R.string.contribution_listen),
-                            { vm.playContributionClip(id) },
-                        )
-                        LumeTextAction(stringResource(R.string.contribution_retake), { vm.retakeContributionClipById(id) })
-                        if (clip.spec.optional) {
-                            LumeTextAction(stringResource(R.string.contribution_delete), vm::skipContributionAmbient, color = AppTheme.colors.error)
-                        }
-                    }
-                }
-            }
-            if (state.ambientSkipped) {
-                LumeDivider()
-                LumeText(stringResource(R.string.contribution_ambient_skipped), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
-                LumeTextAction(
-                    stringResource(R.string.contribution_add_ambient),
-                    { vm.retakeContributionClipById(ContributionScript.ambient.id) },
-                )
-            }
+            ContributionReviewLayout.sections.forEach { section -> ReviewSection(section, state, vm) }
+            LumeDivider()
             LumeButton(
                 stringResource(R.string.contribution_send),
                 vm::requestContributionSend,
@@ -410,6 +433,111 @@ private fun ReviewAll(state: ContributionFormState, vm: SettingsViewModel) {
     }
 }
 
+/** Grupo da revisão final: positivos (perto / ~1 m), negativas por família e ambiente opcional. */
+@Composable
+private fun ReviewSection(section: ContributionReviewSection, state: ContributionFormState, vm: SettingsViewModel) {
+    when (section.key) {
+        ContributionReviewSectionKey.POSITIVE_NEAR -> {
+            LumeDivider()
+            ReviewGroup(stringResource(R.string.contribution_review_group_positive_near), section.items, state, vm)
+        }
+        ContributionReviewSectionKey.POSITIVE_ONE_METER -> {
+            LumeDivider()
+            ReviewGroup(stringResource(R.string.contribution_review_group_positive_meter), section.items, state, vm)
+        }
+        ContributionReviewSectionKey.NEGATIVES -> {
+            LumeDivider()
+            LumeSectionLabel(stringResource(R.string.contribution_review_group_negatives))
+            Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
+                section.families.forEach { family ->
+                    Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
+                        LumeText(
+                            reviewFamilyTitle(family.family),
+                            AppTheme.typography.labelMedium,
+                            color = AppTheme.colors.muted,
+                        )
+                        family.items.forEachIndexed { index, item ->
+                            if (index > 0) LumeDivider()
+                            ReviewItem(item, state, vm)
+                        }
+                    }
+                }
+            }
+        }
+        ContributionReviewSectionKey.AMBIENT -> {
+            LumeDivider()
+            LumeSectionLabel(stringResource(R.string.contribution_review_group_ambient))
+            val item = section.items.firstOrNull() ?: return
+            val clip = state.recorded[item.spec.id]
+            if (clip != null) {
+                ReviewItem(item, state, vm, clip = clip)
+            } else if (state.ambientSkipped) {
+                LumeText(stringResource(R.string.contribution_ambient_skipped), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
+                LumeTextAction(
+                    stringResource(R.string.contribution_add_ambient),
+                    { vm.retakeContributionClipById(item.spec.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewGroup(title: String, items: List<ContributionReviewItem>, state: ContributionFormState, vm: SettingsViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
+        LumeSectionLabel(title)
+        items.forEachIndexed { index, item ->
+            if (index > 0) LumeDivider()
+            ReviewItem(item, state, vm)
+        }
+    }
+}
+
+@Composable
+private fun ReviewItem(item: ContributionReviewItem, state: ContributionFormState, vm: SettingsViewModel, clip: RecordedClip? = null) {
+    val recorded = clip ?: state.recorded[item.spec.id] ?: return
+    val id = recorded.spec.id
+    val playing = state.playingId == id
+    Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
+        LumeText(
+            if (item.number != null) {
+                stringResource(R.string.contribution_review_clip_item, item.number, clipLabel(recorded.spec))
+            } else {
+                clipLabel(recorded.spec)
+            },
+            AppTheme.typography.bodyMedium,
+            color = AppTheme.colors.onBackground,
+        )
+        LumeText(
+            stringResource(R.string.contribution_clip_ready, secondsOf(recorded.stats.durationMs)),
+            AppTheme.typography.bodySmall,
+            color = AppTheme.colors.muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            LumeTextAction(
+                stringResource(if (playing) R.string.contribution_stop_listening else R.string.contribution_listen),
+                { vm.playContributionClip(id) },
+            )
+            LumeTextAction(stringResource(R.string.contribution_retake), { vm.retakeContributionClipById(id) })
+            if (recorded.spec.optional) {
+                LumeTextAction(stringResource(R.string.contribution_delete), vm::skipContributionAmbient, color = AppTheme.colors.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun reviewFamilyTitle(family: ContributionReviewFamily): String = stringResource(
+    when (family) {
+        ContributionReviewFamily.LUME -> R.string.contribution_review_family_lume
+        ContributionReviewFamily.VOLUME -> R.string.contribution_review_family_volume
+        ContributionReviewFamily.NAMES -> R.string.contribution_review_family_names
+        ContributionReviewFamily.ILUMINA -> R.string.contribution_review_family_ilumina
+        ContributionReviewFamily.LUZ -> R.string.contribution_review_family_luz
+        ContributionReviewFamily.TUDO_BEM -> R.string.contribution_review_family_tudo_bem
+    },
+)
+
 @Composable
 private fun Uploading(state: ContributionFormState, vm: SettingsViewModel) {
     val percent = (state.uploadProgress * 100).toInt().coerceIn(0, 100)
@@ -421,6 +549,7 @@ private fun Uploading(state: ContributionFormState, vm: SettingsViewModel) {
                 AppTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() },
             )
+            SessionProgressSummary(state)
             LumeProgressBar(
                 progress = state.uploadProgress,
                 modifier = Modifier.semantics { contentDescription = progressDescription },
@@ -441,12 +570,43 @@ private fun Uploading(state: ContributionFormState, vm: SettingsViewModel) {
     }
 }
 
+/** Recibo recém-enviado em destaque no topo da página, com foco visual (cartão selecionado). */
+@Composable
+private fun NewReceiptCard(receipt: ContributionReceipt, vm: SettingsViewModel) {
+    LumeCard(selected = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
+            Row(verticalAlignment = Alignment.Top) {
+                LumeIconTile(LumeIcons.Check, LumeTone.SUCCESS)
+                Spacer(Modifier.width(AppTheme.spacing.sm))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xxs)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LumeText(
+                            stringResource(R.string.contribution_new_receipt_title),
+                            AppTheme.typography.titleMedium,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() },
+                        )
+                        LumeBadge(stringResource(R.string.contribution_new_receipt_badge), LumeTone.SUCCESS, dot = true)
+                    }
+                    LumeText(
+                        stringResource(R.string.contribution_new_receipt_body),
+                        AppTheme.typography.bodySmall,
+                        color = AppTheme.colors.muted,
+                    )
+                }
+            }
+            ReceiptRow(receipt, onDelete = { vm.requestDeleteContributionReceipt(receipt) })
+        }
+    }
+}
+
 @Composable
 private fun Receipts(state: ContributionFormState, vm: SettingsViewModel) {
     LumeSettingsSection(stringResource(R.string.contribution_receipts_title)) {
         LumeCard {
             Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
-                state.receipts.reversed().forEachIndexed { index, receipt ->
+                state.historyReceipts.reversed().forEachIndexed { index, receipt ->
                     if (index > 0) LumeDivider()
                     ReceiptRow(receipt, onDelete = { vm.requestDeleteContributionReceipt(receipt) })
                 }

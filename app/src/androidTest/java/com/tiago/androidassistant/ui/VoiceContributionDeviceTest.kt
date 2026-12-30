@@ -190,6 +190,9 @@ class VoiceContributionDeviceTest {
         // Sessão guiada: 5 "oi, Lume" + 13 negativas; ambiente pulado.
         compose.onNodeWithText(str(R.string.contribution_start)).performScrollTo().performClick()
         compose.waitForIdle()
+        // Barra de progresso e contador da sessão (acessíveis).
+        compose.onNodeWithText(str(R.string.contribution_step_progress, 1, 18)).assertExists()
+        compose.onNodeWithContentDescription(str(R.string.contribution_session_progress_cd, 0)).assertExists()
         // Medidor de nível rotulado para leitor de tela.
         compose.onNodeWithContentDescription(str(R.string.contribution_level_cd, 0)).assertExists()
         // Um clipe rejeitado (silêncio) é anunciado como região viva/heading e não avança.
@@ -216,9 +219,32 @@ class VoiceContributionDeviceTest {
             compose.waitForIdle()
             assertEquals(index + 1, vm.form.contribution.recorded.size)
         }
+        // No passo do ambiente opcional o progresso dos 18 clipes já está em 100%.
+        compose.onNodeWithText(str(R.string.contribution_step_progress_optional)).performScrollTo().assertExists()
+        compose.onNodeWithContentDescription(str(R.string.contribution_session_progress_cd, 100)).assertExists()
         compose.onNodeWithText(str(R.string.contribution_skip_ambient)).performScrollTo().performClick()
         compose.waitForIdle()
         assertTrue(vm.form.contribution.canSend)
+
+        // Revisão agrupada e numerada: clipes 1–18 por tipo; ambiente opcional separado.
+        waitText(str(R.string.contribution_review_title))
+        compose.onNodeWithContentDescription(str(R.string.contribution_session_progress_cd, 100)).assertExists()
+        compose.onNodeWithText(str(R.string.contribution_review_group_positive_near), substring = true, ignoreCase = true)
+            .performScrollTo()
+            .assertExists()
+        compose.onNodeWithText(str(R.string.contribution_review_group_positive_meter), substring = true, ignoreCase = true)
+            .performScrollTo()
+            .assertExists()
+        compose.onNodeWithText(
+            str(R.string.contribution_review_clip_item, 1, str(R.string.contribution_clip_positive_near)),
+        ).performScrollTo().assertExists()
+        compose.onNodeWithText(str(R.string.contribution_review_group_negatives), substring = true, ignoreCase = true)
+            .performScrollTo()
+            .assertExists()
+        compose.onNodeWithText(str(R.string.contribution_review_group_ambient), substring = true, ignoreCase = true)
+            .performScrollTo()
+            .assertExists()
+        compose.onNodeWithText(str(R.string.contribution_ambient_skipped)).performScrollTo().assertExists()
 
         // Revisão: envia e recebe recibo com o batch_id completo; nada em background.
         compose.onNodeWithText(str(R.string.contribution_send)).performScrollTo().performClick()
@@ -228,7 +254,14 @@ class VoiceContributionDeviceTest {
         assertEquals(1, vm.form.contribution.receipts.size)
         assertTrue(vm.form.contribution.recorded.isEmpty())
         val fullBatchId = "6f1c2b7e-2a1d-4c55-9f3a-0b6f6f0e1a2b"
+        // Recibo novo destacado no topo; sem duplicar no histórico.
+        waitText(str(R.string.contribution_new_receipt_title))
+        compose.onNodeWithText(str(R.string.contribution_new_receipt_badge)).assertExists()
         compose.onNodeWithText(str(R.string.contribution_receipt_id, fullBatchId)).performScrollTo().assertExists()
+        assertTrue(
+            compose.onAllNodes(androidx.compose.ui.test.hasText(str(R.string.contribution_receipts_title)))
+                .fetchSemanticsNodes().isEmpty(),
+        )
         compose.onNodeWithText(str(R.string.contribution_copy_id)).performScrollTo().performClick()
         compose.waitForIdle()
         val clipboard = targetContext.getSystemService(ClipboardManager::class.java)

@@ -47,6 +47,8 @@ class ContributionFormState {
     var confirmDeleteReceipt by mutableStateOf<ContributionReceipt?>(null)
     var confirmMobileUpload by mutableStateOf(false)
     var confirmCancelSession by mutableStateOf(false)
+    /** Recibo recém-enviado, destacado no topo até iniciar outra sessão, apagar ou recarregar. */
+    var highlightedReceiptId by mutableStateOf<String?>(null)
 
     val consentCurrent: Boolean get() = consentVersion == ContributionPolicy.CONSENT_VERSION
     val currentSpec: ContributionClipSpec? get() = ContributionScript.steps.getOrNull(stepIndex)
@@ -55,6 +57,20 @@ class ContributionFormState {
     val ambientResolved: Boolean get() = recorded.containsKey(ContributionScript.ambient.id) || ambientSkipped
     val canSend: Boolean get() = requiredDone && ambientResolved
     val stepCount: Int get() = ContributionScript.required.size
+    val highlightedReceipt: ContributionReceipt?
+        get() = highlightedReceiptId?.let { id -> receipts.firstOrNull { it.batchId == id } }
+    val historyReceipts: List<ContributionReceipt>
+        get() = receipts.filterNot { it.batchId == highlightedReceiptId }
+    val requiredRecordedCount: Int
+        get() = ContributionScript.required.count { recorded.containsKey(it.id) }
+    /** Progresso dos 18 clipes obrigatórios (0–1); o ambiente opcional não entra na contagem. */
+    val sessionProgress: Float
+        get() {
+            val pendingRequired = if (pendingClip?.spec?.let { !it.optional && !recorded.containsKey(it.id) } == true) 1 else 0
+            val done = (requiredRecordedCount + pendingRequired).coerceAtMost(ContributionScript.required.size)
+            return done.toFloat() / ContributionScript.required.size
+        }
+    val sessionProgressPercent: Int get() = (sessionProgress * 100).toInt().coerceIn(0, 100)
 
     fun apply(state: ContributionPreferencesState) {
         optIn = state.optIn
@@ -79,6 +95,7 @@ class ContributionFormState {
         uploadProgress = 0f
         confirmMobileUpload = false
         confirmCancelSession = false
+        highlightedReceiptId = null
         clearPendingUploadIdentity()
     }
 
