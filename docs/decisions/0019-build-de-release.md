@@ -194,7 +194,9 @@ e [Google Security Blog, 25/03/2026 — "Security for the Quantum Era"](https://
   uma ferramenta no CI (`verificar` se o runner mudar de versão).
 - **Secrets, todos opcionais, só em GitHub Actions secrets** (nunca no git, nem em PR de fork, que
   não recebe secrets): `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
-  `KEY_PASSWORD`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`. Cada passo recebe por `env` só o que usa; os
+  `KEY_PASSWORD`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, `VOICE_FIREBASE_PROJECT_ID`,
+  `VOICE_FIREBASE_APPLICATION_ID`, `VOICE_FIREBASE_API_KEY`, `VOICE_FIREBASE_GCM_SENDER_ID`,
+  `VOICE_FIREBASE_STORAGE_BUCKET`, `VOICE_FIREBASE_REGION`. Cada passo recebe por `env` só o que usa; os
   scripts testam presença (`secrets.X != ''`) e nunca imprimem valores.
 - **Assinatura:** com os quatro secrets do keystore, o job decodifica o keystore em
   `$RUNNER_TEMP` (`umask 077`), confere senha e alias com `keytool` e `KEY_PASSWORD` assinando um

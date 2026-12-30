@@ -6,6 +6,9 @@
 #   PLAY_SERVICE_ACCOUNT_JSON  service account da Play Developer API (upload à faixa internal)
 #   SENTRY_DSN          embutido no app; OBRIGATÓRIO em todo run (tag, ad-hoc e dry_run), ADR 0018
 #   SENTRY_AUTH_TOKEN   upload do mapping R8; OBRIGATÓRIO quando o minify estiver ligado
+#   VOICE_FIREBASE_PROJECT_ID, VOICE_FIREBASE_APPLICATION_ID, VOICE_FIREBASE_API_KEY,
+#   VOICE_FIREBASE_GCM_SENDER_ID, VOICE_FIREBASE_STORAGE_BUCKET, VOICE_FIREBASE_REGION
+#                       config pública do Firebase de voz embutida no BuildConfig (sem google-services.json)
 # Fluxo: version.properties (versionName) -> tag vX.Y.Z na main -> build assinado (AAB+APK) -> upload
 # ao internal da Play (SEMPRE em tag: sem PLAY_SERVICE_ACCOUNT_JSON o run falha antes do build; não há
 # input para pular; ad-hoc nunca envia). Promoção a closed/produção: promote.yml (environment
@@ -372,6 +375,12 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           # O token só chega ao Gradle quando há minify, plugin do Sentry e não é dry_run.
           SENTRY_AUTH_TOKEN: ${{ steps.inspect.outputs.upload_mapping == 'true' && secrets.SENTRY_AUTH_TOKEN || '' }}
+          VOICE_FIREBASE_PROJECT_ID: ${{ secrets.VOICE_FIREBASE_PROJECT_ID }}
+          VOICE_FIREBASE_APPLICATION_ID: ${{ secrets.VOICE_FIREBASE_APPLICATION_ID }}
+          VOICE_FIREBASE_API_KEY: ${{ secrets.VOICE_FIREBASE_API_KEY }}
+          VOICE_FIREBASE_GCM_SENDER_ID: ${{ secrets.VOICE_FIREBASE_GCM_SENDER_ID }}
+          VOICE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VOICE_FIREBASE_STORAGE_BUCKET }}
+          VOICE_FIREBASE_REGION: ${{ secrets.VOICE_FIREBASE_REGION }}
         run: mise run release
 
       # Vem logo depois do build e nunca falha por arquivo ausente: o artifact precisa existir mesmo se a
