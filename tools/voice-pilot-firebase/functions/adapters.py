@@ -162,18 +162,22 @@ class GcsBlobStore:
     def _object_name(prefix: str, batch_id: str) -> str:
         return f"{prefix}/{batch_id}.zip"
 
-    def _adc_access_token(self) -> str | None:
-        """Token para assinar via IAM signBlob quando a credencial não assina localmente."""
-        credentials = getattr(self._client, "_credentials", None)
-        if credentials is None:
-            return None
-        try:
-            from google.auth.credentials import Signing
+    _SIGNING_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
+    def _adc_access_token(self) -> str | None:
+        """Token cloud-platform para assinar via IAM signBlob quando a credencial não assina localmente."""
+        credentials = getattr(self, "_signing_credentials", None)
+        if credentials is None:
+            try:
+                import google.auth
+                from google.auth.credentials import Signing
+
+                credentials, _ = google.auth.default(scopes=[self._SIGNING_SCOPE])
+            except Exception:  # noqa: BLE001 - sem ADC, mantém o caminho sem token
+                return None
             if isinstance(credentials, Signing):
                 return None
-        except Exception:  # noqa: BLE001 - sem google.auth, mantém o caminho sem token
-            return None
+            self._signing_credentials = credentials
         try:
             if not getattr(credentials, "valid", False) or not getattr(credentials, "token", None):
                 from google.auth.transport.requests import Request
