@@ -27,7 +27,8 @@
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
   voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6);
   [#121](https://github.com/tiheat/lume-android-assistant/issues/121) (jornada de UI: revisão
-  agrupada/numerada, progresso da sessão e recibo novo em destaque)
+  agrupada/numerada, progresso da sessão e recibo novo em destaque; implementada no
+  [PR #122](https://github.com/tiheat/lume-android-assistant/pull/122))
 - **Relacionado:** [ADR 0027](0027-wake-word-oi-lume-microwakeword.md) (wake word microWakeWord,
   dados e licenças), [ADR 0014](0014-https-rede.md) (HTTPS obrigatório em release), [ADR 0034](0034-configuracoes-hub-e-escuta.md)
   (Configurações em hub + páginas), [ADR 0002](0002-segredos-identidade.md) (segredos e privacidade),
