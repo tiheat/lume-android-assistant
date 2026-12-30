@@ -108,7 +108,7 @@ def _store() -> FirestoreStore:
         _init_firebase()
         from google.cloud import firestore
 
-        _state["store"] = FirestoreStore(firestore.client(project=project_id()))
+        _state["store"] = FirestoreStore(firestore.Client(project=project_id()))
     return _state["store"]
 
 

@@ -76,7 +76,7 @@ def _setup_runtime(args: argparse.Namespace) -> tuple[FirestoreStore, GcsBlobSto
         os.environ.setdefault("GCLOUD_PROJECT", project)
     from google.cloud import firestore
 
-    db = firestore.client(project=project or project_id())
+    db = firestore.Client(project=project or project_id())
     store = FirestoreStore(db)
     blobs = GcsBlobStore(storage_bucket_name())
     return store, blobs
