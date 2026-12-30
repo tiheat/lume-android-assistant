@@ -474,7 +474,8 @@ texto v2:
   §6 é `BAD_MANIFEST`.
 - O app não embute segredo de servidor; a configuração Firebase pública vem do build
   (`VOICE_FIREBASE_PROJECT_ID`, `APPLICATION_ID`, `API_KEY`, `GCM_SENDER_ID`, `STORAGE_BUCKET`,
-  `REGION`, `VOICE_CONTRIBUTION_INVITE` opcional; sem `google-services.json` obrigatório). Config incompleta =
+  `REGION`, `VOICE_CONTRIBUTION_INVITE` opcional; sem `google-services.json` obrigatório; no CI de
+  release vêm dos secrets do environment `release`). Config incompleta =
   linha/página ocultas. O convite opcional (não secreto, rotacionável) vai como campo `invite` no
   payload de `prepareContribution` (vazio = omitido), não em header HTTP; `delete_token` vai nos
   payloads dos callables e só o SHA-256 fica no servidor. `consent.version` é
@@ -870,8 +871,8 @@ futuras (ex.: dataset público) exigiriam nova revisão de política/Data Safety
   versionamento, PITR/backups off, logs de app em bucket de 1 dia, `remoteIp` excluído do sink,
   retention scheduler horário, Auth/HMAC purge +90 d); sem áudio real no repo.
 - **Projeto/credenciais:** projeto **`lume-android-assistant`** (Blaze já ativo, billing/cartão do
-  usuário; conferir alerta de orçamento), configurar `VOICE_FIREBASE_*` em CI/local (sem versionar
-  config/segredos), habilitar provedor **Anonymous** no Firebase Authentication, SHA-256 do Play
+  usuário; conferir alerta de orçamento), configurar `VOICE_FIREBASE_*` em CI (secrets do
+  environment `release` no GitHub Actions) e local sem versionar config/segredos, habilitar provedor **Anonymous** no Firebase Authentication, SHA-256 do Play
   App Signing no Firebase, Play Integrity API vinculada ao projeto/App Check, debug token em
   secret/allowlist;
   release-smoke com sideload não passa no App Check e não deve depender do upload real.
