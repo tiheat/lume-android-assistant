@@ -56,13 +56,15 @@ Troque a tela editando a linha correspondente (nome do preview em `docs/design/l
 
 ## Atualização do piloto de contribuição de voz (PR #103, issue #75, ADR 0035)
 
-**Escopo desta entrega:** página opt-in **Configurações › Sobre › Ajude a melhorar o “oi, Lume”**
+**Escopo desta entrega:** página opt-in **Ajude a melhorar o “oi, Lume”** (hub de
+Configurações, grupo **Sobre**, logo acima de "Sobre o Lume"; não dentro da página Sobre)
 (PR A), **política de privacidade v1.5** + `docs/legal/privacy-policy.html` regenerado (ampliada nesta entrega; roteiro com 18 clipes obrigatórios, consentimento v3) e
 migração do app para **Firebase Blaze** (Auth anônimo + App Check/Play Integrity + Functions
 callables em `southamerica-east1` + PUT OkHttp na URL V4 assinada; sem SDK Firebase Storage). A
 linha e a página só aparecem em builds com a configuração Firebase completa injetada no build
 (`VOICE_FIREBASE_PROJECT_ID`/`APPLICATION_ID`/`API_KEY`/`GCM_SENDER_ID`,
-`VOICE_FIREBASE_REGION`, sem `google-services.json` obrigatório); sem configuração o recurso fica oculto. Decisões fechadas em
+`VOICE_FIREBASE_REGION`, sem `google-services.json` obrigatório); sem configuração o recurso fica oculto. No release, o `release.yml`
+repassa os seis `VOICE_FIREBASE_*` ao build e o preflight os exige fora de `dry_run` (issue #119). Decisões fechadas em
 28/12/2026: **CC0 1.0** nos lotes aceitos, **áudio bruto privado/não publicado** e **Firebase
 Blaze** (billing/cartão cientes); o PR #104 (endpoint próprio/NPM) foi fechado como superado. O
 backend/ingestão Firebase está no branch/PR draft #105 (owner B; `tools/voice-pilot-firebase/`,

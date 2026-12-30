@@ -501,8 +501,10 @@ Pontos obrigatórios do texto v3:
 - O app não embute segredo de servidor; a configuração Firebase pública vem do build
   (`VOICE_FIREBASE_PROJECT_ID`, `APPLICATION_ID`, `API_KEY`, `GCM_SENDER_ID`, `STORAGE_BUCKET`,
   `REGION`, `VOICE_CONTRIBUTION_INVITE` opcional; sem `google-services.json` obrigatório; no CI de
-  release vêm dos secrets do environment `release`). Config incompleta =
-  linha/página ocultas. O convite opcional (não secreto, rotacionável) vai como campo `invite` no
+  release vêm dos secrets do environment `release`: o `release.yml` repassa os seis ao build e o
+  preflight os exige fora de `dry_run`, issue #119). Config incompleta =
+  linha/página ocultas. A linha fica no hub de Configurações, grupo **Sobre**, logo acima de "Sobre o
+  Lume" (não dentro da página Sobre). O convite opcional (não secreto, rotacionável) vai como campo `invite` no
   payload de `prepareContribution` (vazio = omitido), não em header HTTP; `delete_token` vai nos
   payloads dos callables e só o SHA-256 fica no servidor. `consent.version` é
   `piloto-2026-12-28-v3`; `schema_version` continua 1; SHA-256 do ZIP é enviado no `prepare` para

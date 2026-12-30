@@ -500,7 +500,7 @@ job aprovado os recebe. Nunca vão para o git.
 | `PLAY_SERVICE_ACCOUNT_JSON` | `release` (upload) e `release-prod` (promoção) | JSON da service account da Play Developer API; sem ele o upload/promoção falha ou é pulado com mensagem clara |
 | `SENTRY_DSN` | `release` | DSN embutido no app; **obrigatório** em todo run do release (falha sem ele); local/CI de PR sem DSN seguem sem SDK |
 | `SENTRY_AUTH_TOKEN` | `release` | upload do mapping do R8; **obrigatório** quando o minify estiver ligado (falha sem ele); só chega ao Gradle com minify, plugin aplicado e fora do `dry_run` |
-| `VOICE_FIREBASE_PROJECT_ID`, `VOICE_FIREBASE_APPLICATION_ID`, `VOICE_FIREBASE_API_KEY`, `VOICE_FIREBASE_GCM_SENDER_ID`, `VOICE_FIREBASE_STORAGE_BUCKET`, `VOICE_FIREBASE_REGION` | `release` | config pública do Firebase de voz embutida no `BuildConfig` (sem `google-services.json`); completa, expõe a página de contribuição de voz no app |
+| `VOICE_FIREBASE_PROJECT_ID`, `VOICE_FIREBASE_APPLICATION_ID`, `VOICE_FIREBASE_API_KEY`, `VOICE_FIREBASE_GCM_SENDER_ID`, `VOICE_FIREBASE_STORAGE_BUCKET`, `VOICE_FIREBASE_REGION` | `release` | config pública do Firebase de voz embutida no `BuildConfig` (sem `google-services.json`); completa, expõe a contribuição de voz no hub de Configurações (grupo Sobre); os seis são **obrigatórios** fora de `dry_run` |
 
 Gerar a upload key e cadastrar os secrets (o `gh secret set` lê da entrada, sem passar o valor na
 linha de comando; guarde o keystore e as senhas fora do repositório):

@@ -122,6 +122,7 @@ python3 -I .github/scripts/test_workflow_choices.py
 python3 -I .github/scripts/test_workflow_play.py
 python3 -I .github/scripts/test_workflow_checkout.py
 python3 -I .github/scripts/test_release_sentry.py
+python3 -I .github/scripts/test_release_voice_firebase.py
 python3 -I .github/scripts/test_workflow_artifact.py
 """
 
