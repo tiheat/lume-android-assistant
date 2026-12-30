@@ -12,11 +12,12 @@
 > ampliado para 5 “oi, Lume” + 13 frases parecidas (hard negatives) = 18 clipes obrigatórios + 1
 > ambiente opcional; consentimento **v3** (`piloto-2026-12-28-v3`).
 
-A página **Ajude a melhorar o “oi, Lume”** fica em **Configurações › Sobre** (`SettingsPage.CONTRIBUTE`,
-dentro do grupo existente **Sobre**, junto de "Sobre o Lume"; não existe grupo "Lume" novo). A tela
+A linha **Ajude a melhorar o “oi, Lume”** fica no **hub de Configurações** (`SettingsPage.CONTRIBUTE`),
+no grupo existente **Sobre**, logo acima de "Sobre o Lume", e **não dentro da página Sobre** (que só
+tem versão, privacidade e licenças); não existe grupo "Lume" novo. A tela
 principal continua **sem nenhum controle** de escuta ou contribuição (ADR 0034). **Sem a
 configuração Firebase completa no build** (`VOICE_FIREBASE_PROJECT_ID`/`APPLICATION_ID`/`API_KEY`/
-`GCM_SENDER_ID`/`REGION`, ou backend injetado não configurado), a linha do hub e a página ficam ocultas — não há
+`GCM_SENDER_ID`/`STORAGE_BUCKET`/`REGION`, ou backend injetado não configurado), a linha do hub e a página ficam ocultas — não há
 estado "indisponível", e a rota `CONTRIBUTE` volta ao hub sem permitir opt-in/consentimento. Só
 tokens e componentes do Design System; nenhum componente ou baseline novo no guardrail.
 
