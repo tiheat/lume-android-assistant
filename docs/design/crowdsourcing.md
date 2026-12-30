@@ -60,7 +60,7 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    0035 §5.
 3. **Pronto (consentimento aceito).** Switch **Enviar só no Wi-Fi** (padrão ligado), cartão de
    introdução com **Começar sessão**. Selo *Pronto* no hub.
-4. **Sessão guiada (19 passos, ~1–2 min).** Se o pedido de `RECORD_AUDIO` for negado (ou a
+4. **Sessão guiada (19 passos, ~1–2 min)**, em modo foco (só o cartão do passo atual). Se o pedido de `RECORD_AUDIO` for negado (ou a
    permissão faltar), a página mostra feedback de erro com ação **Abrir ajustes** (não fica
    silenciosa).
    - 3× “oi, Lume” perto (~30 cm) → 2× “oi, Lume” a ~1 m → 13 negativas hard-negative agrupadas
@@ -184,28 +184,78 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   manual LGPD pós-snapshot; projetar/conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do
   owner B. Projeto `lume-android-assistant` (Blaze) e backend head `ea3429f` (`PRIVACY_FACTS.md` conferido); deploy/smoke real, Play Console (inclui habilitar Anonymous no Auth) e A32/faixa interna ainda pendentes (`verificar`).
 
+## Jornada de gravação (proposta para validação do usuário)
+
+`entrada (hub) → consentimento → início → gravar → gravando → ouvir o clipe → … 18 clipes + ambiente
+→ revisão final → envio → recibo`
+
+**Decisões de design desta rodada** (a confirmar pelo usuário):
+
+1. **Modo foco durante a sessão.** Em gravar, ouvir o clipe, revisão final e envio, a página mostra
+   só o passo atual: o cartão de opt-in/privacidade, o Wi-Fi e os recibos saem da frente. Antes,
+   eles ocupavam quase a primeira tela inteira, e **Gravar**, o medidor e o aviso de rejeição ficavam
+   abaixo da dobra em cada um dos 19 passos. Na revisão final o cartão **Enviar só no Wi-Fi** fica
+   logo abaixo da lista, porque ainda afeta o envio. Trade-off: para desligar o piloto no meio da
+   sessão é preciso antes **Cancelar sessão** / **Descartar sessão**; o botão voltar da tela continua
+   disponível.
+2. **Progresso também ao ouvir o clipe.** “Clipe N de 18” (ou “Ambiente (opcional)”) aparece nas
+   duas metades de cada passo.
+3. **Data do recibo legível.** “Enviada em” mostra data e hora locais em pt-BR, não o ISO-8601 UTC
+   que fica gravado no recibo.
+4. Textos, contagens, consentimento e componentes do Design System não mudaram.
+
 ## Previews e prints
 
-Shots no `LumePreviewCatalog` (`settings-hub-contribute-off/pending/ready/uploading/sent`,
-`settings-contribute-off/consent/capture/rejected/error/uploading/review/sent`; `@Preview` em
-Creme claro e Maré escuro). Prints gerados no emulador API 37 (`DesignPreviewActivity`, 1080×2400)
-em [`crowdsourcing/prints/`](crowdsourcing/prints/).
+Shots no `LumePreviewCatalog` (`settings-hub-contribute-off/pending/ready/uploading/sent` e
+`settings-contribute-off/consent/intro/capture/capture-meter/capture-recording/capture-negative/`
+`capture-ambient/rejected/cancel-session/review-clip/review-clip-ambient/review/uploading/error/`
+`sent/delete-confirm`; `@Preview` em Creme claro e Maré escuro). Prints do emulador API 37
+(`DesignPreviewActivity`, 1080×2400, 420 dpi) em [`crowdsourcing/prints/`](crowdsourcing/prints/).
+Os `-full` usam uma janela mais alta só na captura, para mostrar a página inteira que no aparelho
+é vista com rolagem.
+
+### Entrada
 
 | Tela | Creme claro | Maré escuro |
 | --- | --- | --- |
-| Hub · selo Desligado | ![](crowdsourcing/prints/settings-hub-contribute-off-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-off-mare-escuro.webp) |
-| Hub · selo Consentimento pendente | ![](crowdsourcing/prints/settings-hub-contribute-pending-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-pending-mare-escuro.webp) |
-| Hub · selo Pronto | ![](crowdsourcing/prints/settings-hub-contribute-ready-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-ready-mare-escuro.webp) |
-| Hub · selo Enviando… | ![](crowdsourcing/prints/settings-hub-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-uploading-mare-escuro.webp) |
-| Hub · selo Enviado | ![](crowdsourcing/prints/settings-hub-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-sent-mare-escuro.webp) |
+| Hub · Desligado | ![](crowdsourcing/prints/settings-hub-contribute-off-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-off-mare-escuro.webp) |
+| Hub · Consentimento pendente | ![](crowdsourcing/prints/settings-hub-contribute-pending-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-pending-mare-escuro.webp) |
+| Hub · Pronto | ![](crowdsourcing/prints/settings-hub-contribute-ready-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-ready-mare-escuro.webp) |
+| Hub · Enviando… | ![](crowdsourcing/prints/settings-hub-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-uploading-mare-escuro.webp) |
+| Hub · Enviado | ![](crowdsourcing/prints/settings-hub-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-sent-mare-escuro.webp) |
 | Página · desligado (opt-in off) | ![](crowdsourcing/prints/settings-contribute-off-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-off-mare-escuro.webp) |
-| Página · consentimento | ![](crowdsourcing/prints/settings-contribute-consent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-consent-mare-escuro.webp) |
-| Página · gravando (passo 3/10) | ![](crowdsourcing/prints/settings-contribute-capture-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-mare-escuro.webp) |
-| Página · rejeição local | ![](crowdsourcing/prints/settings-contribute-rejected-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-rejected-mare-escuro.webp) |
-| Página · erro no envio | ![](crowdsourcing/prints/settings-contribute-error-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-error-mare-escuro.webp) |
-| Página · enviando | ![](crowdsourcing/prints/settings-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-uploading-mare-escuro.webp) |
-| Página · revisão final | ![](crowdsourcing/prints/settings-contribute-review-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-mare-escuro.webp) |
-| Página · enviado + recibo (código completo) | ![](crowdsourcing/prints/settings-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-mare-escuro.webp) |
+| Consentimento | ![](crowdsourcing/prints/settings-contribute-consent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-consent-mare-escuro.webp) |
+| Consentimento · página inteira | ![](crowdsourcing/prints/settings-contribute-consent-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-consent-full-mare-escuro.webp) |
+
+### Sessão, em ordem
+
+| Tela | Creme claro | Maré escuro |
+| --- | --- | --- |
+| 1 · Início da sessão | ![](crowdsourcing/prints/settings-contribute-intro-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-intro-mare-escuro.webp) |
+| 2 · Gravar perto (clipe 3 de 18) | ![](crowdsourcing/prints/settings-contribute-capture-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-mare-escuro.webp) |
+| 3 · Gravar a ~1 m (clipe 4) | ![](crowdsourcing/prints/settings-contribute-capture-meter-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-meter-mare-escuro.webp) |
+| 4 · Gravando (nível + Parar) | ![](crowdsourcing/prints/settings-contribute-capture-recording-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-recording-mare-escuro.webp) |
+| 5 · Frase parecida | ![](crowdsourcing/prints/settings-contribute-capture-negative-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-negative-mare-escuro.webp) |
+| 6 · Ambiente (opcional) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-mare-escuro.webp) |
+| 7 · Ouvir o clipe antes de usar | ![](crowdsourcing/prints/settings-contribute-review-clip-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-mare-escuro.webp) |
+| 7b · Ouvir o ambiente (com Pular) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-mare-escuro.webp) |
+| 8 · Revisão final | ![](crowdsourcing/prints/settings-contribute-review-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-mare-escuro.webp) |
+| 8 · Revisão final · página inteira | ![](crowdsourcing/prints/settings-contribute-review-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-full-mare-escuro.webp) |
+| 9 · Enviando | ![](crowdsourcing/prints/settings-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-uploading-mare-escuro.webp) |
+| 10 · Recibo | ![](crowdsourcing/prints/settings-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-mare-escuro.webp) |
+| 10 · Recibo · página inteira | ![](crowdsourcing/prints/settings-contribute-sent-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-full-mare-escuro.webp) |
+
+### Exceções e diálogos
+
+| Tela | Creme claro | Maré escuro |
+| --- | --- | --- |
+| Clipe rejeitado | ![](crowdsourcing/prints/settings-contribute-rejected-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-rejected-mare-escuro.webp) |
+| Erro no envio | ![](crowdsourcing/prints/settings-contribute-error-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-error-mare-escuro.webp) |
+| Descartar sessão? | ![](crowdsourcing/prints/settings-contribute-cancel-session-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-cancel-session-mare-escuro.webp) |
+| Apagar esta contribuição? | ![](crowdsourcing/prints/settings-contribute-delete-confirm-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-delete-confirm-mare-escuro.webp) |
+
+Sem preview própria: diálogo **Enviar usando dados móveis?** (mesmo `LumeConfirmDialog` dos outros
+dois), reprodução ativa (**Ouvir** vira **Parar**) e permissão de microfone negada.
 
 ## Pendências (fora do PR #103)
 
