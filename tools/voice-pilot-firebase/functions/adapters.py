@@ -162,6 +162,28 @@ class GcsBlobStore:
     def _object_name(prefix: str, batch_id: str) -> str:
         return f"{prefix}/{batch_id}.zip"
 
+    def _adc_access_token(self) -> str | None:
+        """Token para assinar via IAM signBlob quando a credencial não assina localmente."""
+        credentials = getattr(self._client, "_credentials", None)
+        if credentials is None:
+            return None
+        try:
+            from google.auth.credentials import Signing
+
+            if isinstance(credentials, Signing):
+                return None
+        except Exception:  # noqa: BLE001 - sem google.auth, mantém o caminho sem token
+            return None
+        try:
+            if not getattr(credentials, "valid", False) or not getattr(credentials, "token", None):
+                from google.auth.transport.requests import Request
+
+                credentials.refresh(Request())
+            token = getattr(credentials, "token", None)
+            return token if isinstance(token, str) and token else None
+        except Exception:  # noqa: BLE001 - fallback para o comportamento anterior
+            return None
+
     def sign_put(self, batch_id: str, zip_size: int, expires_in: int) -> dict[str, Any]:
         headers = {
             "Content-Type": "application/zip",
@@ -182,6 +204,9 @@ class GcsBlobStore:
         service_account_email = (os.environ.get("VOICE_SERVICE_ACCOUNT") or "").strip()
         if service_account_email:
             sign_kwargs["service_account_email"] = service_account_email
+            access_token = self._adc_access_token()
+            if access_token:
+                sign_kwargs["access_token"] = access_token
         url = blob.generate_signed_url(**sign_kwargs)
         expires_at = core.iso(core.now_utc() + timedelta(seconds=expires_in))
         return {"method": "PUT", "url": url, "headers": headers, "expires_at": expires_at}
