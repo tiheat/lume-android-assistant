@@ -16,7 +16,7 @@ enum class ContributionPhase { IDLE, CAPTURE, REVIEW_CLIP, REVIEW_ALL, UPLOADING
 
 /**
  * Estado da página "Ajude a melhorar o 'oi, lume'" (ADR 0035): opt-in, consentimento versionado,
- * sessão guiada (11 passos, ambiente opcional), revisão, envio em primeiro plano e recibos.
+ * sessão guiada (19 passos, ambiente opcional), revisão, envio em primeiro plano e recibos.
  * Vive no `SettingsViewModel` e sobrevive à rotação; nada é gravado/enviado sem ação do usuário.
  */
 @Stable

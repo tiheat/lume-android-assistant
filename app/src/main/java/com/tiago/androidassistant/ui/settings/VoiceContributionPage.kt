@@ -48,6 +48,11 @@ import com.tiago.androidassistant.ui.designsystem.LumeSwitchRow
 import com.tiago.androidassistant.ui.designsystem.LumeText
 import com.tiago.androidassistant.ui.designsystem.LumeTextAction
 import com.tiago.androidassistant.ui.designsystem.LumeTone
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * Página "Ajude a melhorar o 'oi, lume'" (issue #75, ADR 0035): opt-in desligado por padrão,
@@ -62,21 +67,13 @@ fun VoiceContributionPage(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Modo foco: com a sessão em andamento (gravar, revisar, enviar) só o passo atual aparece, para
+    // instrução, botão e aviso de rejeição caberem na primeira tela. Opt-in, privacidade e recibos
+    // voltam ao terminar ou descartar a sessão.
+    val inSession = state.optIn && state.consentCurrent && state.phase != ContributionPhase.IDLE
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.section)) {
-        LumeCard {
-            Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
-                LumeText(stringResource(R.string.contribution_title), AppTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                LumeText(stringResource(R.string.contribution_intro), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
-                LumeSwitchRow(
-                    title = stringResource(R.string.contribution_opt_in_title),
-                    description = stringResource(R.string.contribution_opt_in_desc),
-                    checked = state.optIn,
-                    onCheckedChange = vm::setContributionOptIn,
-                    icon = LumeIcons.Sparkle,
-                    tone = LumeTone.SECONDARY,
-                )
-                LumeText(stringResource(R.string.contribution_privacy_note), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
-            }
+        if (!inSession) {
+            OptInCard(state, vm)
         }
 
         if (state.optIn && !state.consentCurrent) {
@@ -84,26 +81,22 @@ fun VoiceContributionPage(
         }
 
         if (state.optIn && state.consentCurrent) {
-            LumeCard {
-                LumeSwitchRow(
-                    title = stringResource(R.string.contribution_wifi_title),
-                    description = stringResource(R.string.contribution_wifi_desc),
-                    checked = state.wifiOnly,
-                    onCheckedChange = vm::setContributionWifiOnly,
-                    icon = LumeIcons.Link,
-                    tone = LumeTone.SECONDARY,
-                )
-            }
             when (state.phase) {
-                ContributionPhase.IDLE -> SessionIntro(state, vm)
+                ContributionPhase.IDLE -> {
+                    WifiCard(state, vm)
+                    SessionIntro(state, vm)
+                }
                 ContributionPhase.CAPTURE -> CaptureStep(state, vm, onRequestMicPermission)
                 ContributionPhase.REVIEW_CLIP -> ReviewClip(state, vm)
-                ContributionPhase.REVIEW_ALL -> ReviewAll(state, vm)
+                ContributionPhase.REVIEW_ALL -> {
+                    ReviewAll(state, vm)
+                    WifiCard(state, vm)
+                }
                 ContributionPhase.UPLOADING -> Uploading(state, vm)
             }
         }
 
-        if (state.receipts.isNotEmpty()) {
+        if (!inSession && state.receipts.isNotEmpty()) {
             Receipts(state, vm)
         }
     }
@@ -137,6 +130,39 @@ fun VoiceContributionPage(
             LumeButton(stringResource(R.string.contribution_delete_confirm), vm::confirmDeleteContributionReceipt, variant = LumeButtonVariant.DANGER, modifier = Modifier.fillMaxWidth())
             LumeButton(stringResource(R.string.contribution_delete_cancel), vm::dismissDeleteContributionReceipt, variant = LumeButtonVariant.MUTE, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun OptInCard(state: ContributionFormState, vm: SettingsViewModel) {
+    LumeCard {
+        Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
+            LumeText(stringResource(R.string.contribution_title), AppTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            LumeText(stringResource(R.string.contribution_intro), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
+            LumeSwitchRow(
+                title = stringResource(R.string.contribution_opt_in_title),
+                description = stringResource(R.string.contribution_opt_in_desc),
+                checked = state.optIn,
+                onCheckedChange = vm::setContributionOptIn,
+                icon = LumeIcons.Sparkle,
+                tone = LumeTone.SECONDARY,
+            )
+            LumeText(stringResource(R.string.contribution_privacy_note), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
+        }
+    }
+}
+
+@Composable
+private fun WifiCard(state: ContributionFormState, vm: SettingsViewModel) {
+    LumeCard {
+        LumeSwitchRow(
+            title = stringResource(R.string.contribution_wifi_title),
+            description = stringResource(R.string.contribution_wifi_desc),
+            checked = state.wifiOnly,
+            onCheckedChange = vm::setContributionWifiOnly,
+            icon = LumeIcons.Link,
+            tone = LumeTone.SECONDARY,
+        )
     }
 }
 
@@ -205,6 +231,20 @@ private fun SessionIntro(state: ContributionFormState, vm: SettingsViewModel) {
     }
 }
 
+/** "Clipe N de 18" (ou "Ambiente (opcional)"): o mesmo rótulo ao gravar e ao revisar o clipe. */
+@Composable
+private fun StepProgress(spec: ContributionClipSpec, state: ContributionFormState) {
+    LumeText(
+        stringResource(
+            if (spec.optional) R.string.contribution_step_progress_optional else R.string.contribution_step_progress,
+            state.stepIndex + 1,
+            ContributionScript.required.size,
+        ),
+        AppTheme.typography.labelMedium,
+        color = AppTheme.colors.muted,
+    )
+}
+
 @Composable
 private fun CaptureStep(state: ContributionFormState, vm: SettingsViewModel, onRequestMicPermission: () -> Unit) {
     val spec = state.currentSpec ?: return
@@ -212,15 +252,7 @@ private fun CaptureStep(state: ContributionFormState, vm: SettingsViewModel, onR
     val levelDescription = stringResource(R.string.contribution_level_cd, levelPercent)
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
-            LumeText(
-                stringResource(
-                    if (spec.optional) R.string.contribution_step_progress_optional else R.string.contribution_step_progress,
-                    state.stepIndex + 1,
-                    ContributionScript.required.size,
-                ),
-                AppTheme.typography.labelMedium,
-                color = AppTheme.colors.muted,
-            )
+            StepProgress(spec, state)
             LumeText(
                 clipPrompt(spec),
                 AppTheme.typography.titleMedium,
@@ -287,6 +319,7 @@ private fun ReviewClip(state: ContributionFormState, vm: SettingsViewModel) {
     val playing = state.playingId == id
     LumeCard {
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
+            StepProgress(pending.spec, state)
             LumeText(
                 stringResource(R.string.contribution_review_clip_title),
                 AppTheme.typography.titleMedium,
@@ -429,7 +462,7 @@ private fun ReceiptRow(receipt: ContributionReceipt, onDelete: () -> Unit) {
     val copied = stringResource(R.string.contribution_copied)
     Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xxs)) {
         LumeText(
-            stringResource(R.string.contribution_receipt_date, receipt.submittedAt),
+            stringResource(R.string.contribution_receipt_date, receiptDate(receipt.submittedAt)),
             AppTheme.typography.bodySmall,
             color = AppTheme.colors.onBackground,
         )
@@ -447,6 +480,14 @@ private fun ReceiptRow(receipt: ContributionReceipt, onDelete: () -> Unit) {
         }
     }
 }
+
+/** O recibo guarda ISO-8601 UTC; a tela mostra data e hora locais (valor inválido fica como está). */
+private fun receiptDate(iso: String): String = runCatching {
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(Locale.forLanguageTag("pt-BR"))
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.parse(iso))
+}.getOrDefault(iso)
 
 private fun copyBatchId(context: Context, label: String, batchId: String, copiedMessage: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return

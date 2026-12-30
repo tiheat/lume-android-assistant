@@ -42,7 +42,7 @@ class ContributionManifestTest {
         assertEquals("1", json["schema_version"]!!.jsonPrimitive.content)
         assertEquals("6f1c2b7e-2a1d-4c55-9f3a-0b6f6f0e1a2b", json["batch_id"]!!.jsonPrimitive.content)
         val consent = json["consent"]!!.jsonObject
-        assertEquals("piloto-2026-12-28-v2", consent["version"]!!.jsonPrimitive.content)
+        assertEquals("piloto-2026-12-28-v3", consent["version"]!!.jsonPrimitive.content)
         assertEquals("CC0-1.0", consent["license"]!!.jsonPrimitive.content)
         assertEquals("private", consent["raw_audio"]!!.jsonPrimitive.content)
         assertEquals("2026-12-26T18:00:00Z", consent["accepted_at"]!!.jsonPrimitive.content)
@@ -55,7 +55,7 @@ class ContributionManifestTest {
         assertEquals("AudioRecord", capture["source"]!!.jsonPrimitive.content)
         assertEquals("kws_fanout", capture["path"]!!.jsonPrimitive.content)
         val clips = json["clips"]!!.jsonArray
-        assertEquals(10, clips.size)
+        assertEquals(18, clips.size)
         assertEquals(ContributionScript.required.map { it.id }, clips.map { it.jsonObject["id"]!!.jsonPrimitive.content })
         val first = clips.first().jsonObject
         assertEquals("clips/p1_near.wav", first["file"]!!.jsonPrimitive.content)
@@ -69,7 +69,7 @@ class ContributionManifestTest {
     fun `ambiente opcional vai no campo ambient e nao nos clips obrigatorios`() {
         val ambient = clip(ContributionScript.ambient, 3000)
         val json = Json.parseToJsonElement(ContributionManifest.build(input(ambient))).jsonObject
-        assertEquals(10, json["clips"]!!.jsonArray.size)
+        assertEquals(18, json["clips"]!!.jsonArray.size)
         val amb = json["ambient"]!!.jsonObject
         assertEquals("ambient", amb["id"]!!.jsonPrimitive.content)
         assertEquals("ambient", amb["kind"]!!.jsonPrimitive.content)

@@ -29,7 +29,7 @@ LOG_SINK="${LOG_SINK:-voice-pilot-app-logs}"
 EXCLUSION_REQUESTS="exclude-run-requests-remote-ip"
 EXCLUSION_APP_LOGS="exclude-voice-pilot-app-logs"
 FN_SA="voice-pilot-fn@${PROJECT_ID}.iam.gserviceaccount.com"
-CONSENT_VERSION="piloto-2026-12-28-v2"
+CONSENT_VERSION="piloto-2026-12-28-v3"
 
 log() { printf '[deploy] %s\n' "$1"; }
 

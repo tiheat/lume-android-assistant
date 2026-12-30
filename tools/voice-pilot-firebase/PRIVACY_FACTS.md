@@ -1,7 +1,7 @@
 # Fatos de privacidade do backend Firebase — piloto de voz "oi, lume" (#75)
 
-Documento de fatos exatos para o owner A redigir a **política de privacidade v1.4** (e
-`privacy-policy.html` regenerado), o **texto de consentimento `piloto-2026-12-28-v2`** e o
+Documento de fatos exatos para o owner A redigir a **política de privacidade v1.5** (e
+`privacy-policy.html` regenerado), o **texto de consentimento `piloto-2026-12-28-v3`** e o
 **Data safety** da Play Console. Reflete o que o backend Firebase implementado neste branch faz
 (ADRs 0035 e 0036/novo ADR; DESIGN.md §§5–14). Sem áudio, token, chave ou dado privado.
 
@@ -49,7 +49,7 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
 ## 3. Dados coletados no piloto (mapa exato)
 
 ### 3.1 Áudio e manifesto no ZIP (opt-in, primeiro plano)
-- **Áudio bruto:** 10 clipes obrigatórios (3 "oi, lume" perto, 2 a ~1 m, 5 negativas fixas) +
+- **Áudio bruto:** 18 clipes obrigatórios (3 "oi, lume" perto, 2 a ~1 m, 13 negativas fixas hard-negative: "lume", "o lume", "ei, lume", "volume", "o volume", "oi, Luma", "oi, Lula", "oi, Lucas", "oi, Luana", "oi, ilumina", "liga a luz", "apaga a luz", "oi, tudo bem") +
   1 ambiente opcional, WAV PCM16 16 kHz mono; ZIP ≤ 8 MiB; enviado só ao pressionar Enviar, em
   primeiro plano (**sem coleta/upload em background**).
 - **Manifesto técnico (`manifest.json`):** `schema_version=1`, `batch_id`/`session_id`/
@@ -125,7 +125,7 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
   para `quarantine/`, transaciona e apaga `incoming/`. `deleteContribution` usa `batch_id`+token.
 - **Limites server-side:** por UID: 10 uploads aceitos/24h, 3 `pending_upload`, 60 `complete`/h,
   30 `delete`/h; por IP (HMAC): 20/h e 100/24h; teto global 200 lotes ativos; convite opcional
-  (`invite_required`, hash em segredo); kill switch `config/pilot.enabled`; ZIP ≤8 MiB/12 entradas/
+  (`invite_required`, hash em segredo); kill switch `config/pilot.enabled`; ZIP ≤8 MiB/20 entradas/
   40 MiB descompactado/WAV ≤1,5 MB/razão 50:1/sem traversal/symlink/zip bomb.
 - **Segredos:** fora do repositório no Secret Manager (HMACs/convite) e credenciais admin em
   ADC/Keychain/1Password/CI; nenhuma chave JSON de service account no repo.
@@ -204,7 +204,7 @@ seus próprios prazos, fora do controle do controlador, conforme termos/DPA e do
 
 ## 7. Consentimento e o que muda nos textos
 
-- **Nova `consent_version`:** `piloto-2026-12-28-v2` (inválida `piloto-2026-12-26-v1`; pedir novo
+- **Nova `consent_version`:** `piloto-2026-12-28-v3` (inválida `piloto-2026-12-28-v2` e `piloto-2026-12-26-v1`; pedir novo
   aceite). Deve citar Firebase/Google LLC como subprocessador e os componentes (Auth anônimo/UID,
   App Check/Play Integrity, Cloud Storage, Cloud Functions, Firestore, Cloud Logging), a região
   `southamerica-east1` e a transferência internacional inerente; explicar o **UID anônimo

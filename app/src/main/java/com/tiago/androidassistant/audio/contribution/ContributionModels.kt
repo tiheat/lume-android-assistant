@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** Constantes centralizadas do piloto de crowdsourcing (ADR 0035 §3/§5/§14). */
 object ContributionPolicy {
-    const val CONSENT_VERSION = "piloto-2026-12-28-v2"
+    const val CONSENT_VERSION = "piloto-2026-12-28-v3"
     const val LICENSE = "CC0-1.0"
     const val RAW_AUDIO = "private"
     const val SCHEMA_VERSION = 1
@@ -19,7 +19,7 @@ object ContributionPolicy {
 
     const val MAX_ZIP_BYTES = 8 * 1024 * 1024
     const val MAX_UNCOMPRESSED_BYTES = 40 * 1024 * 1024
-    const val MAX_ENTRIES = 12
+    const val MAX_ENTRIES = 20
     const val MAX_WAV_BYTES = 1_500_000
 }
 
@@ -49,7 +49,10 @@ data class ContributionClipSpec(
     val optional: Boolean = false,
 )
 
-/** Roteiro fixo da sessão (~30–45 s): 3 perto + 2 a ~1 m + 5 negativas + ambiente opcional. */
+/**
+ * Roteiro fixo da sessão (~1–2 min): 5 positivos (3 perto + 2 a ~1 m), 13 negativas parecidas
+ * (hard negatives agrupadas por família fonética) + ambiente opcional.
+ */
 object ContributionScript {
     private const val PHRASE_MIN_MS = 300
     private const val PHRASE_MAX_MS = 5_000
@@ -69,10 +72,18 @@ object ContributionScript {
         positive("p4_meter", ClipCondition.ONE_METER),
         positive("p5_meter", ClipCondition.ONE_METER),
         phrase("n1_lume", ClipKind.NEGATIVE, "lume", "lume", ClipCondition.NEAR),
+        phrase("n6_olume", ClipKind.NEGATIVE, "o_lume", "o lume", ClipCondition.NEAR),
+        phrase("n7_eilume", ClipKind.NEGATIVE, "ei_lume", "ei, lume", ClipCondition.NEAR),
         phrase("n2_volume", ClipKind.NEGATIVE, "volume", "volume", ClipCondition.NEAR),
+        phrase("n8_ovolume", ClipKind.NEGATIVE, "o_volume", "o volume", ClipCondition.NEAR),
         phrase("n3_luma", ClipKind.NEGATIVE, "oi_luma", "oi, Luma", ClipCondition.NEAR),
-        phrase("n4_tudobem", ClipKind.NEGATIVE, "oi_tudo_bem", "oi, tudo bem", ClipCondition.NEAR),
+        phrase("n9_lula", ClipKind.NEGATIVE, "oi_lula", "oi, Lula", ClipCondition.NEAR),
+        phrase("n10_lucas", ClipKind.NEGATIVE, "oi_lucas", "oi, Lucas", ClipCondition.NEAR),
+        phrase("n11_luana", ClipKind.NEGATIVE, "oi_luana", "oi, Luana", ClipCondition.NEAR),
+        phrase("n12_ilumina", ClipKind.NEGATIVE, "oi_ilumina", "oi, ilumina", ClipCondition.NEAR),
         phrase("n5_ligaluz", ClipKind.NEGATIVE, "liga_a_luz", "liga a luz", ClipCondition.NEAR),
+        phrase("n13_apagaluz", ClipKind.NEGATIVE, "apaga_a_luz", "apaga a luz", ClipCondition.NEAR),
+        phrase("n4_tudobem", ClipKind.NEGATIVE, "oi_tudo_bem", "oi, tudo bem", ClipCondition.NEAR),
         ContributionClipSpec(
             id = "ambient",
             kind = ClipKind.AMBIENT,

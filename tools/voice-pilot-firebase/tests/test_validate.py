@@ -38,11 +38,18 @@ class ValidateTests(unittest.TestCase):
                 self.assertEqual([c["id"] for c in result["clips"]], [s["id"] for s in validate.CLIP_SPECS])
                 self.assertEqual([c["phrase_id"] for c in result["clips"]], [
                     "oi_lume", "oi_lume", "oi_lume", "oi_lume", "oi_lume",
-                    "lume", "volume", "oi_luma", "oi_tudo_bem", "liga_a_luz",
+                    "lume", "o_lume", "ei_lume", "volume", "o_volume",
+                    "oi_luma", "oi_lula", "oi_lucas", "oi_luana", "oi_ilumina",
+                    "liga_a_luz", "apaga_a_luz", "oi_tudo_bem",
                 ])
+                self.assertEqual(len(result["clips"]), 18)
+                if include_ambient:
+                    self.assertEqual(len(result["manifest"]["clips"]) + 1, 19)
+                else:
+                    self.assertEqual(len(result["manifest"]["clips"]), 18)
                 self.assertEqual(result["ambient"] is not None, include_ambient)
                 self.assertEqual(result["zip_sha256"], __import__("hashlib").sha256(data).hexdigest())
-                self.assertGreater(result["uncompressed_size"], 200_000)
+                self.assertGreater(result["uncompressed_size"], 360_000)
                 # leitura leve usada pelo POST
                 self.assertEqual(validate.read_manifest_from_zip(data), manifest)
 
@@ -54,6 +61,7 @@ class ValidateTests(unittest.TestCase):
         m = copy.deepcopy(manifest); m["consent"]["extra"] = 1; cases.append(("BAD_MANIFEST", "consent_fields", m))
         m = copy.deepcopy(manifest); m["schema_version"] = 2; cases.append(("BAD_MANIFEST", "schema_version", m))
         m = copy.deepcopy(manifest); m["consent"]["version"] = "outra"; cases.append(("CONSENT_VERSION", "consent_version", m))
+        m = copy.deepcopy(manifest); m["consent"]["version"] = "piloto-2026-12-28-v2"; cases.append(("CONSENT_VERSION", "consent_version", m))
         m = copy.deepcopy(manifest); m["consent"]["license"] = "CC-BY-4.0"; cases.append(("BAD_MANIFEST", "consent_license", m))
         m = copy.deepcopy(manifest); m["consent"]["raw_audio"] = "public"; cases.append(("BAD_MANIFEST", "consent_raw_audio", m))
         m = copy.deepcopy(manifest); m["batch_id"] = str(uuid.uuid1()); cases.append(("BAD_MANIFEST", "batch_id", m))
@@ -63,6 +71,14 @@ class ValidateTests(unittest.TestCase):
         m = copy.deepcopy(manifest); m["clips"][0]["condition"] = "far"; cases.append(("BAD_MANIFEST", "clip_enum", m))
         m = copy.deepcopy(manifest); m["clips"][0], m["clips"][1] = m["clips"][1], m["clips"][0]
         cases.append(("BAD_MANIFEST", "clip_id", m))
+        m = copy.deepcopy(manifest); m["clips"][5]["phrase_id"] = "oi_lumi"
+        cases.append(("BAD_MANIFEST", "clip_enum", m))
+        m = copy.deepcopy(manifest); m["clips"][6]["phrase_id"] = "lume"
+        cases.append(("BAD_MANIFEST", "clip_enum", m))
+        m = copy.deepcopy(manifest); m["clips"] = m["clips"][:-1]
+        cases.append(("BAD_MANIFEST", "clips_count", m))
+        m = copy.deepcopy(manifest); m["clips"].append(copy.deepcopy(m["clips"][-1]))
+        cases.append(("BAD_MANIFEST", "clips_count", m))
         m = copy.deepcopy(manifest); m["clips"][0]["duration_ms"] = 5200; cases.append(("BAD_MANIFEST", "clip_duration", m))
         m = copy.deepcopy(manifest); m["clips"][1]["sha256"] = m["clips"][0]["sha256"]
         cases.append(("DUPLICATE", "duplicate_clip", m))
@@ -85,6 +101,16 @@ class ValidateTests(unittest.TestCase):
         manifest, files = helpers.make_batch_parts(key="zipsec")
 
         data = helpers.build_zip(manifest, files, extra_entries={"notas.txt": b"oi"})
+        self.assert_code("BAD_ZIP", lambda: validate.validate_zip_bytes(data), "entries_mismatch")
+
+        missing = dict(files)
+        missing.pop("clips/n13_apagaluz.wav")
+        data = helpers.build_zip(manifest, missing)
+        self.assert_code("BAD_ZIP", lambda: validate.validate_zip_bytes(data), "entries_mismatch")
+
+        extra_clip = dict(files)
+        extra_clip["clips/n14_extra.wav"] = helpers.wav_speech(seed=99)
+        data = helpers.build_zip(manifest, extra_clip)
         self.assert_code("BAD_ZIP", lambda: validate.validate_zip_bytes(data), "entries_mismatch")
 
         data = helpers.build_zip(manifest, files, omit_manifest=True)

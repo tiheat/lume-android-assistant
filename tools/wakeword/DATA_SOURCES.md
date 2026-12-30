@@ -68,16 +68,16 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
   de qualquer distribuição pública/comercial. Projeto Firebase **`lume-android-assistant`** (Blaze
   ativo); backend no branch/PR draft #105 (head `ea3429f`); PR #104 (endpoint próprio/NPM) foi
   fechado como superado.
-- **Consentimento e subprocessador:** consentimento versionado `piloto-2026-12-28-v2` (o aceite
-  anterior v1, `piloto-2026-12-26-v1`, não vale), opt-in desligado por padrão, só a própria voz (18+),
+- **Consentimento e subprocessador:** consentimento versionado `piloto-2026-12-28-v3` (os aceites
+  anteriores v2, `piloto-2026-12-28-v2`, e v1, `piloto-2026-12-26-v1`, não valem), opt-in desligado por padrão, só a própria voz (18+),
   sem terceiros; **Google LLC (Firebase/Google Cloud/Play Integrity) como subprocessador/operador**
   para Auth anônimo (UID persistente pseudônimo/HMAC no servidor), App Check/Play Integrity, Storage,
   Functions, Firestore e Logging; áudio/metadados em `southamerica-east1` (São Paulo) e transferência
   internacional inerente aos serviços globais do Google (termos/SCCs do Google Cloud). Política
-  **v1.4** + `.html` em `docs/legal/privacy-policy.md`/`.html`; Data Safety em
+  **v1.5** + `.html` em `docs/legal/privacy-policy.md`/`.html`; Data Safety em
   `docs/play-store/README.md` e ADR 0035 §13.
 - **Manifesto técnico pseudonimizado, sem dados diretos de identidade no arquivo (nome, e-mail,
-  conta, localização, IP):** ZIP com 10 clipes obrigatórios + ambiente opcional (WAV PCM16 16 kHz
+  conta, localização, IP):** ZIP com 18 clipes obrigatórios (5 “oi, Lume” e 13 frases parecidas hard-negative) + ambiente opcional (WAV PCM16 16 kHz
   mono) e `manifest.json` com UUIDs aleatórios `batch_id`/`session_id`/`install_id` (`install_id`
   persistente no aparelho, usado para rate limit e splits), versão do app/modelo, modelo do aparelho
   (sanitizado) e API Android, consentimento (versão/data) e métricas/hashes; sem nome/e-mail/conta/
@@ -120,8 +120,9 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
   canal manual de privacidade (e-mail com `batch_id`) apaga o áudio bruto na nuvem/export local e
   exclui de snapshots futuros, sem “desaprendizado” de modelo treinado. IP fica fora do lote e em
   texto puro (só hash temporário para rate limit; Google processa metadados de conexão).
-- **Uso:** treino/avaliação do v6e (positivos reais + negativas “lume”, “volume”, “oi, Luma”, “oi,
-  tudo bem”, “liga a luz” de várias vozes/aparelhos/sessões) no mesmo protocolo do ADR 0027.
+- **Uso:** treino/avaliação do v6e (positivos reais + negativas “lume”, “o lume”, “ei, lume”,
+  “volume”, “o volume”, “oi, Luma”, “oi, Lula”, “oi, Lucas”, “oi, Luana”, “oi, ilumina”, “liga a
+  luz”, “apaga a luz”, “oi, tudo bem” de várias vozes/aparelhos/sessões) no mesmo protocolo do ADR 0027.
   Scripts em `tools/voice-pilot-firebase/` (branch/PR Firebase), dados, snapshots e export local
   fora do git; `tools/voice-pilot/` (PR #104) fica como referência histórica de validação.
 

@@ -52,13 +52,15 @@ class ContributionZipTest {
     }
 
     @Test
-    fun `zip contem manifesto e 10 wavs pcm16 16k mono`() {
+    fun `zip contem manifesto e 18 wavs pcm16 16k mono`() {
         val zip = ContributionZip.build(manifest(), ContributionScript.required.map { clip(it.id) })
         val entries = entries(zip)
-        assertEquals(11, entries.size)
+        assertEquals(19, entries.size)
         assertNotNull(entries["manifest.json"])
         assertNotNull(entries["clips/p1_near.wav"])
         assertNotNull(entries["clips/n5_ligaluz.wav"])
+        assertNotNull(entries["clips/n13_apagaluz.wav"])
+        assertNotNull(entries["clips/n12_ilumina.wav"])
         val wav = entries["clips/p1_near.wav"]!!
         assertEquals(44 + 16_000 * 2, wav.size)
         assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
@@ -71,7 +73,7 @@ class ContributionZipTest {
         assertEquals("data", String(wav, 36, 4, Charsets.US_ASCII))
         val manifestJson = Json.parseToJsonElement(String(entries["manifest.json"]!!, Charsets.UTF_8))
         assertEquals("batch-1", manifestJson.jsonObject["batch_id"]!!.jsonPrimitive.content)
-        assertEquals(10, manifestJson.jsonObject["clips"]!!.jsonArray.size)
+        assertEquals(18, manifestJson.jsonObject["clips"]!!.jsonArray.size)
     }
 
     @Test
@@ -79,7 +81,7 @@ class ContributionZipTest {
         val ambient = clip("ambient", 3000)
         val zip = ContributionZip.build(manifest(ambient), ContributionScript.required.map { clip(it.id) }, ambient)
         val entries = entries(zip)
-        assertEquals(12, entries.size)
+        assertEquals(20, entries.size)
         assertNotNull(entries["clips/ambient.wav"])
         assertTrue(entries["clips/ambient.wav"]!!.size > 44 + 16_000 * 2)
     }

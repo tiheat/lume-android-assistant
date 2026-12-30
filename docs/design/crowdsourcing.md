@@ -7,8 +7,10 @@
 > Storage + Logging em `southamerica-east1`; sem SDK Firebase Storage). Backend no branch/PR
 > próprio (`tools/voice-pilot-firebase/`, owner B, head `ea3429f`; PR #104 superado) no projeto
 > Firebase **`lume-android-assistant`** (Blaze ativo); restam deploy/smoke real e Play Console manual.
-> Política **v1.4** e matriz de Data Safety em
-> `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13.
+> Política **v1.5** e matriz de Data Safety em
+> `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13. Roteiro
+> ampliado para 5 “oi, Lume” + 13 frases parecidas (hard negatives) = 18 clipes obrigatórios + 1
+> ambiente opcional; consentimento **v3** (`piloto-2026-12-28-v3`).
 
 A página **Ajude a melhorar o “oi, Lume”** fica em **Configurações › Sobre** (`SettingsPage.CONTRIBUTE`,
 dentro do grupo existente **Sobre**, junto de "Sobre o Lume"; não existe grupo "Lume" novo). A tela
@@ -25,10 +27,13 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    o selo **Desligado**; com configuração Firebase presente, os selos possíveis são **Desligado**,
    **Consentimento pendente**, **Pronto**, **Enviando…** e **Enviado** (resumo + selo em até 2 linhas).
 2. **Ligado sem consentimento atual.** Cartão **Consentimento** com versão
-   (`piloto-2026-12-28-v2`), texto completo, ação **Ler a política de privacidade** (abre
-   `settings_about_privacy_url`, política v1.4 no mesmo PR), resumo de licença (`CC0-1.0`) e áudio
+   (`piloto-2026-12-28-v3`), texto completo, ação **Ler a política de privacidade** (abre
+   `settings_about_privacy_url`, política v1.5 no mesmo PR), resumo de licença (`CC0-1.0`) e áudio
    bruto privado, checkbox “Li e aceito contribuir com a minha voz” e **Aceitar e continuar**
-   (desabilitado até marcar). O texto enumera: 10 clipes obrigatórios + ambiente opcional; UUIDs
+   (desabilitado até marcar). O texto enumera: 18 clipes obrigatórios (5 “oi, Lume” e 13 frases
+   parecidas — “lume”, “o lume”, “ei, lume”, “volume”, “o volume”, “oi, Luma”, “oi, Lula”,
+   “oi, Lucas”, “oi, Luana”, “oi, ilumina”, “liga a luz”, “apaga a luz”, “oi, tudo bem”) +
+   ambiente opcional; UUIDs
    aleatórios `batch_id`/`session_id`/`install_id` (`install_id` persistente no aparelho, usado
    para limite de abuso e splits); versão do app, wake model/hash, modelo do aparelho/API Android,
    consentimento (versão/data) e métricas/hashes; chama o manifesto de **pseudonimizado, sem dados
@@ -55,14 +60,17 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    0035 §5.
 3. **Pronto (consentimento aceito).** Switch **Enviar só no Wi-Fi** (padrão ligado), cartão de
    introdução com **Começar sessão**. Selo *Pronto* no hub.
-4. **Sessão guiada (11 passos, ~30–45 s).** Se o pedido de `RECORD_AUDIO` for negado (ou a
+4. **Sessão guiada (19 passos, ~1–2 min)**, em modo foco (só o cartão do passo atual). Se o pedido de `RECORD_AUDIO` for negado (ou a
    permissão faltar), a página mostra feedback de erro com ação **Abrir ajustes** (não fica
    silenciosa).
-   - 3× “oi, Lume” perto (~30 cm) → 2× “oi, Lume” a ~1 m → 5 negativas (“lume”, “volume”,
-     “oi, Luma”, “oi, tudo bem”, “liga a luz”) → ambiente/TV de 3 s **opcional** (pode pular).
-     IDs canônicos do manifesto (ADR 0035 §6/§7): `p1_near`, `p2_near`, `p3_near` (`near`),
-     `p4_meter`, `p5_meter` (`one_meter`), `n1_lume`, `n2_volume`, `n3_luma`, `n4_tudobem`,
-     `n5_ligaluz` (`near`) e `ambient` (campo `ambient`, opcional).
+   - 3× “oi, Lume” perto (~30 cm) → 2× “oi, Lume” a ~1 m → 13 negativas hard-negative agrupadas
+     por família fonética (“lume”, “o lume”, “ei, lume”, “volume”, “o volume”, “oi, Luma”,
+     “oi, Lula”, “oi, Lucas”, “oi, Luana”, “oi, ilumina”, “liga a luz”, “apaga a luz”, “oi, tudo
+     bem”) → ambiente/TV de 3 s **opcional** (pode pular). IDs canônicos do manifesto (ADR 0035
+     §6/§7): `p1_near`, `p2_near`, `p3_near` (`near`), `p4_meter`, `p5_meter` (`one_meter`),
+     `n1_lume`, `n6_olume`, `n7_eilume`, `n2_volume`, `n8_ovolume`, `n3_luma`, `n9_lula`,
+     `n10_lucas`, `n11_luana`, `n12_ilumina`, `n5_ligaluz`, `n13_apagaluz`, `n4_tudobem` (`near`)
+     e `ambient` (campo `ambient`, opcional).
    - Cada clipe: instrução (heading), aviso “só a sua voz (18+)”, medidor de nível rotulado
      (`contentDescription` “Nível do microfone: N%”), **Gravar** / **Parar** (auto-stop 5 s frases,
      3,5 s ambiente; o timer para antes do limite e o PCM é truncado em `maxDurationMs * 16`
@@ -84,10 +92,10 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    no ambiente. Captura pelo mesmo `AudioCapture` (`AudioRecord` 16 kHz mono, fonte
    `VOICE_RECOGNITION`) da wake word; microfone só com a tela aberta, sem serviço em primeiro plano
    novo.
-6. **Revisão final.** Título com heading **Revisão da contribuição**; lista dos 10 clipes
+6. **Revisão final.** Título com heading **Revisão da contribuição**; lista dos 18 clipes
    obrigatórios (+ ambiente, se gravado), com **Ouvir**, **Regravar** (apaga e volta só ao passo
    daquele clipe; ao usar, retorna direto a esta revisão) e **Apagar** só no ambiente opcional; se
-   o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar contribuição** só habilita com os 10
+   o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar contribuição** só habilita com os 18
    obrigatórios e o ambiente resolvido (gravado ou pulado). **Descartar sessão** pede confirmação;
    durante a gravação, **Cancelar sessão** também.
 7. **Envio (primeiro plano apenas).** Antes da primeira tentativa o app gera e guarda no rascunho
@@ -97,7 +105,7 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    de forma preguiçosa (config BuildConfig, sem `google-services.json` obrigatório), o App Check é
    instalado (Play Integrity em release; Debug provider só em debug/emulador) e o Auth faz
    `signInAnonymously` sem UI de login. Fluxo: `prepareContribution` (`southamerica-east1`; payload
-   com IDs, `consent_version` v2, tamanho/SHA-256 do ZIP, token e `invite` opcional) → **PUT
+   com IDs, `consent_version` v3, tamanho/SHA-256 do ZIP, token e `invite` opcional) → **PUT
    OkHttp** do ZIP ≤ 8 MiB na URL V4 assinada (headers exatos: `Content-Type: application/zip`,
    `x-goog-if-generation-match: 0`, `x-goog-content-length-range: 0,8388608`; sem token Firebase;
    HTTPS; sem redirect/retry oculto; **HTTP 412 = já enviado**) → `completeContribution`
@@ -165,8 +173,8 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   envio, retry com mesmos IDs/token, `UPLOAD_INCOMPLETE` retentável, strings novas) e
   `VoiceContributionDeviceTest` (U-21 fluxo com rejeição/recibo copiável/exclusão; U-22 sem config
   ocultando linha/página; `@Full`, emulador API 37 com fakes; sem chaves/áudio reais).
-- Privacidade/Play: política **v1.4** (`docs/legal/privacy-policy.md` + `.html` regenerado),
-  consentimento v2 (`piloto-2026-12-28-v2`), matriz de Data Safety e passo manual do Play Console
+- Privacidade/Play: política **v1.5** (`docs/legal/privacy-policy.md` + `.html` regenerado),
+  consentimento v3 (`piloto-2026-12-28-v3`), matriz de Data Safety e passo manual do Play Console
   em `docs/play-store/README.md` e ADR 0035 §13. Firebase/Google LLC (Auth anônimo/UID, App
   Check/Play Integrity, Storage, Functions, Firestore, Logging) como subprocessador, região
   `southamerica-east1`/transferência internacional, UID pseudônimo/HMAC, logs de request sem
@@ -176,35 +184,85 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   manual LGPD pós-snapshot; projetar/conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do
   owner B. Projeto `lume-android-assistant` (Blaze) e backend head `ea3429f` (`PRIVACY_FACTS.md` conferido); deploy/smoke real, Play Console (inclui habilitar Anonymous no Auth) e A32/faixa interna ainda pendentes (`verificar`).
 
+## Jornada de gravação (proposta para validação do usuário)
+
+`entrada (hub) → consentimento → início → gravar → gravando → ouvir o clipe → … 18 clipes + ambiente
+→ revisão final → envio → recibo`
+
+**Decisões de design desta rodada** (a confirmar pelo usuário):
+
+1. **Modo foco durante a sessão.** Em gravar, ouvir o clipe, revisão final e envio, a página mostra
+   só o passo atual: o cartão de opt-in/privacidade, o Wi-Fi e os recibos saem da frente. Antes,
+   eles ocupavam quase a primeira tela inteira, e **Gravar**, o medidor e o aviso de rejeição ficavam
+   abaixo da dobra em cada um dos 19 passos. Na revisão final o cartão **Enviar só no Wi-Fi** fica
+   logo abaixo da lista, porque ainda afeta o envio. Trade-off: para desligar o piloto no meio da
+   sessão é preciso antes **Cancelar sessão** / **Descartar sessão**; o botão voltar da tela continua
+   disponível.
+2. **Progresso também ao ouvir o clipe.** “Clipe N de 18” (ou “Ambiente (opcional)”) aparece nas
+   duas metades de cada passo.
+3. **Data do recibo legível.** “Enviada em” mostra data e hora locais em pt-BR, não o ISO-8601 UTC
+   que fica gravado no recibo.
+4. Textos, contagens, consentimento e componentes do Design System não mudaram.
+
 ## Previews e prints
 
-Shots no `LumePreviewCatalog` (`settings-hub-contribute-off/pending/ready/uploading/sent`,
-`settings-contribute-off/consent/capture/rejected/error/uploading/review/sent`; `@Preview` em
-Creme claro e Maré escuro). Prints gerados no emulador API 37 (`DesignPreviewActivity`, 1080×2400)
-em [`crowdsourcing/prints/`](crowdsourcing/prints/).
+Shots no `LumePreviewCatalog` (`settings-hub-contribute-off/pending/ready/uploading/sent` e
+`settings-contribute-off/consent/intro/capture/capture-meter/capture-recording/capture-negative/`
+`capture-ambient/rejected/cancel-session/review-clip/review-clip-ambient/review/uploading/error/`
+`sent/delete-confirm`; `@Preview` em Creme claro e Maré escuro). Prints do emulador API 37
+(`DesignPreviewActivity`, 1080×2400, 420 dpi) em [`crowdsourcing/prints/`](crowdsourcing/prints/).
+Os `-full` usam uma janela mais alta só na captura, para mostrar a página inteira que no aparelho
+é vista com rolagem.
+
+### Entrada
 
 | Tela | Creme claro | Maré escuro |
 | --- | --- | --- |
-| Hub · selo Desligado | ![](crowdsourcing/prints/settings-hub-contribute-off-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-off-mare-escuro.webp) |
-| Hub · selo Consentimento pendente | ![](crowdsourcing/prints/settings-hub-contribute-pending-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-pending-mare-escuro.webp) |
-| Hub · selo Pronto | ![](crowdsourcing/prints/settings-hub-contribute-ready-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-ready-mare-escuro.webp) |
-| Hub · selo Enviando… | ![](crowdsourcing/prints/settings-hub-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-uploading-mare-escuro.webp) |
-| Hub · selo Enviado | ![](crowdsourcing/prints/settings-hub-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-sent-mare-escuro.webp) |
+| Hub · Desligado | ![](crowdsourcing/prints/settings-hub-contribute-off-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-off-mare-escuro.webp) |
+| Hub · Consentimento pendente | ![](crowdsourcing/prints/settings-hub-contribute-pending-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-pending-mare-escuro.webp) |
+| Hub · Pronto | ![](crowdsourcing/prints/settings-hub-contribute-ready-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-ready-mare-escuro.webp) |
+| Hub · Enviando… | ![](crowdsourcing/prints/settings-hub-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-uploading-mare-escuro.webp) |
+| Hub · Enviado | ![](crowdsourcing/prints/settings-hub-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-hub-contribute-sent-mare-escuro.webp) |
 | Página · desligado (opt-in off) | ![](crowdsourcing/prints/settings-contribute-off-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-off-mare-escuro.webp) |
-| Página · consentimento | ![](crowdsourcing/prints/settings-contribute-consent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-consent-mare-escuro.webp) |
-| Página · gravando (passo 3/10) | ![](crowdsourcing/prints/settings-contribute-capture-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-mare-escuro.webp) |
-| Página · rejeição local | ![](crowdsourcing/prints/settings-contribute-rejected-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-rejected-mare-escuro.webp) |
-| Página · erro no envio | ![](crowdsourcing/prints/settings-contribute-error-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-error-mare-escuro.webp) |
-| Página · enviando | ![](crowdsourcing/prints/settings-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-uploading-mare-escuro.webp) |
-| Página · revisão final | ![](crowdsourcing/prints/settings-contribute-review-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-mare-escuro.webp) |
-| Página · enviado + recibo (código completo) | ![](crowdsourcing/prints/settings-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-mare-escuro.webp) |
+| Consentimento | ![](crowdsourcing/prints/settings-contribute-consent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-consent-mare-escuro.webp) |
+| Consentimento · página inteira | ![](crowdsourcing/prints/settings-contribute-consent-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-consent-full-mare-escuro.webp) |
+
+### Sessão, em ordem
+
+| Tela | Creme claro | Maré escuro |
+| --- | --- | --- |
+| 1 · Início da sessão | ![](crowdsourcing/prints/settings-contribute-intro-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-intro-mare-escuro.webp) |
+| 2 · Gravar perto (clipe 3 de 18) | ![](crowdsourcing/prints/settings-contribute-capture-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-mare-escuro.webp) |
+| 3 · Gravar a ~1 m (clipe 4) | ![](crowdsourcing/prints/settings-contribute-capture-meter-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-meter-mare-escuro.webp) |
+| 4 · Gravando (nível + Parar) | ![](crowdsourcing/prints/settings-contribute-capture-recording-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-recording-mare-escuro.webp) |
+| 5 · Frase parecida | ![](crowdsourcing/prints/settings-contribute-capture-negative-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-negative-mare-escuro.webp) |
+| 6 · Ambiente (opcional) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-mare-escuro.webp) |
+| 7 · Ouvir o clipe antes de usar | ![](crowdsourcing/prints/settings-contribute-review-clip-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-mare-escuro.webp) |
+| 7b · Ouvir o ambiente (com Pular) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-mare-escuro.webp) |
+| 8 · Revisão final | ![](crowdsourcing/prints/settings-contribute-review-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-mare-escuro.webp) |
+| 8 · Revisão final · página inteira | ![](crowdsourcing/prints/settings-contribute-review-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-full-mare-escuro.webp) |
+| 9 · Enviando | ![](crowdsourcing/prints/settings-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-uploading-mare-escuro.webp) |
+| 10 · Recibo | ![](crowdsourcing/prints/settings-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-mare-escuro.webp) |
+| 10 · Recibo · página inteira | ![](crowdsourcing/prints/settings-contribute-sent-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-full-mare-escuro.webp) |
+
+### Exceções e diálogos
+
+| Tela | Creme claro | Maré escuro |
+| --- | --- | --- |
+| Clipe rejeitado | ![](crowdsourcing/prints/settings-contribute-rejected-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-rejected-mare-escuro.webp) |
+| Erro no envio | ![](crowdsourcing/prints/settings-contribute-error-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-error-mare-escuro.webp) |
+| Descartar sessão? | ![](crowdsourcing/prints/settings-contribute-cancel-session-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-cancel-session-mare-escuro.webp) |
+| Apagar esta contribuição? | ![](crowdsourcing/prints/settings-contribute-delete-confirm-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-delete-confirm-mare-escuro.webp) |
+
+Sem preview própria: diálogo **Enviar usando dados móveis?** (mesmo `LumeConfirmDialog` dos outros
+dois), reprodução ativa (**Ouvir** vira **Parar**) e permissão de microfone negada.
 
 ## Pendências (fora do PR #103)
 
 - Backend/ingestão Firebase no branch/PR do owner B (`tools/voice-pilot-firebase/`, head `ea3429f`),
   projeto `lume-android-assistant` (Blaze ativo): falta deploy/smoke real; `PRIVACY_FACTS.md`
   conferido; PR #104 (endpoint próprio) fechado como superado.
-- Play Console manual: publicar a política v1.4 no GitHub Pages, salvar URL/e-mail/site, Data
+- Play Console manual: publicar a política v1.5 no GitHub Pages, salvar URL/e-mail/site, Data
   Safety (matriz de `docs/play-store/README.md`), Play Integrity/App Check/faixa interna e SHA-256
   do Play App Signing; anotar no PR.
 - Validação em aparelho (A32) dos limiares locais, microfone real e fluxo completo via faixa

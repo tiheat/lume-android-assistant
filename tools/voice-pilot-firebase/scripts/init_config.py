@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-CONSENT_VERSION = "piloto-2026-12-28-v2"
+CONSENT_VERSION = "piloto-2026-12-28-v3"
 
 
 def _token() -> str:
