@@ -58,7 +58,7 @@
   `ContributionScriptTest`, `ContributionAnalyzerTest`, `ContributionManifestTest`,
   `ContributionZipTest`, `ContributionFirebaseGatewayTest`, `ContributionSignedUrlUploaderTest`,
   `ContributionContractTest`, `ContributionPreferencesTest`, `VoiceContributionViewModelTest`,
-  `VoiceContributionDeviceTest` (U-21/U-22).
+  `VoiceContributionDeviceTest` (U-21/U-22), `ClipPlayerDeviceTest` (issue #123).
 
 ## 0. Decisão final Firebase (emenda 28/12/2026 — substitui o backend próprio)
 
@@ -936,6 +936,15 @@ futuras (ex.: dataset público) exigiriam nova revisão de política/Data Safety
   não funciona em sideload/emulador); limiares locais/servidor com áudio real; `VoiceContributionDeviceTest`
   U-21/U-22 com fakes passou no emulador API 37 em 28/12/2026 (2 testes, 0 falhas); A32 ficou
   bloqueado nas execuções anteriores.
+- **Reprodução do clipe ("Ouvir", issue #123):** `AndroidClipPlayer` usava `AudioTrack` em
+  `MODE_STATIC` e checava `STATE_INITIALIZED` logo após o `build`; em `MODE_STATIC` o track nasce
+  em `STATE_NO_STATIC_DATA` (2) até o primeiro `write`, então o "Ouvir" liberava o track sem tocar
+  (comprovado com sonda no emulador API 37: `state not initialized=2`). Corrigido para
+  `MODE_STREAM` + `USAGE_ASSISTANT`/fala (como `AndroidPcmPlayer`), com `write`/espera em thread
+  própria, tratamento de retorno/erro, fim do áudio liberando o track e `stop`/`close` imediatos;
+  `ClipPlayerDeviceTest` (4 testes) verde no emulador API 37 em 30/12/2026 (toca 600 ms até o fim
+  e libera, `playbackHeadPosition` avança, `stop`/novo clipe cortam). Validação do som real no A32
+  fica `verificar` para um build novo (o release 0.1.8 instalado da Play tem o bug).
 - **Rascunho local da sessão:** vive no `SettingsViewModel` (sobrevive a rotação/navegação/erro);
   persistir em `filesDir/contribute/draft` para sobreviver à morte do processo não foi
   implementado (fica `verificar`/próximo).
