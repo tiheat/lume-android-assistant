@@ -61,7 +61,7 @@ class ValidateTests(unittest.TestCase):
         m = copy.deepcopy(manifest); m["consent"]["extra"] = 1; cases.append(("BAD_MANIFEST", "consent_fields", m))
         m = copy.deepcopy(manifest); m["schema_version"] = 2; cases.append(("BAD_MANIFEST", "schema_version", m))
         m = copy.deepcopy(manifest); m["consent"]["version"] = "outra"; cases.append(("CONSENT_VERSION", "consent_version", m))
-        m = copy.deepcopy(manifest); m["consent"]["version"] = "piloto-2026-12-28-v2"; cases.append(("CONSENT_VERSION", "consent_version", m))
+        m = copy.deepcopy(manifest); m["consent"]["version"] = "piloto-2026-12-28-v3"; cases.append(("CONSENT_VERSION", "consent_version", m))
         m = copy.deepcopy(manifest); m["consent"]["license"] = "CC-BY-4.0"; cases.append(("BAD_MANIFEST", "consent_license", m))
         m = copy.deepcopy(manifest); m["consent"]["raw_audio"] = "public"; cases.append(("BAD_MANIFEST", "consent_raw_audio", m))
         m = copy.deepcopy(manifest); m["batch_id"] = str(uuid.uuid1()); cases.append(("BAD_MANIFEST", "batch_id", m))

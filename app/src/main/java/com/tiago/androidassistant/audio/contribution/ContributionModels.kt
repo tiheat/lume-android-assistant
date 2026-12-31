@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** Constantes centralizadas do piloto de crowdsourcing (ADR 0035 §3/§5/§14). */
 object ContributionPolicy {
-    const val CONSENT_VERSION = "piloto-2026-12-28-v3"
+    const val CONSENT_VERSION = "piloto-2026-12-31-v4"
     const val LICENSE = "CC0-1.0"
     const val RAW_AUDIO = "private"
     const val SCHEMA_VERSION = 1
@@ -166,7 +166,7 @@ data class ContributionFirebaseConfig(
             gcmSenderId.isNotBlank() && region.isNotBlank()
 
     companion object {
-        const val DEFAULT_REGION = "southamerica-east1"
+        const val DEFAULT_REGION = "us-east1"
     }
 }
 

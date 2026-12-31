@@ -214,7 +214,7 @@ class PrepareCompleteTests(unittest.TestCase):
         manifest["consent"]["version"] = "piloto-2026-12-26-v1"
         data = helpers.build_zip(manifest, files)
         payload = make_payload(manifest, data)
-        payload["consent_version"] = core.CONSENT_VERSION  # prepare aceita v3; manifesto traz v1
+        payload["consent_version"] = core.CONSENT_VERSION  # prepare aceita v4; manifesto traz v1
         core.prepare_contribution(self.store, self.blobs, KEYS, "u1", payload, now=NOW)
         self.blobs.put("incoming", manifest["batch_id"], data)
         with self.assertRaises(core.CoreError) as ctx:
@@ -231,7 +231,7 @@ class PrepareCompleteTests(unittest.TestCase):
         # zip bomb -> BAD_ZIP, apaga corpo imediatamente (sem cópia em rejected)
         manifest2, files2 = helpers.make_batch_parts(key="bomb")
         bomb = helpers.build_zip(manifest2, files2, extra_entries={"bomb.bin": b"\x00" * 100000})
-        # precisa preparar com consent v3; o zip estoura compress ratio
+        # precisa preparar com consent v4; o zip estoura compress ratio
         payload2 = make_payload(manifest2, bomb)
         core.prepare_contribution(self.store, self.blobs, KEYS, "u2", payload2, now=NOW)
         self.blobs.put("incoming", manifest2["batch_id"], bomb)
@@ -246,7 +246,7 @@ class PrepareCompleteTests(unittest.TestCase):
         manifest, files = helpers.make_batch_parts(key="ids")
         data = helpers.build_zip(manifest, files)
         payload = make_payload(manifest, data)
-        payload["consent_version"] = core.CONSENT_VERSION  # prepare aceita v3; manifesto traz v1
+        payload["consent_version"] = core.CONSENT_VERSION  # prepare aceita v4; manifesto traz v1
         core.prepare_contribution(self.store, self.blobs, KEYS, "u1", payload, now=NOW)
         self.blobs.put("incoming", manifest["batch_id"], data)
         # simula manifesto com install_id diferente do prepare, mas mesmo zip_sha não dá; recria com

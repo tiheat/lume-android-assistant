@@ -30,7 +30,7 @@ import java.util.TimeZone
 /**
  * Implementação Android do piloto (ADR 0035): DataStore próprio no mesmo arquivo de Configurações,
  * captura pelo AudioCapture (mesmo caminho do KWS), reprodução local do clipe e envio Firebase
- * (Auth anônimo + App Check + Functions callables em `southamerica-east1` + PUT OkHttp na URL V4
+ * (Auth anônimo + App Check + Functions callables em `us-east1` + PUT OkHttp na URL V4
  * assinada). Firebase só inicializa no primeiro envio/exclusão e só com configuração completa.
  */
 internal class AndroidContributionBackend(context: Context) : ContributionBackend {

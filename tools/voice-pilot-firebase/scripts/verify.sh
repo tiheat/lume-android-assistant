@@ -4,8 +4,8 @@
 set -euo pipefail
 
 : "${PROJECT_ID:?defina PROJECT_ID}"
-REGION="${REGION:-southamerica-east1}"
-BUCKET="${VOICE_BUCKET:-${PROJECT_ID}-voice-pilot-audio}"
+REGION="${REGION:-us-east1}"
+BUCKET="${VOICE_BUCKET:-${PROJECT_ID}-voice-pilot-audio-use1}"
 LOG_BUCKET="${LOG_BUCKET:-voice-pilot-app-logs}"
 FN_SA="voice-pilot-fn@${PROJECT_ID}.iam.gserviceaccount.com"
 FAIL=0
@@ -26,7 +26,7 @@ printf '%s' "${bucket_json}" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
 loc=d.get("location","").upper()
-ok = loc in ("SOUTHAMERICA-EAST1","SOUTHAMERICA_EAST1")
+ok = loc in ("US-EAST1","US_EAST1")
 sd=(d.get("softDeletePolicy") or d.get("soft_delete_policy") or {}).get("retentionDurationSeconds")
 pap=d.get("publicAccessPrevention") or d.get("public_access_prevention") or d.get("iamConfiguration",{}).get("publicAccessPrevention")
 ver=d.get("versioning",{}).get("enabled") if isinstance(d.get("versioning"),dict) else d.get("versioning_enabled",False)
@@ -50,8 +50,16 @@ print("firestore location:",loc)
 print("firestore pitr:",pitr)
 # PITR desligado (off); qualquer estado ENABLED reprova
 pitr_off = pitr in ("","POINT_IN_TIME_RECOVERY_DISABLED")
-raise SystemExit(0 if loc.lower()=="southamerica-east1" and pitr_off else 1)
-' || { echo "FALHA Firestore (localização southamerica-east1 / PITR desligado)"; FAIL=1; }
+raise SystemExit(0 if loc.lower()=="us-east1" and pitr_off else 1)
+' || { echo "FALHA Firestore (localização us-east1 / PITR desligado)"; FAIL=1; }
+# Firestore na cota free (freeTier=true)
+printf '%s' "${fs_json}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+ft=d.get("freeTier")
+print("firestore freeTier:", ft)
+raise SystemExit(0 if ft is True else 1)
+' || { echo "FALHA Firestore (freeTier=false; esperado true em us-east1)"; FAIL=1; }
 
 # Exclusões no sink _Default: request logs do Cloud Run (remoteIp) e logs do app
 sink_json="$(gcloud logging sinks describe _Default --project="${PROJECT_ID}" --format=json 2>/dev/null || echo '{}')"
@@ -134,7 +142,7 @@ else
 fi
 
 # Provedor Anonymous do Firebase Auth (o deploy.sh NÃO habilita; passo manual no Console)
-auth_token="$(gcloud auth print-access-token 2>/dev/null || true)"
+auth_token="${CLOUDSDK_AUTH_ACCESS_TOKEN:-$(gcloud auth print-access-token 2>/dev/null || true)}"
 auth_json='{}'
 if [[ -n "${auth_token}" ]]; then
   auth_json="$(curl -sS -H "Authorization: Bearer ${auth_token}" \

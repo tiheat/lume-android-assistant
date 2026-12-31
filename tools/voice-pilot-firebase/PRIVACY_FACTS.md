@@ -1,9 +1,9 @@
 # Fatos de privacidade do backend Firebase — piloto de voz "oi, lume" (#75)
 
-Documento de fatos exatos para o owner A redigir a **política de privacidade v1.5** (e
-`privacy-policy.html` regenerado), o **texto de consentimento `piloto-2026-12-28-v3`** e o
+Documento de fatos exatos para o owner A redigir a **política de privacidade v1.6** (e
+`privacy-policy.html` regenerado), o **texto de consentimento `piloto-2026-12-31-v4`** e o
 **Data safety** da Play Console. Reflete o que o backend Firebase implementado neste branch faz
-(ADRs 0035 e 0036/novo ADR; DESIGN.md §§5–14). Sem áudio, token, chave ou dado privado.
+(ADRs 0035 e 0036; DESIGN.md §§5–14). Sem áudio, token, chave ou dado privado.
 
 ## 1. Controlador, operador e subprocessadores
 
@@ -29,19 +29,30 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
 | --- | --- | --- |
 | Firebase Auth (Anonymous) | login anônimo; `uid` pseudônimo estável por instalação | global (Google); provedor **Anonymous** habilitado manualmente no Console Firebase/Identity Platform (`deploy.sh` não habilita; sem ele `signInAnonymously` falha); App Check enforcement |
 | App Check / Play Integrity | atestação de integridade do app em release (Play) | global; Play Integrity só aceita app instalado pela Play (`PLAY_RECOGNIZED`); debug provider só debug/emulador |
-| Cloud Firestore (Native) | metadados técnicos, quarentena, snapshots, rate limit, config | **`southamerica-east1`** (São Paulo; localização imutável); **PITR off**; sem backups agendados |
-| Cloud Storage | ZIPs (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | bucket dedicado **`southamerica-east1`**; privado; Uniform access; Public Access Prevention enforced; **sem versionamento**; **soft delete 0** (desligado); sem retention lock; sem CORS/website; criptografia padrão Google; lifecycle `incoming/` 1 dia e `rejected/` 7 dias |
-| Cloud Functions 2nd gen / Cloud Run | callables `prepareContribution`, `completeContribution`, `deleteContribution`; função agendada `runRetention` | **`southamerica-east1`**; Python 3.12; `min_instances=0` |
-| Cloud Scheduler | job horário da retenção criado por `on_schedule` | **`southamerica-east1`**; timezone `America/Sao_Paulo` |
+| Cloud Firestore (Native) | metadados técnicos, quarentena, snapshots, rate limit, config | **`us-east1`** (EUA; localização imutável); **PITR off**; sem backups agendados; **freeTier=true** (cota gratuita do Firestore) |
+| Cloud Storage | ZIPs (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | bucket dedicado **`lume-android-assistant-voice-pilot-audio-use1`** em **`us-east1`** (elegível à cota gratuita do Storage); privado; Uniform access; Public Access Prevention enforced; **sem versionamento**; **soft delete 0** (desligado); sem retention lock; sem CORS/website; criptografia padrão Google; lifecycle `incoming/` 1 dia e `rejected/` 7 dias |
+| Cloud Functions 2nd gen / Cloud Run | callables `prepareContribution`, `completeContribution`, `deleteContribution`; função agendada `runRetention` | **`us-east1`**; Python 3.12; `min_instances=0` |
+| Cloud Scheduler | job horário da retenção criado por `on_schedule` | **`us-east1`**; timezone `America/Sao_Paulo` |
 | Secret Manager | segredos HMAC/token/convite (fora do repo) | automático (Google); acesso só pela SA `voice-pilot-fn` e admin |
-| Cloud Logging | logs de aplicação (bucket dedicado **1 dia**) e logs internos/auditoria do Google | bucket da aplicação em `southamerica-east1`; ver §5 |
+| Cloud Logging | logs de aplicação (bucket dedicado **1 dia**) e logs internos/auditoria do Google | bucket da aplicação `voice-pilot-app-logs` em `us-east1`; ver §5 |
 
-- **Transferência internacional:** os dados de áudio/metadados ficam no Brasil
-  (`southamerica-east1`), mas os serviços gerenciados do Google (Auth, App Check, Play Integrity,
-  controle de acesso, faturamento, suporte, logs internos/auditoria e eventual replicação de
-  controle) podem processar metadados fora do Brasil/EUA conforme os termos/SCCs do Google Cloud.
-  A política deve declarar essa transferência internacional e as salvaguardas contratuais do
-  Google.
+- **Transferência internacional:** o áudio e os metadados do piloto são armazenados e
+  processados **nos Estados Unidos (`us-east1`, Carolina do Sul, EUA)**, o que
+  caracteriza **transferência internacional de dados** a partir do Brasil (LGPD, art. 33), com
+  a **Google LLC** como subprocessador. Os serviços gerenciados do Google (Auth, App Check, Play
+  Integrity, controle de acesso, faturamento, suporte, logs internos/auditoria e eventual
+  replicação de controle) também podem processar dados fora do Brasil/EUA conforme os
+  termos/SCCs do Google Cloud. A política e o consentimento devem declarar essa transferência
+  internacional (EUA) e as salvaguardas contratuais do Google Cloud.
+- **Cota gratuita e custo:** a migração para `us-east1` (ADR 0036) recoloca o projeto nas cotas
+  gratuitas do Firebase/Google Cloud: Firestore com `freeTier=true` (1 GiB armazenado, 50 mil
+  leituras/dia, 20 mil escritas/dia), Cloud Storage em região elegível (5 GB-mês, 5 mil uploads
+  e 50 mil downloads/mês), Cloud Functions (2 milhões de invocações/mês no limite free) e Cloud
+  Logging dentro do free tier; o piloto mantém `global_cap=200`, retenção de 90 dias (teto) e
+  `config/pilot.enabled` como kill switch. Buckets antigos em `southamerica-east1` e o lote de
+  teste em quarentena foram descartados/removidos na migração; o bucket default
+  (`lume-android-assistant.firebasestorage.app`) ficou vazio (0 objetos, sem dados do piloto;
+  permanece na região antiga apenas para o deploy das Storage rules deny, sem custo de armazenamento).
 - **Não há servidor próprio do desenvolvedor:** o app não envia áudio para servidor mantido pelo
   desenvolvedor; envia para o Firebase/Google (subprocessador) quando o usuário opta por
   contribuir. Conversa normal continua sem envio de áudio.
@@ -101,7 +112,7 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
 - **Nosso código (Functions/admin):** nunca grava corpo, áudio, ZIP, transcrição, token, convite,
   URL assinada, UID cru, e-mail ou IP cru. Logs de aplicação são JSON curto só com `event`,
   `batch_id`/estado/código curto/contagens. Ficam em bucket dedicado **1 dia**
-  (`voice-pilot-app-logs`, `southamerica-east1`), com exclusão no sink `_Default` dos logs de
+  (`voice-pilot-app-logs`, `us-east1`), com exclusão no sink `_Default` dos logs de
   request do Cloud Run (`run.googleapis.com/requests`, que contêm `httpRequest.remoteIp`/user
   agent) e dos logs das funções do piloto. Data Access audit logs do Firestore/GCS não são
   habilitados. Sentry do app não recebe áudio/UID/token/convite.
@@ -204,10 +215,10 @@ seus próprios prazos, fora do controle do controlador, conforme termos/DPA e do
 
 ## 7. Consentimento e o que muda nos textos
 
-- **Nova `consent_version`:** `piloto-2026-12-28-v3` (inválida `piloto-2026-12-28-v2` e `piloto-2026-12-26-v1`; pedir novo
+- **Nova `consent_version`:** `piloto-2026-12-31-v4` (inválida `piloto-2026-12-28-v3`, `piloto-2026-12-28-v2` e `piloto-2026-12-26-v1`; pedir novo
   aceite). Deve citar Firebase/Google LLC como subprocessador e os componentes (Auth anônimo/UID,
   App Check/Play Integrity, Cloud Storage, Cloud Functions, Firestore, Cloud Logging), a região
-  `southamerica-east1` e a transferência internacional inerente; explicar o **UID anônimo
+  `us-east1` (EUA) e a transferência internacional inerente; explicar o **UID anônimo
   persistente** como identificador pseudônimo ligado aos lotes (não é conta com e-mail/login).
 - **"Não recebe áudio" / "sem conta":** ajustar para distinguir a conversa normal (não enviada)
   da **contribuição opt-in** enviada ao Firebase/Google; "sem conta" = sem login/e-mail/perfil,

@@ -147,7 +147,7 @@ class FirestoreStore:
 
 
 # ---------------------------------------------------------------------------
-# Adaptador Cloud Storage (privado; bucket `southamerica-east1`; soft delete 0)
+# Adaptador Cloud Storage (privado; bucket em `us-east1`; soft delete 0)
 # ---------------------------------------------------------------------------
 class GcsBlobStore:
     def __init__(self, bucket_name: str) -> None:

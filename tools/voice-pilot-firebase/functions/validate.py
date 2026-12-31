@@ -39,7 +39,7 @@ FRAME_MS = 20
 VAD_FRAME_SAMPLES = SAMPLE_RATE_HZ * FRAME_MS // 1000  # 320
 CLIP_SAMPLE = 32112  # 0.98 * 32767, igual ao ContributionAnalyzer do app
 
-CONSENT_VERSION = "piloto-2026-12-28-v3"
+CONSENT_VERSION = "piloto-2026-12-31-v4"
 ACCEPTED_CONSENT_VERSIONS = frozenset({CONSENT_VERSION})
 ACCEPTED_LICENSES = frozenset({"CC0-1.0"})
 ACCEPTED_RAW_AUDIO = frozenset({"private"})

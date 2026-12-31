@@ -80,7 +80,7 @@ class ContributionFirebaseGatewayTest {
         apiKey = "public-api-key",
         gcmSenderId = "123456789012",
         storageBucket = "lume-voice-pilot.firebasestorage.app",
-        region = "southamerica-east1",
+        region = "us-east1",
         inviteCode = "convite-piloto",
     )
     private val batch = ContributionBatch(
@@ -103,7 +103,7 @@ class ContributionFirebaseGatewayTest {
         assertEquals(BATCH_ID, payload["batch_id"])
         assertEquals(SESSION_ID, payload["session_id"])
         assertEquals(INSTALL_ID, payload["install_id"])
-        assertEquals("piloto-2026-12-28-v3", payload["consent_version"])
+        assertEquals("piloto-2026-12-31-v4", payload["consent_version"])
         assertEquals(batch.zip.size, payload["zip_size"])
         assertEquals(FirebaseContributionGateway.sha256Hex(batch.zip), payload["zip_sha256"])
         assertEquals(TOKEN, payload["delete_token"])
@@ -274,7 +274,7 @@ class ContributionFirebaseGatewayTest {
                 gcmSenderId = "123",
             ).configured,
         )
-        assertEquals("southamerica-east1", ContributionFirebaseConfig.DEFAULT_REGION)
+        assertEquals("us-east1", ContributionFirebaseConfig.DEFAULT_REGION)
     }
 
     @Test

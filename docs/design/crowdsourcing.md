@@ -4,13 +4,13 @@
 > [#75](https://github.com/tiheat/lume-android-assistant/issues/75),
 > [ADR 0035](../decisions/0035-crowdsourcing-voz-oi-lume.md)); decisões fechadas: CC0 1.0, áudio
 > bruto privado e Firebase (Auth anônimo + App Check/Play Integrity + Functions + Firestore +
-> Storage + Logging em `southamerica-east1`; sem SDK Firebase Storage). Backend no branch/PR
+> Storage + Logging em `us-east1`; sem SDK Firebase Storage). Backend no branch/PR
 > próprio (`tools/voice-pilot-firebase/`, owner B, head `ea3429f`; PR #104 superado) no projeto
 > Firebase **`lume-android-assistant`** (Blaze ativo); restam deploy/smoke real e Play Console manual.
-> Política **v1.5** e matriz de Data Safety em
+> Política **v1.6** e matriz de Data Safety em
 > `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13. Roteiro
 > ampliado para 5 “oi, Lume” + 13 frases parecidas (hard negatives) = 18 clipes obrigatórios + 1
-> ambiente opcional; consentimento **v3** (`piloto-2026-12-28-v3`). **Jornada de gravação validada
+> ambiente opcional; consentimento **v4** (`piloto-2026-12-31-v4`). **Jornada de gravação validada
 > pelo usuário em 30/12/2026** (issue
 > [#121](https://github.com/tiheat/lume-android-assistant/issues/121)): modo foco confirmado,
 > revisão final agrupada e numerada, barra de progresso da sessão e recibo novo em destaque.
@@ -31,8 +31,8 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    o selo **Desligado**; com configuração Firebase presente, os selos possíveis são **Desligado**,
    **Consentimento pendente**, **Pronto**, **Enviando…** e **Enviado** (resumo + selo em até 2 linhas).
 2. **Ligado sem consentimento atual.** Cartão **Consentimento** com versão
-   (`piloto-2026-12-28-v3`), texto completo, ação **Ler a política de privacidade** (abre
-   `settings_about_privacy_url`, política v1.5 no mesmo PR), resumo de licença (`CC0-1.0`) e áudio
+   (`piloto-2026-12-31-v4`), texto completo, ação **Ler a política de privacidade** (abre
+   `settings_about_privacy_url`, política v1.6 no mesmo PR), resumo de licença (`CC0-1.0`) e áudio
    bruto privado, checkbox “Li e aceito contribuir com a minha voz” e **Aceitar e continuar**
    (desabilitado até marcar). O texto enumera: 18 clipes obrigatórios (5 “oi, Lume” e 13 frases
    parecidas — “lume”, “o lume”, “ei, lume”, “volume”, “o volume”, “oi, Luma”, “oi, Lula”,
@@ -43,8 +43,8 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    consentimento (versão/data) e métricas/hashes; chama o manifesto de **pseudonimizado, sem dados
    diretos de identidade no arquivo (nome, e-mail, conta, localização, IP)** e cita **Firebase/Google
    LLC como subprocessador/operador** com componentes (Auth anônimo/UID, App Check/Play Integrity,
-   Cloud Storage, Cloud Functions, Cloud Firestore, Cloud Logging), região `southamerica-east1` e
-   transferência internacional; o UID anônimo persistente é identificador pseudônimo ligado aos
+   Cloud Storage, Cloud Functions, Cloud Firestore, Cloud Logging), região `us-east1` (EUA) e
+   transferência internacional (LGPD, art. 33); o UID anônimo persistente é identificador pseudônimo ligado aos
    lotes (HMAC no servidor; não entra no manifesto/export). Explica **“não recebe áudio”** (conversa
    vs contribuição opt-in) e **“sem conta”** (sem login/e-mail/senha; conta anônima Firebase criada
    no primeiro envio; limpar dados/reinstalar gera novo UID e perde recibos). Retenção explícita
@@ -119,8 +119,8 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    IDs são gerados). Depois do opt-in/consentimento, no primeiro envio o Firebase é inicializado
    de forma preguiçosa (config BuildConfig, sem `google-services.json` obrigatório), o App Check é
    instalado (Play Integrity em release; Debug provider só em debug/emulador) e o Auth faz
-   `signInAnonymously` sem UI de login. Fluxo: `prepareContribution` (`southamerica-east1`; payload
-   com IDs, `consent_version` v3, tamanho/SHA-256 do ZIP, token e `invite` opcional) → **PUT
+   `signInAnonymously` sem UI de login. Fluxo: `prepareContribution` (`us-east1`; payload
+   com IDs, `consent_version` v4, tamanho/SHA-256 do ZIP, token e `invite` opcional) → **PUT
    OkHttp** do ZIP ≤ 8 MiB na URL V4 assinada (headers exatos: `Content-Type: application/zip`,
    `x-goog-if-generation-match: 0`, `x-goog-content-length-range: 0,8388608`; sem token Firebase;
    HTTPS; sem redirect/retry oculto; **HTTP 412 = já enviado**) → `completeContribution`
@@ -181,7 +181,7 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   das SDKs; `allowBackup=false` já cobre o backup.
 - Rede: `FirebaseContributionGateway`/`ContributionFirebaseProtocol` (fluxo puro testável),
   `FirebaseContributionCaller` (Auth anônimo preguiçoso, App Check antes, `FirebaseFunctions` em
-  `southamerica-east1`, retry de login anônimo uma vez), `ContributionAppCheck` (debug = Debug
+  `us-east1`, retry de login anônimo uma vez), `ContributionAppCheck` (debug = Debug
   provider só em `debugImplementation`; release = Play Integrity), `SignedUrlOkHttpUploader` (PUT
   binário com OkHttp, timeout 30 s, sem redirects/retry oculto, 412 = já enviado; sem token
   Firebase; sem SDK `firebase-storage`). Config público injetado no build
@@ -203,11 +203,11 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   `VoiceContributionDeviceTest` (U-21 fluxo com rejeição, revisão agrupada, progresso acessível,
   recibo novo destacado/copiável/exclusão; U-22 sem config ocultando linha/página; `@Full`,
   emulador API 37 com fakes; sem chaves/áudio reais).
-- Privacidade/Play: política **v1.5** (`docs/legal/privacy-policy.md` + `.html` regenerado),
-  consentimento v3 (`piloto-2026-12-28-v3`), matriz de Data Safety e passo manual do Play Console
+- Privacidade/Play: política **v1.6** (`docs/legal/privacy-policy.md` + `.html` regenerado),
+  consentimento v4 (`piloto-2026-12-31-v4`), matriz de Data Safety e passo manual do Play Console
   em `docs/play-store/README.md` e ADR 0035 §13. Firebase/Google LLC (Auth anônimo/UID, App
   Check/Play Integrity, Storage, Functions, Firestore, Logging) como subprocessador, região
-  `southamerica-east1`/transferência internacional, UID pseudônimo/HMAC, logs de request sem
+  `us-east1` (EUA)/transferência internacional (LGPD, art. 33), UID pseudônimo/HMAC, logs de request sem
   `remoteIp`/app sem corpo/áudio/token/URL/convite e bucket de 1 dia, GCS sem soft delete (0)/
   versionamento, Firestore sem PITR/backups agendados, retenção 24 h (efetiva ~25 h)/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do
   início), +90 d Auth/HMAC, sanitizados/HMAC 2 anos, backups/export local com mesma purga e canal
@@ -260,10 +260,12 @@ Shots no `LumePreviewCatalog` (`settings-hub-contribute-off/pending/ready/upload
 `settings-contribute-off/consent/intro/capture/capture-meter/capture-recording/capture-negative/`
 `capture-ambient/rejected/cancel-session/review-clip/review-clip-ambient/review/uploading/error/`
 `sent/sent-history/delete-confirm`; `@Preview` em Creme claro e Maré escuro). Prints do emulador
-API 37 (`DesignPreviewActivity`, 1080×2400, 420 dpi; issue #121 regenerada em 30/12/2026) em
+API 37 (`DesignPreviewActivity`, 1080×2400, 420 dpi; issue #121 regenerada em 30/12/2026;
+prints de consentimento `settings-contribute-consent`/`consent-full` Creme/Maré regenerados em
+30/12/2026 para a região `us-east1`/consentimento v4/política v1.6) em
 [`crowdsourcing/prints/`](crowdsourcing/prints/). Os `-full` usam uma janela mais alta só na
-captura (720 px de largura × 5550 px a 280 dpi na revisão; 1080 px × 3500/3250 px a 420 dpi nos
-recibos), para mostrar a página inteira que no aparelho é vista com rolagem.
+captura (720 px de largura × 5550 px a 280 dpi na revisão e 720×6500 no consentimento; 1080 px
+× 3500/3250 px a 420 dpi nos recibos), para mostrar a página inteira que no aparelho é vista com rolagem.
 
 ### Entrada
 
@@ -314,7 +316,7 @@ dois), reprodução ativa (**Ouvir** vira **Parar**) e permissão de microfone n
 - Backend/ingestão Firebase no branch/PR do owner B (`tools/voice-pilot-firebase/`, head `ea3429f`),
   projeto `lume-android-assistant` (Blaze ativo): falta deploy/smoke real; `PRIVACY_FACTS.md`
   conferido; PR #104 (endpoint próprio) fechado como superado.
-- Play Console manual: publicar a política v1.5 no GitHub Pages, salvar URL/e-mail/site, Data
+- Play Console manual: publicar a política v1.6 no GitHub Pages, salvar URL/e-mail/site, Data
   Safety (matriz de `docs/play-store/README.md`), Play Integrity/App Check/faixa interna e SHA-256
   do Play App Signing; anotar no PR.
 - Validação em aparelho (A32) dos limiares locais, microfone real e fluxo completo via faixa
