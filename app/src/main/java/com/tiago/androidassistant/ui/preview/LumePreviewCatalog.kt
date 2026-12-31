@@ -475,6 +475,19 @@ object LumePreviewCatalog {
             settings = sampleSettings.copy(sttMode = SttMode.LITELLM),
             picker = ModelPickerState(ModelField.STT, result = untypedModels, host = "litellm.casa.lan"),
         ),
+        "settings-picker-untyped" to SettingsShot(
+            SettingsPage.CONNECTION,
+            picker = ModelPickerState(ModelField.CONNECTION, result = untypedModels, host = "litellm.casa.lan"),
+        ),
+        "settings-picker-stt-missing" to SettingsShot(
+            SettingsPage.VOICE,
+            settings = sampleSettings.copy(sttMode = SttMode.LITELLM),
+            picker = ModelPickerState(
+                ModelField.STT,
+                result = ModelCatalogResult(listOf(ServerModel("medio", null), ServerModel("transcricao", ModelCategory.STT, categoryGuessed = true)), typed = false),
+                host = "litellm.casa.lan",
+            ),
+        ),
         "settings-picker-loading" to SettingsShot(
             SettingsPage.CONNECTION,
             picker = ModelPickerState(ModelField.CONNECTION, loading = true, host = "litellm.casa.lan"),
@@ -1153,3 +1166,11 @@ private fun PreviewTypingTablet() = LumePreviewCatalog.Render("listen-chat-typin
 @Preview(name = "Principal · digitando · tablet (900 dp livres) · Floresta escuro", widthDp = 800, heightDp = 900)
 @Composable
 private fun PreviewTypingTabletDark() = LumePreviewCatalog.Render("listen-chat-typing", LumeThemeId.FLORESTA, dark = true)
+
+@Preview(name = "Seletor · sem tipo (Conversa) · Creme claro", widthDp = 360, heightDp = 800)
+@Composable
+private fun PreviewPickerUntyped() = LumePreviewCatalog.Render("settings-picker-untyped", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Seletor · padrão fora do servidor · Maré escuro", widthDp = 360, heightDp = 800)
+@Composable
+private fun PreviewPickerSttMissing() = LumePreviewCatalog.Render("settings-picker-stt-missing", LumeThemeId.MARE, dark = true)

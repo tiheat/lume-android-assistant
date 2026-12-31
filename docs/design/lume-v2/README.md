@@ -185,5 +185,5 @@ Telas: `idle`, `download`, `listen`, `capture`, `transcribe`, `think`, `speak`, 
 `settings-agent-off` (ADR 0024), `confirm`, `panel-confirming`, `panel-awaiting-unlock`,
 `panel-unlock-expired`, `settings-agent-locked-writes` (ADR 0026), `agent-done`, `agent-running`,
 `agent-search`, `panel-agent-done`, `ds-conversation` (ADR 0030), `ds-gallery`, `listen-chat`
-(ADR 0032). Telas da principal aceitam o sufixo `-typing` (como se o teclado estivesse aberto;
+(ADR 0032), `settings-picker-untyped`, `settings-picker-stt-missing` (#133). Telas da principal aceitam o sufixo `-typing` (como se o teclado estivesse aberto;
 o que sai depende da altura livre da janela).

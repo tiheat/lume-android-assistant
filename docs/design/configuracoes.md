@@ -291,7 +291,7 @@ Pedido do usuário em 26/12/2026, no comentário da #86: em vez de digitar o nom
 | --- | --- | --- |
 | Conexão · Modelo | Conversa | a da Conexão (rascunho) |
 | Voz · Modelo de voz | Voz (TTS) | a da Conexão |
-| Voz · Modelo de transcrição | Transcrição (STT); primeira opção “Padrão (openai/gpt-transcribe)” = campo vazio | a da Conexão |
+| Voz · Modelo de transcrição | Transcrição (STT); opção “Padrão (openai/gpt-transcribe)” = campo vazio, se o servidor o listar | a da Conexão |
 | Agente · Modelo com o celular bloqueado | Conversa | a da Conexão (no modo simples, a mesma chave serve os dois estados) |
 | Perfis · Modelo (bloqueado e desbloqueado) | Conversa | a **chave do perfil**; vazia usa a da Conexão. Cada chave vê só os próprios modelos |
 
@@ -315,9 +315,13 @@ Pedido do usuário em 26/12/2026, no comentário da #86: em vez de digitar o nom
    `audio_speech` → **Voz**, `audio_transcription` → **Transcrição**, o resto → **Outros** (aparece
    só em “Mostrar todos”).
 4. **Se o enriquecimento falhar ou for negado** (403 para chave virtual, versão antiga): a lista vem
-   sem tipo, com o selo “sem tipo informado no servidor”. Uma heurística pelo nome sugere o filtro
-   (`tts`/`speech` → Voz; `transcribe`/`whisper`/`stt` → Transcrição; `embed` → Outros) e o selo diz
-   “provável”. Nada é escondido: **Mostrar todos** (no rodapé) tira o pré-filtro.
+   sem tipo. Uma heurística pelo nome sugere o filtro (`transcri`/`whisper`/`stt`/`speech-to-text` →
+   Transcrição; `tts`/`speech` ou as palavras `voz`/`voice`/`fala` → Voz; `embed` → Outros) e o selo
+   diz “provável”. Conversa **nunca** é adivinhada. Modelo sem tipo **não entra em nenhum seletor
+   pré-filtrado** (issue #133): aparece só em **Mostrar todos**, com o selo “sem tipo informado”, e a
+   folha avisa que há modelos assim. Consequência: com chave virtual sem acesso ao tipo, o seletor de
+   Conversa abre vazio e a escolha passa por **Mostrar todos**; preencher `model_info.mode` e liberar
+   `/model_group/info` para a chave evita isso.
 5. **A confirmar no servidor real**, com a chave do próprio usuário e sem colar segredos no PR/log:
    - se `/v1/models` com a chave virtual lista só os modelos dela (aliases incluídos);
    - se `/model_group/info` ou `/model/info` aceita chave virtual ou exige a master key, e se filtra
@@ -336,7 +340,7 @@ Pedido do usuário em 26/12/2026, no comentário da #86: em vez de digitar o nom
   em altura total) e a lista em `LumeOptionList` (id, selo do tipo, “atual” com Check). **Sem chips
   de filtro** (feedback do usuário na #86): cada campo já exige uma categoria fixa, então a folha
   abre **pré-filtrada** por ela (Conexão e perfis = Conversa; Voz = TTS; Transcrição = STT). Modelos
-  de tipo desconhecido aparecem na lista com o selo “sem tipo informado”. Rodapé discreto, com uma
+  de tipo desconhecido só aparecem em **Mostrar todos**, com o selo “sem tipo informado” (#133). Rodapé discreto, com uma
   só ação de texto: **Mostrar todos** (tira o pré-filtro). **Não há** “Digitar outro nome” nem
   “Atualizar lista” (decidido pelo usuário): só se escolhe o que o servidor oferece, e a lista
   recarrega sozinha (ver “Quando buscar”). Tocar numa linha escolhe e fecha. O valor entra no
@@ -349,7 +353,10 @@ Pedido do usuário em 26/12/2026, no comentário da #86: em vez de digitar o nom
   (`surfaceContainer`). Com “remover animações”, ficam paradas.
 - **Lista:** valor atual no topo. Se ele não estiver na lista, aparece com o selo “não encontrado
   no servidor” (aviso), sem ser apagado.
-- **Vazio** (pré-filtro sem itens): “Nenhum modelo de voz nesta chave.” com **Mostrar todos**.
+- **Vazio** (pré-filtro sem itens): “Nenhum modelo identificado como de voz nesta chave.” com
+  **Mostrar todos**.
+- **Só o que o servidor lista:** nenhuma linha escolhível vem de fora de `/v1/models`. O padrão da
+  transcrição (“Padrão (openai/gpt-transcribe)” = campo vazio) só é oferecido se o servidor o listar.
 - **Erro:** a mesma `LumeActionFeedback` de §5.1, **dentro da folha** (“Não foi possível listar os
   modelos.” com Detalhes: endpoint, tipo do erro, tempo; nunca a chave), a frase “O modelo atual
   (medio) continua valendo.” e a ação **Tentar de novo** (repete a busca da abertura, não é um atualizar manual). O valor atual
@@ -533,8 +540,8 @@ O que mudou em relação à proposta:
   o andamento ("Testando…") só sai com o resultado.
 - **Validação:** tocar no resumo "Corrija a URL base…" rola a página até os campos do topo.
 - **Seletor:** o valor atual aparece no topo com o selo "atual" (e "não encontrado no servidor"
-  quando a última lista não o tem); na transcrição, "Padrão (openai/gpt-transcribe)" é a primeira
-  opção. O cache em memória mostra a lista na hora e ela é buscada de novo a cada abertura; um
+  quando a última lista não o tem); na transcrição, "Padrão (openai/gpt-transcribe)" vem logo abaixo,
+  só quando o servidor lista esse modelo e ele não é o atual. O cache em memória mostra a lista na hora e ela é buscada de novo a cada abertura; um
   Testar conexão que dá certo atualiza a lista da Conexão em segundo plano.
 - **Aparência:** sem o cartão de prévia (Q6), como no mockup.
 - **Sobre o Lume (Q2):** versão, privacidade (com link para a política) e licenças (link para
@@ -558,6 +565,9 @@ Gerados no emulador API 37 (Pixel 7, 1080×2400, 420 dpi) com a `DesignPreviewAc
 | Sistema e permissões, Sempre | ![](configuracoes/prints/settings-system-creme-claro.webp) | ![](configuracoes/prints/settings-system-battery-ok-mare-escuro.webp) |
 | Com o app aberto / Parada | ![](configuracoes/prints/settings-system-app-open-creme-claro.webp) | ![](configuracoes/prints/settings-system-stopped-mare-escuro.webp) |
 | Aparência / Sobre | ![](configuracoes/prints/settings-about-creme-claro.webp) | ![](configuracoes/prints/settings-appearance-mare-escuro.webp) |
+| Seletor sem tipo (#133) | ![](configuracoes/prints/settings-picker-untyped-creme-claro.webp) | ![](configuracoes/prints/settings-picker-untyped-mare-escuro.webp) |
+| Seletor, padrão fora do servidor (#133) | ![](configuracoes/prints/settings-picker-stt-missing-creme-claro.webp) | ![](configuracoes/prints/settings-picker-stt-missing-mare-escuro.webp) |
+| Seletor vazio (voz) / transcrição (#133) | ![](configuracoes/prints/settings-picker-empty-creme-claro.webp) | ![](configuracoes/prints/settings-picker-stt-mare-escuro.webp) |
 | Seletor: Conexão / busca | ![](configuracoes/prints/settings-picker-chat-creme-claro.webp) | ![](configuracoes/prints/settings-picker-search-mare-escuro.webp) |
 | Seletor: voz / transcrição sem tipo | ![](configuracoes/prints/settings-picker-tts-creme-claro.webp) | ![](configuracoes/prints/settings-picker-stt-mare-escuro.webp) |
 | Seletor: carregando / vazio / erro | ![](configuracoes/prints/settings-picker-loading-creme-claro.webp) ![](configuracoes/prints/settings-picker-empty-creme-claro.webp) | ![](configuracoes/prints/settings-picker-error-mare-escuro.webp) |

@@ -157,18 +157,49 @@ class ModelCatalogTest {
     }
 
     @Test
-    fun `filtro por categoria mantem os sem tipo e busca por trecho`() {
+    fun `filtro por categoria esconde os sem tipo e busca por trecho`() {
         val models = listOf(
             ServerModel("medio", ModelCategory.CHAT),
             ServerModel("Leve", null),
             ServerModel("tts-1", ModelCategory.TTS),
             ServerModel("whisper", ModelCategory.STT),
         )
-        assertEquals(listOf("medio", "Leve"), filterModels(models, ModelCategory.CHAT, "").map { it.id })
-        assertEquals(listOf("Leve", "tts-1"), filterModels(models, ModelCategory.TTS, "").map { it.id })
-        assertEquals(listOf("Leve"), filterModels(models, ModelCategory.CHAT, " le ").map { it.id })
-        assertEquals(4, filterModels(models, null, "").size)
+        assertEquals(listOf("medio"), filterModels(models, ModelCategory.CHAT, "").map { it.id })
+        assertEquals(listOf("tts-1"), filterModels(models, ModelCategory.TTS, "").map { it.id })
+        assertEquals(listOf("whisper"), filterModels(models, ModelCategory.STT, "").map { it.id })
+        assertEquals(emptyList<String>(), filterModels(models, ModelCategory.CHAT, " le ").map { it.id })
+        assertEquals("Mostrar todos", 4, filterModels(models, null, "").size)
+        assertEquals(listOf("Leve"), filterModels(models, null, " le ").map { it.id })
         assertEquals(listOf("whisper"), filterModels(models, null, "WHIS").map { it.id })
+    }
+
+    @Test
+    fun `lista sem tipo nao vaza para nenhum seletor`() = runBlocking {
+        route(
+            "/v1/models" to ok("""{"data":[{"id":"medio"},{"id":"leve"},{"id":"voz-casa"},{"id":"transcricao"}]}"""),
+            "/model_group/info" to MockResponse().setResponseCode(403),
+            "/model/info" to MockResponse().setResponseCode(403),
+        )
+        val result = client.list(LlmConfig(base(), model = ""))
+        assertFalse(result.typed)
+        assertEquals(emptyList<String>(), filterModels(result.models, ModelCategory.CHAT, "").map { it.id })
+        assertEquals(listOf("voz-casa"), filterModels(result.models, ModelCategory.TTS, "").map { it.id })
+        assertEquals(listOf("transcricao"), filterModels(result.models, ModelCategory.STT, "").map { it.id })
+        assertEquals(4, filterModels(result.models, null, "").size)
+    }
+
+    @Test
+    fun `heuristica reconhece apelidos em portugues e ingles sem adivinhar conversa`() {
+        fun guess(id: String) = LiteLlmModelCatalogClient.guessCategory(id)
+        listOf("voz", "Voz-Casa", "casa/voice", "fala_natural", "openai/tts-1", "speech-hd").forEach {
+            assertEquals(it, ModelCategory.TTS, guess(it))
+        }
+        listOf("transcricao", "Transcrição", "transcribe-pt", "whisper-1", "stt-local", "speech-to-text").forEach {
+            assertEquals(it, ModelCategory.STT, guess(it))
+        }
+        listOf("medio", "leve", "pesado", "invoice-reader", "falcon-7b", "gpt-5-mini").forEach {
+            assertEquals(it, null, guess(it))
+        }
     }
 
     @Test

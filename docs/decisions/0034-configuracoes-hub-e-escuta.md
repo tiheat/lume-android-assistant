@@ -59,7 +59,9 @@
    os dois perfis) viram `LumeModelField` + `LumeModelPickerSheet`: `GET /v1/models` (respeita a
    chave; o perfil usa a própria chave, vazia cai na da Conexão) e uma chamada de tipo
    (`/model_group/info`, reserva `/model/info`); sem tipo, heurística pelo nome com "(provável)" e
-   aviso; pré-filtro pela categoria do campo, busca por nome e só **Mostrar todos** no rodapé; erro
+   aviso (**revisto em 31/12/2026, [#133](https://github.com/tiheat/lume-android-assistant/issues/133)**:
+   modelo sem tipo só aparece em "Mostrar todos"; o padrão de transcrição só é opção se o servidor o
+   listar; a heurística reconhece apelidos em português e nunca adivinha "conversa"); pré-filtro pela categoria do campo, busca por nome e só **Mostrar todos** no rodapé; erro
    com **Tentar de novo**. **Sem "Digitar outro nome" e sem "Atualizar lista"** (decisão do usuário,
    26/12/2026): a lista recarrega a cada abertura e depois de um Testar conexão que deu certo. Cache
    só em memória no ViewModel por URL normalizada + hash local da chave. Valor salvo fora da lista
@@ -99,6 +101,10 @@
   Configurações na Play mudam (ver PR).
 
 ## Pendências (`verificar`)
+
+- #133: no servidor real, conferir se `/v1/models` com a chave virtual traz modelo que a chave não
+  pode usar (o app não tem como saber; restringir `models` da chave) e se o tipo (`mode`) chega ao
+  app — sem ele, o seletor de Conversa abre vazio e a escolha é por "Mostrar todos".
 
 - Servidor LiteLLM real com a chave virtual do usuário (§5.2 item 5): se `/v1/models` lista só os
   modelos da chave, se `/model_group/info` ou `/model/info` aceitam chave virtual e se TTS/STT têm
