@@ -186,6 +186,16 @@ data class LumeSizes(
      * deitado), eles saem até o teclado fechar (issue #83).
      */
     val typingRoomyHeight: Dp = 600.dp,
+    /** A partir desta largura, Configurações mostra lista e detalhe lado a lado (docs/design/configuracoes.md §7). */
+    val settingsWideWidth: Dp = 600.dp,
+    /** Largura da lista do hub em duas colunas. */
+    val settingsListPane: Dp = 320.dp,
+    /** Altura máxima da caixa de Detalhes da área de resultado (rola por dentro acima disso). */
+    val feedbackDetailsMaxHeight: Dp = 168.dp,
+    /** Altura de uma linha de esqueleto do seletor de modelos. */
+    val skeletonRow: Dp = 44.dp,
+    /** Altura máxima da lista do seletor de modelos (a folha não cobre a tela inteira). */
+    val pickerListMaxHeight: Dp = 360.dp,
 )
 
 /** Durações (ms) e parâmetros de movimento (seção 9). As specs ficam em [LumeAnimations]. */
@@ -213,6 +223,50 @@ data class LumeMotion(
     val chipWaveMs: Int = 900,
     val chipWaveStaggerMs: Int = 150,
     val chipWaveMinScale: Float = 0.45f,
+    /** Círculos do fundo: período (ms) de ida e volta de cada brilho (primos entre si, para não sincronizar). */
+    val backdropDriftAMs: Int = 22000,
+    val backdropDriftBMs: Int = 29000,
+    /** Deriva máxima, como fração da maior dimensão da tela. */
+    val backdropDriftFraction: Float = 0.06f,
+    /** Aumento máximo de escala ("respiração") do brilho. */
+    val backdropBreathScale: Float = 0.08f,
+    /**
+     * Lume (opção A aprovada, issue #82). Períodos em ms de um ciclo completo (sobe e desce); todos os
+     * valores são intensidade 1,0. Respiração do corpo/halo: escala do corpo e, no halo, raio e alpha extra.
+     */
+    val orbBreathMs: Int = 5200,
+    val orbBreathScale: Float = 0.03f,
+    val orbHaloGrow: Float = 0.16f,
+    val orbHaloAlphaBoost: Float = 0.12f,
+    /** Anel externo: alpha base→pico, encolhimento máximo do raio e período. */
+    val ringOuterMs: Int = 6200,
+    val ringOuterAlphaMin: Float = 0.18f,
+    val ringOuterAlphaMax: Float = 0.50f,
+    val ringOuterRadiusShrink: Float = 0.03f,
+    /** Anel interno: alpha base→pico, crescimento máximo do raio, período e defasagem (fração de ciclo). */
+    val ringInnerMs: Int = 7400,
+    val ringInnerAlphaMin: Float = 0.42f,
+    val ringInnerAlphaMax: Float = 0.62f,
+    val ringInnerRadiusGrow: Float = 0.03f,
+    val ringInnerPhase: Float = 0.5f,
+    /** Arco de brilho que gira no anel externo: abertura (graus), período de uma volta, alpha de pico e espessura. */
+    val ringArcSpanDeg: Float = 100f,
+    val ringArcMs: Int = 16000,
+    val ringArcPeakAlpha: Float = 0.62f,
+    val ringArcStroke: Dp = 2.2.dp,
+    /**
+     * Forma orgânica do corpo: ondas viajando no contorno (2 e 3 lobos; amplitude como fração do raio,
+     * período em ms — negativo = sentido contrário — e fase em radianos) e giro lento da forma.
+     */
+    val bodyWave2Amp: Float = 0.022f,
+    val bodyWave2Ms: Int = 9000,
+    val bodyWave2Phase: Float = 0f,
+    val bodyWave3Amp: Float = 0.016f,
+    val bodyWave3Ms: Int = -13000,
+    val bodyWave3Phase: Float = 1.3f,
+    val bodySpinMs: Int = 40000,
+    /** Mensagem de sucesso de Configurações some sozinha depois disto (não com TalkBack nem detalhes abertos). */
+    val feedbackAutoDismissMs: Int = 8000,
 )
 
 /** Parâmetros do gesto do painel (spec do painel, "Gestos e animação do swipe up"). */

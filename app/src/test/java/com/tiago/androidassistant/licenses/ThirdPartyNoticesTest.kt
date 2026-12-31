@@ -123,7 +123,8 @@ class ThirdPartyNoticesTest {
     fun `inventario cobre versoes resolvidas e separa runtime teste build`() {
         val versions = parseVersions(repoRoot.resolve("gradle/libs.versions.toml"))
         val expected = listOf(
-            "kotlin" to "2.2.21",
+            "kotlin" to "2.4.21",
+            "firebaseBom" to "35.3.0",
             "coreKtx" to "1.15.0",
             "lifecycle" to "2.8.7",
             "activityCompose" to "1.9.2",

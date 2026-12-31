@@ -6,8 +6,11 @@ Este documento define como o design do app é aplicado, verificado e documentado
 [lume-v2-especificacao.md](lume-v2/lume-v2-especificacao.md)), mapa da implementação, padrão de
 Configurações extensíveis e prints.
 
-**Em validação:** [redesign de Configurações em hub + páginas](configuracoes.md) (proposta da
-issue #86, com mockups; ainda não implementado).
+**Configurações:** [hub + páginas](configuracoes.md) (issues #86 e #95, aprovado em 26/12/2026 e
+implementado no [ADR 0034](../decisions/0034-configuracoes-hub-e-escuta.md)): especificação,
+mockups, componentes novos do DS e prints das telas reais em
+[`configuracoes/prints/`](configuracoes/prints/). O piloto de crowdsourcing de voz (#75) adiciona a
+página **Ajude a melhorar o “oi, lume”** em Configurações: [crowdsourcing.md](crowdsourcing.md).
 
 ## Regra principal
 
@@ -139,6 +142,43 @@ As previews fazem parte do código e passam pelo mesmo guardrail: nada de cores/
 - **No PR**: anexe os prints das previews (obrigatório para telas) e descreva decisões de design tomadas; a revisão de design acontece nos prints antes do merge.
   - Prints versionados no repositório (ex.: `docs/design/lume-v2/previews/`) devem ser referenciados no corpo do PR por URL **fixada no commit** (`https://raw.githubusercontent.com/<owner>/<repo>/<sha>/docs/...`), nunca pelo nome do branch. O link de branch quebra quando o branch é apagado depois do merge; commits de PR continuam acessíveis pelo GitHub (`refs/pull/N/head`) mesmo com squash. Depois do merge, a referência estável é o caminho do arquivo na `main`.
 - **Ao migrar telas para o Design System**: atualize a documentação da tela/tokens e reduza a baseline em `config/design-system-baseline.txt`.
+
+## Fundo animado (círculos de brilho)
+
+`LumeBackground` desenha os dois círculos `glowA`/`glowB` e, por padrão, os anima de leve (deriva + respiração, tokens `motion.backdrop*` em `LumeMotion`; tabela em [lume-v2/design-system.md](lume-v2/design-system.md)). Estados: animado só com a tela RESUMED e sem "remover animações" (`rememberAmbientMotionEnabled()`); caso contrário, estático idêntico ao anterior. Passe `animate = false` para forçar o estático. Previews: `backdrop` (estático) e `backdrop-motion` no `LumePreviewCatalog` — o catálogo renderiza estático por padrão (prints reproduzíveis) e o sufixo `-motion` liga o movimento. Decisão: [ADR 0009](../decisions/0009-design-lume-v2.md).
+
+### Lume (orbe) e anéis animados — opção A (aprovada)
+
+`LumeOrb` anima, além da expressão por fase, a **respiração** do corpo/halo, os **dois anéis** (externo: alpha 0,18→0,50, raio −3%, 6,2 s; interno: alpha 0,42→0,62, raio +3%, 7,4 s, defasado meio ciclo), um **arco de brilho de 100°** girando no anel externo (16 s) e a **forma orgânica do corpo** (ondas de 2 e 3 lobos ±2,2%/±1,6% em 9 s/−13 s e giro lento em 40 s; a carinha não gira). Opção A "Equilibrada" escolhida pelo usuário entre A/B/C ([proposta](proposta-movimento-lume.md), issue #82). Tokens `motion.orbBreath*`, `ringOuter*`, `ringInner*`, `ringArc*`, `bodyWave*`, `bodySpinMs` em `LumeMotion` (tabela em [lume-v2/design-system.md](lume-v2/design-system.md)); mesma cor única do Lume. Estados: animado só RESUMED e sem "remover animações" (`rememberAmbientMotionEnabled()`); fora disso, desenho estático idêntico ao original; `DOWNLOAD` fica estático. Previews: `listen` (estático) e `listen-motion` no catálogo. Decisão: [ADR 0009](../decisions/0009-design-lume-v2.md).
+
+## Disponibilidade: orelhas e Parar
+
+Decisão no [ADR 0031](../decisions/0031-interacao-continua-e-modalidade.md); especificação visual
+na [seção 4 do design-system.md](lume-v2/design-system.md#4-orbe-e-estados) (regra das orelhas) e no
+componente Composer.
+
+- **Orelhas = o Lume ouve ou recebe mensagem agora.** Visíveis esperando a wake word, ouvindo o
+  comando/confirmação e falando uma resposta já completa (estado `SpeakingListening`); ocultas
+  pensando, falando com o texto ainda chegando, transcrevendo, desligado, baixando e em erro. Uma
+  só regra (`AssistantState.isAvailable`) alimenta o controlador, a tela, o painel e as mini ondas
+  do selo; não recalcule por fase na tela.
+- **Botão do composer, um slot só (issue #94):** com texto, **Enviar** (em qualquer estado; durante
+  um turno a mensagem o interrompe e substitui); sem texto, **microfone** (começa a captura de um
+  comando falado, pedindo a permissão se faltar), **ouvindo** (mini ondas do selo animadas) enquanto
+  captura/transcreve/confirma — tocar cancela — e **Parar** pensando/gerando/falando. Não há
+  Parar/Cancelar na base (lá só “Tentar de novo” no erro; ligar/parar a escuta fica só em
+  Configurações › Sistema e permissões, ADR 0034). A notificação mantém
+  “Parar”/“Cancelar”.
+- **Fala no composer, um só jeito (issue #98):** wake word e microfone têm a mesma apresentação.
+  Transcrevendo sem texto, o hint do campo é “Transcrevendo…” (o TalkBack o lê); chegando a fala,
+  ela é escrita no campo e enviada sozinha logo depois (sem balão separado, botão ainda “ouvindo”,
+  campo sem edição até o envio). Previews: `transcribe` (hint) e `transcribe-text` (fala no campo).
+- **Painel sem botões (issue #94):** sem Abrir/Fechar; tocar fora ou voltar fecha e cala a fala,
+  arrastar para cima abre o app; TalkBack tem o scrim “Fechar o painel” e as ações “Abrir o app” e
+  “Fechar o painel” no cabeçalho. Confirmação e desbloqueio não mudam.
+- **Falando e já ouvindo:** selo “Falando…” com mini ondas em movimento, orelhas, e o subtítulo
+  diz que dá para chamar pela wake word ou digitar para interromper.
+- Prints: [`lume-v2/previews/interacao-continua/`](lume-v2/previews/interacao-continua/).
 
 ## Ícone e splash do Lume
 

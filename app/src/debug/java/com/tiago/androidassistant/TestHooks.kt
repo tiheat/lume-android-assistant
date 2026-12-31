@@ -7,7 +7,9 @@ import com.tiago.androidassistant.core.AudioCues
 import com.tiago.androidassistant.core.DeviceLock
 import com.tiago.androidassistant.core.Microphone
 import com.tiago.androidassistant.data.AppSettings
+import com.tiago.androidassistant.audio.contribution.ContributionBackend
 import com.tiago.androidassistant.llm.ChatClient
+import com.tiago.androidassistant.llm.ModelCatalogClient
 
 /**
  * Pontos de injeção dos testes e2e (instrumentados), **só no build debug**. O build release tem
@@ -43,6 +45,12 @@ object TestHooks {
     /** Bipes/tons (padrão: `ToneAudioCues`). */
     @Volatile var cues: AudioCues? = null
 
+    /** Lista de modelos do seletor de Configurações (lida a cada uso pelo `AppContainer`). */
+    @Volatile var modelCatalog: ModelCatalogClient? = null
+
+    /** Backend do piloto de voz (fake nos testes/e2e; null = Firebase real do build, se configurado). */
+    @Volatile var contributionBackend: ContributionBackend? = null
+
     /** Controlador inteiro já montado pelo teste (tem prioridade sobre os campos acima). */
     @Volatile var controller: AssistantController? = null
 
@@ -69,6 +77,8 @@ object TestHooks {
         assistantConfig = null
         cues = null
         controller = null
+        modelCatalog = null
+        contributionBackend = null
         rebuild()
     }
 }

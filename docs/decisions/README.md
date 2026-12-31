@@ -4,7 +4,7 @@ Registro versionado das decisões, planos, validações e pendências do projeto
 o que antes ficava espalhado entre README, `docs/design/`, `AGENTS.md`, descrições de PRs e notas
 de sessão.
 
-**Estado consultado em:** 26/12/2026 (horário local, UTC-3), `main` em `0b93404` (rotação/ADR 0029;
+**Estado consultado em:** 26/12/2026 (horário local, UTC-3), `main` em `ca98426` (proposta de Configurações do PR #88 mergeada; implementação no ADR 0034); antes, `main` em `0b93404` (rotação/ADR 0029;
 ADRs 0028/0029 já na `main`, validação do v5 no PR #96 em revisão).
 **Fontes:** código e docs da `main`, PRs e runs (`gh`), notas de estado do projeto (Project
 knowledge, 26/12/2026) e a especificação aprovada do Lume v2, versionada em
@@ -45,7 +45,7 @@ versionado junto do código.
 | [0006](0006-tts.md) | TTS Android + sanitização e frente via LiteLLM | Android/sanitização validada (A32); LiteLLM implementado (PR #10 mergeado em `5aa38d7`, seção Voz no DS; A32 pendente) |
 | [0007](0007-sempre-ouvindo.md) | Modo Sempre ouvindo (FGS, wake lock, restauração) | validada (A32) |
 | [0008](0008-assistente-painel-continuidade.md) | Assistente padrão, painel, wake surface e continuidade | validada (A32)¹; confirmação da tela bloqueada no A32 pendente; sem histórico anterior com o aparelho bloqueado mergeado ([PR #15](https://github.com/tiheat/lume-android-assistant/pull/15), `0dc0c0e`; A32 pendente) |
-| [0009](0009-design-lume-v2.md) | Design: direção Lume e Lume v2 | aprovada; implementada no PR #23 (merge `b902890`); cor única do Lume em todas as fases (23/12/2026, `fix/lume-color`); mini ondas do selo animam só ao ouvir (25/12/2026, `feat/animate-listening-icon`); A32 pendente; contraste de `outlineStrong`/`onPrimary` sobre `tertiary` aceito pelo usuário |
+| [0009](0009-design-lume-v2.md) | Design: direção Lume e Lume v2 | aprovada; implementada no PR #23 (merge `b902890`); cor única do Lume em todas as fases (23/12/2026, `fix/lume-color`); mini ondas do selo animam só ao ouvir (25/12/2026, `feat/animate-listening-icon`); círculos de fundo, Lume (orbe) e anéis animados — opção A "Equilibrada" aprovada pelo usuário (26/12/2026, `feat/animar-circulos-fundo`, issue #82); A32 pendente; contraste de `outlineStrong`/`onPrimary` sobre `tertiary` aceito pelo usuário |
 | [0010](0010-design-system-guardrails.md) | Design System: tokens, guardrails e previews | aprovada; DS + migração com baseline vazia no PR #23 (merge `b902890`) |
 | [0011](0011-ci-e-fluxo-pr.md) | CI GitHub Actions e fluxo de PR | aprovada; falha intermitente corrigida no PR #16 (`1ba0f8a`); CI da `main` pós-#16 verde; CI instrumentado (wake surface) mergeado no PR #22 (`f884372`) |
 | [0012](0012-modelos-e-binarios.md) | Modelos e binários fora do git | aprovada |
@@ -58,7 +58,7 @@ versionado junto do código.
 | [0019](0019-build-de-release.md) | Build de release, versionamento e publicação na Play (tag `vX.Y.Z`, `version.properties`, upload ao internal obrigatório em toda tag, sem opção de pular, e promoção manual) | em andamento ([PR #34](https://github.com/tiheat/lume-android-assistant/pull/34) + fluxo de tag/Play deste PR; upload key, service account, primeiro AAB manual, environment `release-prod` e símbolos nativos pendentes; R8 no [0025](0025-r8-minify-release.md)) |
 | [0020](0020-politica-de-retry.md) | Política de retry de rede/LLM (1 retry pré-resposta; nunca em read timeout/stream cortado/4xx/422) | em andamento ([PR #36](https://github.com/tiheat/lume-android-assistant/pull/36); e2e no emulador/aparelho `verificar`; 0018 reservado ao Sentry) |
 | [0021](0021-rebrand-lume.md) | Rebrand para Lume: nome, `applicationId` `com.tiago.lume` (package Kotlin intacto), ícone A (Creme fixo) e splash | em andamento (implementado no PR do rebrand; repo e projeto do Sentry renomeados; reinstalação no A32 `verificar`) |
-| [0022](0022-target-sdk-37.md) | Target/compile SDK 37 (Android 17): exigência da Play (≥36), AGP 8.13 com suppress, permissão de rede local, `versionName` 0.1.1 (depois 0.1.2, 0.1.3, 0.1.4, 0.1.5 e 0.1.6) | em andamento (teclado: `adjustNothing` na MainActivity; build, testes JVM e smoke e2e no emulador API 37; A32 e Play `verificar`) |
+| [0022](0022-target-sdk-37.md) | Target/compile SDK 37 (Android 17): exigência da Play (≥36), AGP 8.13 com suppress, permissão de rede local, `versionName` 0.1.1 (depois 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.1.6, 0.1.7 e 0.1.8) | em andamento (teclado: `adjustNothing` na MainActivity; build, testes JVM e smoke e2e no emulador API 37; A32 e Play `verificar`) |
 | [0023](0023-icone-por-tema.md) | Ícone do launcher acompanha o tema (activity-alias por tema, `DONT_KILL_APP`; splash e notificação ficam Creme) | em andamento (JVM e emulador API 30 verdes; correção do fechamento ao trocar de tema na próxima versão, emulador API 37 verde; launcher visual e A32 `verificar`) |
 | [0024](0024-ferramentas-agente-fase-2.md) | Ferramentas do agente, fase 2: `tool_calls` no SSE, laço no app (4 voltas, 8 s/ferramenta, 120 s), modo bloqueado só leitura (guarda do app), alias por estado (`leve`/`medio`), perfis separados opt-in, `buscar_web` | em andamento (validado contra o LiteLLM real em emulador/JVM, `allowed_tools` aplicado; voz e A32/S23 `verificar`) |
 | [0025](0025-r8-minify-release.md) | R8 no release: minify/ofuscação (full mode), `shrinkResources`, keep só para JNI do sherpa-onnx/ORT, mapping ao Sentry | em andamento (check, `release-smoke` API 37 e LLM fake/download no API 30 verdes; dex −84%, APK −5,3%; Whisper com fala, upload do mapping e A32 `verificar`; entra no 0.1.4, que vai ao teste interno para essa validação; o 0.1.3 saiu sem R8) |
@@ -67,7 +67,10 @@ versionado junto do código.
 | [0028](0028-agp-9-r8-otimizado.md) | AGP 9.5.3 + Gradle 9.6.1 (Kotlin embutido, sem suppress do `compileSdk` 37); R8 com redução de recursos otimizada e reempacotamento de classes (padrões do AGP 9, sem opt-out); tabela de símbolos nativos no AAB (`SYMBOL_TABLE`, NDK 30.0 fixado; só o JNI Java do ORT contribui) | em andamento (check, `release-inspect` e smokes no emulador API 37; dex −3,4%; Play Console da próxima versão e A32 `verificar`) |
 | [0029](0029-telemetria-pipeline-voz.md) | Telemetria do pipeline de voz no Sentry: porta `Telemetry` com vocabulário fechado (enums/números/booleanos), spans `voice.turn`/`voice.prepare` a 100%, logs e erros tratados com teto, Release Health explícito, dashboards/alertas especificados | em andamento (JVM e `check` verdes; dados reais no Sentry e dashboards/alertas `verificar`) |
 | [0030](0030-transparencia-modo-agentico.md) | Modo agêntico transparente (issues #79/#80): fala intermediária, cartão de ações (descrição natural + desfecho, sem JSON/argumentos/resultados) e resposta final em itens separados; histórico do LLM e privacidade da tela bloqueada inalterados; uma voz por turno no TTS LiteLLM (troca remota → aparelho no máximo uma vez, só por falha) | em andamento (JVM, guardrail e prints no emulador; voz LiteLLM e telas no S23/A32 `verificar`) |
+| [0031](0031-interacao-continua-e-modalidade.md) | Interação contínua (issues #84/#85/#94/#98; slot único no composer: Enviar/microfone/ouvindo/Parar; painel sem botões): turno liberado quando o texto completa (fala em cauda, `SpeakingListening`), novo pedido interrompe a fala, Parar (composer/base/notificação), modalidade da entrada (só voz fala; texto digitado nunca usa TTS), fala transcrita no campo do composer com hint "Transcrevendo…" e envio automático (#98), estratégia de eco e orelhas = disponível para ouvir/receber mensagem (issues #84/#85) | em andamento (JVM e e2e no emulador; eco real, fone/Bluetooth e teclado no aparelho `verificar`) |
 | [0032](0032-estado-na-rotacao.md) | Estado sobrevive à rotação sem `configChanges`: principal por altura disponível (deitado: coluna do Lume + conversa com campo; avisos abaixo do Lume; sem selo de espera com conversa; teclado esconde avisos/botões só com < 600 dp livres — #83), rascunho e ações de Configurações num `SettingsViewModel` (lido uma vez, `viewModelScope`), conversa sem pular ao fim ao recriar, `LumeExpandable` saveable, painel não repede o desbloqueio | em andamento (check e `E2eRotationDeviceTest` no emulador API 37; A32 `verificar`) |
+| [0034](0034-configuracoes-hub-e-escuta.md) | Configurações em hub + páginas (issues #86/#95): hub com resumo e selo, salvar por página com rascunho compartilhado e diálogo ao sair, área de resultado com Detalhes (sem chave/corpo HTTP), seletor de modelos do servidor (`/v1/models` + tipo, pré-filtro, só "Mostrar todos"), lista e detalhe ≥ 600 dp; escuta em Sistema e permissões com modo em 3 opções (Desligada/Com o app aberto/Sempre) e "Parar escuta agora", fora da principal | em andamento (JVM, guardrail, check e e2e no emulador API 37; LiteLLM real, A32 e Play Console `verificar`) |
+| [0035](0035-crowdsourcing-voz-oi-lume.md) | Crowdsourcing de voz opt-in "oi, Lume" (issue #75): página em Configurações › Sobre (oculta sem configuração Firebase completa; sem controles na principal), decisões fechadas CC0 1.0 + áudio bruto privado + Firebase Blaze (Auth anônimo/UID pseudônimo + App Check/Play Integrity + Functions callables em `southamerica-east1` + PUT OkHttp em URL V4 assinada, sem SDK Storage; Firestore/Logging; PR #104 superado), consentimento v3 (`piloto-2026-12-28-v3`), política v1.5 + `.html`, Data Safety, retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do início), +90 d Auth/HMAC, manifesto sanitizado/índices HMAC/tombstones/hashes 2 anos, backups/export local e canal manual pós-snapshot; sessão guiada com 18 clipes obrigatórios (5 "oi, Lume" + 13 frases parecidas/hard negatives por família fonética) + ambiente opcional, validação local/servidor (VAD = `ContributionAnalyzer.kt`), ZIP+manifesto pseudonimizado, validações/erros mapeados, recibos com `batch_id` completo/cópia, quarentena/moderação, splits por contribuidor (HMAC UID)+sessão, v6e; PR C incluído | em andamento — app/legal Firebase implementado no PR #103 e backend no PR #105; ampliação das hard negatives do roteiro (13 frases parecidas, consentimento v3/política v1.5) nesta entrega; `mise run check`/`design-check`/`build-html --check` verdes; design da jornada de gravação **validado pelo usuário em 30/12/2026** e ajustado na issue #121 / [PR #122](https://github.com/tiheat/lume-android-assistant/pull/122) (modo foco, barra de progresso da sessão acessível, revisão final agrupada/numerada com ambiente opcional fora da contagem e recibo novo em destaque; prints regenerados); falta backend/projeto Firebase real (owner B), Play Console manual (política v1.5/Data Safety/Play Integrity/SHA-256), A32/faixa interna, `PRIVACY_FACTS.md` e revisão única final do Lume |
 
 ¹ Wake surface em background e continuidade da conversa validadas no A32; tela bloqueada validada
 em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper tiny medida offline no
@@ -163,7 +166,31 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   testes e licenças removidos (modelos antigos apagados do aparelho na 1ª carga). Paridade Kotlin ×
   Python em JVM e no emulador; A32 `verificar` (passos no
   [ADR 0027](0027-wake-word-oi-lume-microwakeword.md#integração-no-app-issue-90)). Retreino na #91.
-
+- **Configurações em hub + páginas e escuta em Sistema e permissões** (issues #86 e #95): implementado
+  conforme o design aprovado ([configuracoes.md](../design/configuracoes.md)); principal sem nenhum
+  controle de escuta ("Sempre ouvindo", "Iniciar escuta", "Parar escuta"). LiteLLM real do seletor, A32 e screenshots da Play `verificar`.
+  [ADR 0034](0034-configuracoes-hub-e-escuta.md).
+- **Crowdsourcing de voz "oi, Lume"** (issue #75, PR #103, migrado para Firebase Blaze; hard
+  negatives ampliadas para 13 frases nesta entrega):
+  página opt-in em Configurações › Sobre (oculta sem config Firebase completa), consentimento v3
+  `piloto-2026-12-28-v3` com manifesto técnico pseudonimizado (sem dados diretos de identidade no
+  arquivo) + Firebase/Google LLC como subprocessador (Auth anônimo/UID pseudônimo/HMAC, App
+  Check/Play Integrity, Cloud Storage, Cloud Functions, Cloud Firestore, Cloud Logging),
+  `southamerica-east1` + transferência internacional, “não recebe áudio”/“sem conta” explicados,
+  retenção 24 h/7 d/30 d/90 d pós-fim (teto 90 d → ≤180 d do início) + +90 d Auth/HMAC; manifesto
+  sanitizado/índices HMAC/tombstones/hashes 2 anos, backups/export local com mesma purga, canal
+  manual pós-snapshot; sessão guiada (5 "oi, Lume" + 13 frases parecidas/hard negatives + ambiente
+  opcional; 18 clipes obrigatórios), validação
+  local, revisão/regravar/apagar, ZIP + manifesto pseudonimizado, envio Firebase em primeiro plano
+  (sem SDK Storage), Wi-Fi-only, recibos com `batch_id` completo/cópia, exclusão pelo app e erros
+  mapeados (`APP_CHECK`, `UNAUTHENTICATED`, `CONSENT_VERSION`, `BAD_*`, `UPLOAD_INCOMPLETE`,
+  `SNAPSHOTTED` etc.); acessibilidade (rejeição em região viva/heading, medidor rotulado);
+  PR C incluído: política v1.5 + `.html`, matriz de Data Safety/passo manual em
+  `docs/play-store/README.md`, `tools/wakeword/DATA_SOURCES.md`, ADR 0027/0035/índice,
+  `docs/design/crowdsourcing.md` + prints atualizados. Decisões fechadas: CC0 1.0, áudio bruto
+  privado; PR #104 (endpoint próprio) superado. Projeto **`lume-android-assistant`** (Blaze ativo),
+  backend head `ea3429f` (`PRIVACY_FACTS.md` conferido); Pendências: deploy/smoke real, Play Console
+  (política/Data Safety/Anonymous provider/Play Integrity/SHA-256), A32 faixa interna e OK final do Lume.
 - **Telemetria do pipeline de voz no Sentry** (`openchamber/feat-observabilidade-sentry`): porta
   `Telemetry` em `observability/` (no-op sem DSN, `safe()` nunca quebra o fluxo) com spans
   `voice.turn` (filhos capture/stt/llm/tool/confirm/tts) e `voice.prepare` a 100%, logs
@@ -178,6 +205,13 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   Configurações nem cancela salvar/testar/prévia (agora num `SettingsViewModel`), não pula a
   conversa para o fim, mantém seções recolhíveis abertas e o painel não pede o desbloqueio de novo.
   Sem `configChanges`. A32 `verificar`. [ADR 0032](0032-estado-na-rotacao.md).
+
+- **Interação contínua e modalidade** (`openchamber/feat-interacao-continua`, issues #84/#85): com o
+  texto da resposta completo, a fala segue em cauda e a sessão já aceita wake word e texto (o novo
+  pedido cala a fala; eco: microfone fechado se a resposta cita a wake word e áudio descartado antes
+  de capturar); Parar no composer, na base e na notificação; texto digitado nunca fala (modalidade
+  na origem, também na retomada do desbloqueio); orelhas do orbe = disponível. Eco real, fone/BT e
+  teclado no aparelho `verificar`. [ADR 0031](0031-interacao-continua-e-modalidade.md).
 
 - **AGP 9 e R8 otimizado** (`openchamber/chore-agp-9-r8-otimizado`): AGP 9.5.3 + Gradle 9.6.1 com
   Kotlin embutido, sem o suppress do `compileSdk` 37; o R8 passa a usar a redução de recursos

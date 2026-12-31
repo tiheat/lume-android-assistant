@@ -7,7 +7,9 @@ import com.tiago.androidassistant.core.AudioCues
 import com.tiago.androidassistant.core.DeviceLock
 import com.tiago.androidassistant.core.Microphone
 import com.tiago.androidassistant.data.AppSettings
+import com.tiago.androidassistant.audio.contribution.ContributionBackend
 import com.tiago.androidassistant.llm.ChatClient
+import com.tiago.androidassistant.llm.ModelCatalogClient
 
 /**
  * Release: sem pontos de injeção. Mesmo contrato de leitura do `TestHooks` de `src/debug`, mas
@@ -22,5 +24,7 @@ object TestHooks {
     val assistantConfig: AssistantConfig? = null
     val cues: AudioCues? = null
     val controller: AssistantController? = null
+    val modelCatalog: ModelCatalogClient? = null
+    val contributionBackend: ContributionBackend? = null
     const val generation: Int = 0
 }

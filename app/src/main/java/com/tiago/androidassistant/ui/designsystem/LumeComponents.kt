@@ -59,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -71,6 +73,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -130,28 +133,64 @@ fun LumeTone.accent(): Color = with(AppTheme.colors) {
 // Fundo e estrutura
 // ---------------------------------------------------------------------------------------------
 
-/** Fundo da tela com os brilhos orgânicos `glowA` (topo direito) e `glowB` (base esquerda). */
+/**
+ * Fundo da tela com os brilhos orgânicos `glowA` (topo direito) e `glowB` (base esquerda).
+ *
+ * Com [animate] (só em primeiro plano e sem "remover animações", ver [rememberAmbientMotionEnabled]),
+ * os dois círculos derivam devagar e "respiram" em períodos diferentes (tokens `backdrop*` de
+ * [LumeMotion]). O valor animado é lido só na fase de desenho (sem recomposição); sem [animate] o
+ * desenho é o estático de sempre.
+ */
 @Composable
-fun LumeBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun LumeBackground(
+    modifier: Modifier = Modifier,
+    animate: Boolean = rememberAmbientMotionEnabled(),
+    content: @Composable BoxScope.() -> Unit,
+) {
     val colors = AppTheme.colors
+    val motion = AppTheme.motion
+    val phaseA = rememberBackdropPhase(animate, motion.backdropDriftAMs)
+    val phaseB = rememberBackdropPhase(animate, motion.backdropDriftBMs)
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
-            .drawBehind {
+            .drawWithCache {
                 val r = size.maxDimension * 0.75f
-                drawCircle(
-                    Brush.radialGradient(listOf(colors.glowA, colors.glowA.copy(alpha = 0f)), center = Offset(size.width, 0f), radius = r),
-                    radius = r,
-                    center = Offset(size.width, 0f),
-                )
-                drawCircle(
-                    Brush.radialGradient(listOf(colors.glowB, colors.glowB.copy(alpha = 0f)), center = Offset(0f, size.height * 0.85f), radius = r * 0.7f),
-                    radius = r * 0.7f,
-                    center = Offset(0f, size.height * 0.85f),
-                )
+                val rB = r * 0.7f
+                val baseA = Offset(size.width, 0f)
+                val baseB = Offset(0f, size.height * 0.85f)
+                val drift = size.maxDimension * motion.backdropDriftFraction
+                // Brushes em coordenadas locais (centro na origem); o círculo é transladado/escalado ao desenhar.
+                val brushA = Brush.radialGradient(listOf(colors.glowA, colors.glowA.copy(alpha = 0f)), center = Offset.Zero, radius = r)
+                val brushB = Brush.radialGradient(listOf(colors.glowB, colors.glowB.copy(alpha = 0f)), center = Offset.Zero, radius = rB)
+                onDrawBehind {
+                    val a = phaseA.value
+                    val b = phaseB.value
+                    // Fase 0..1: cada círculo se afasta do canto (para dentro da tela) e volta.
+                    withTransform({
+                        translate(baseA.x - drift * a, baseA.y + drift * a)
+                        scale(1f + motion.backdropBreathScale * a, 1f + motion.backdropBreathScale * a, Offset.Zero)
+                    }) { drawCircle(brushA, radius = r, center = Offset.Zero) }
+                    withTransform({
+                        translate(baseB.x + drift * b, baseB.y - drift * b)
+                        scale(1f + motion.backdropBreathScale * b, 1f + motion.backdropBreathScale * b, Offset.Zero)
+                    }) { drawCircle(brushB, radius = rB, center = Offset.Zero) }
+                }
             },
         content = content,
+    )
+}
+
+/** Fase 0..1 (vai e volta) de um círculo do fundo; constante 0 quando [animate] é falso. */
+@Composable
+private fun rememberBackdropPhase(animate: Boolean, periodMs: Int): State<Float> {
+    if (!animate) return remember { mutableStateOf(0f) }
+    return rememberInfiniteTransition(label = "lume-backdrop").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(periodMs, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "backdrop-$periodMs",
     )
 }
 
@@ -358,22 +397,31 @@ fun LumeStatusChip(
         ) {
             val glyph = AppTheme.sizes.iconTiny
             if (waves) {
-                val scales = rememberChipWaveScales(wavesMoving && animate)
-                Canvas(Modifier.size(glyph)) {
-                    val w = size.width / 5
-                    val heights = floatArrayOf(0.55f, 0.85f, 0.65f)
-                    for (i in 0..2) {
-                        val x = w * (1 + i * 1.5f)
-                        // Leitura do State só na fase de desenho: anima sem recompor.
-                        val h = size.height * heights[i] * scales[i].value
-                        drawLine(dot, Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), strokeWidth = w * 0.9f, cap = StrokeCap.Round)
-                    }
-                }
+                LumeWavesGlyph(dot, moving = wavesMoving && animate, modifier = Modifier.size(glyph))
             } else {
                 Box(Modifier.size(AppTheme.sizes.chipDot).background(dot, AppTheme.shapes.circle))
             }
             Spacer(Modifier.width(AppTheme.spacing.xs))
             Text(text, style = AppTheme.typography.labelMedium, color = fg)
+        }
+    }
+}
+
+/**
+ * Mini ondas de "ouvindo" (3 barras): o glifo do selo de escuta e do botão do composer ouvindo
+ * (ADR 0031). [moving] só com a animação ligada; parado, barras na altura base.
+ */
+@Composable
+internal fun LumeWavesGlyph(color: Color, moving: Boolean, modifier: Modifier = Modifier) {
+    val scales = rememberChipWaveScales(moving)
+    Canvas(modifier) {
+        val w = size.width / 5
+        val heights = floatArrayOf(0.55f, 0.85f, 0.65f)
+        for (i in 0..2) {
+            val x = w * (1 + i * 1.5f)
+            // Leitura do State só na fase de desenho: anima sem recompor.
+            val h = size.height * heights[i] * scales[i].value
+            drawLine(color, Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), strokeWidth = w * 0.9f, cap = StrokeCap.Round)
         }
     }
 }
@@ -814,16 +862,25 @@ fun LumeTypingDots(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Composer pílula com botão de enviar circular (seta para cima). */
+/**
+ * Ação do botão circular do composer (um só slot, ADR 0031/issue #94): [SEND] com texto digitado;
+ * sem texto, [VOICE] (microfone: começa a captura), [LISTENING] (ouvindo/transcrevendo, mini ondas
+ * animadas; tocar cancela) ou [STOP] (pensando/falando; tocar para).
+ */
+enum class LumeComposerButton { SEND, VOICE, LISTENING, STOP }
+
+/** Composer pílula com o botão circular do [button] (enviar, voz, ouvindo ou Parar). */
 @Composable
 fun LumeComposer(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    sendDescription: String,
-    onSend: () -> Unit,
-    sendEnabled: Boolean,
+    button: LumeComposerButton,
+    buttonDescription: String,
+    onButton: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonEnabled: Boolean = true,
+    animate: Boolean = rememberAmbientMotionEnabled(),
 ) {
     val colors = AppTheme.colors
     val shape = AppTheme.shapes.composer
@@ -855,16 +912,43 @@ fun LumeComposer(
         )
         Spacer(Modifier.width(AppTheme.spacing.xs))
         Box(Modifier.size(AppTheme.sizes.touchTarget), contentAlignment = Alignment.Center) {
+            // Enviar e ouvindo em destaque (primary); voz e Parar no tom suave (o mesmo do Parar).
+            val strong = button == LumeComposerButton.SEND || button == LumeComposerButton.LISTENING
             Surface(
-                onClick = onSend,
-                enabled = sendEnabled,
+                onClick = onButton,
+                enabled = buttonEnabled,
                 shape = AppTheme.shapes.circle,
-                color = if (sendEnabled) colors.primary else colors.surfaceContainer,
-                contentColor = if (sendEnabled) colors.onPrimary else colors.muted,
-                modifier = Modifier.size(AppTheme.sizes.sendButton),
+                color = when {
+                    !buttonEnabled -> colors.surfaceContainer
+                    strong -> colors.primary
+                    else -> colors.primaryContainer
+                },
+                contentColor = when {
+                    !buttonEnabled -> colors.muted
+                    strong -> colors.onPrimary
+                    else -> colors.onPrimaryContainer
+                },
+                modifier = Modifier
+                    .size(AppTheme.sizes.sendButton)
+                    .semantics { contentDescription = buttonDescription },
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(LumeIcons.ArrowUp, contentDescription = sendDescription, modifier = Modifier.size(AppTheme.sizes.icon))
+                    when (button) {
+                        LumeComposerButton.LISTENING -> LumeWavesGlyph(
+                            LocalContentColor.current,
+                            moving = animate,
+                            modifier = Modifier.size(AppTheme.sizes.icon),
+                        )
+                        else -> Icon(
+                            when (button) {
+                                LumeComposerButton.SEND -> LumeIcons.ArrowUp
+                                LumeComposerButton.VOICE -> LumeIcons.Mic
+                                else -> LumeIcons.Stop
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(AppTheme.sizes.icon),
+                        )
+                    }
                 }
             }
         }

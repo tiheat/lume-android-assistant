@@ -192,10 +192,18 @@ e [Google Security Blog, 25/03/2026 — "Security for the Quantum Era"](https://
 - **Python 3.10+:** o `play-publish.py` usa `str | None`; o runner `ubuntu-latest` atende e o script
   falha com mensagem clara em versões antigas. Não fixei Python no `mise.toml` para não instalar mais
   uma ferramenta no CI (`verificar` se o runner mudar de versão).
-- **Secrets, todos opcionais, só em GitHub Actions secrets** (nunca no git, nem em PR de fork, que
+- **Secrets só em GitHub Actions secrets** (obrigatoriedade por secret nos itens abaixo) (nunca no git, nem em PR de fork, que
   não recebe secrets): `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
-  `KEY_PASSWORD`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`. Cada passo recebe por `env` só o que usa; os
+  `KEY_PASSWORD`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, `VOICE_FIREBASE_PROJECT_ID`,
+  `VOICE_FIREBASE_APPLICATION_ID`, `VOICE_FIREBASE_API_KEY`, `VOICE_FIREBASE_GCM_SENDER_ID`,
+  `VOICE_FIREBASE_STORAGE_BUCKET`, `VOICE_FIREBASE_REGION`. Cada passo recebe por `env` só o que usa; os
   scripts testam presença (`secrets.X != ''`) e nunca imprimem valores.
+- **Firebase de voz (issue #119, ADR 0035):** o `release.yml` repassa os seis `VOICE_FIREBASE_*` ao
+  build (desde o #109) e o preflight exige todos no environment `release` em run real; só o
+  `dry_run` dispensa. O passo de build registra apenas presente/ausente. Coberto por
+  `.github/scripts/test_release_voice_firebase.py` (`mise run release-version-test`). Com a config,
+  a linha de contribuição aparece no hub de Configurações, grupo **Sobre**, logo acima de "Sobre o
+  Lume" (não dentro da página Sobre).
 - **Assinatura:** com os quatro secrets do keystore, o job decodifica o keystore em
   `$RUNNER_TEMP` (`umask 077`), confere senha e alias com `keytool` e `KEY_PASSWORD` assinando um
   JAR descartável com `jarsigner` (em PKCS12 o `keytool` ignora a senha da chave; o `jarsigner`

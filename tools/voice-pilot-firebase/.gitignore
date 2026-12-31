@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.env
+.env.*

@@ -1,12 +1,14 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.2.21"
+# Firebase Auth 25.0.0 (BoM 35.3.0) traz metadados Kotlin 2.4.0; o projeto acompanha 2.4.21.
+kotlin = "2.4.21"
 coreKtx = "1.15.0"
 coreSplashscreen = "1.2.0"
 lifecycle = "2.8.7"
 activityCompose = "1.9.2"
 composeBom = "2024.09.03"
 navigationCompose = "2.8.1"
+fragment = "1.8.9"
 coroutines = "1.10.2"
 okhttp = "4.12.0"
 kotlinxSerializationJson = "1.7.3"
@@ -24,6 +26,9 @@ uiautomator = "2.3.0"
 # Sentry (ADR 0018): SDK Android e plugin Gradle (upload de mapping R8 quando houver minify).
 sentry = "8.69.1"
 sentryGradle = "6.30.0"
+# Piloto de voz Firebase (ADR 0035): Auth anônimo, App Check/Play Integrity (release) e
+# Functions callables; o ZIP sobe por PUT OkHttp na URL V4 assinada (sem SDK de Storage).
+firebaseBom = "35.3.0"
 
 [libraries]
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
@@ -40,6 +45,7 @@ androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-te
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
@@ -54,6 +60,11 @@ androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiaut
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 sentry-android-core = { group = "io.sentry", name = "sentry-android-core", version.ref = "sentry" }
 sentry-android-ndk = { group = "io.sentry", name = "sentry-android-ndk", version.ref = "sentry" }
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+firebase-appcheck-playintegrity = { group = "com.google.firebase", name = "firebase-appcheck-playintegrity" }
+firebase-appcheck-debug = { group = "com.google.firebase", name = "firebase-appcheck-debug" }
+firebase-functions = { group = "com.google.firebase", name = "firebase-functions" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

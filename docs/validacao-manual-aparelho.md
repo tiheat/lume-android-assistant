@@ -64,7 +64,7 @@ C-02 pode sair `SKIP` se o `run-as` não conseguir matar o processo nessa versã
 2. Em **Transcrição da fala**, escolha a opção a validar (no aparelho ou **LiteLLM**, modelo
    `openai/gpt-transcribe`) e toque **Testar transcrição** → "Transcrição OK"; **Salvar**.
 3. Em **Voz**, escolha a voz a validar (Android ou LiteLLM).
-4. **Iniciar escuta** → permita microfone e notificações. Na 1ª vez aparece "Preparando a voz ·
+4. **Configurações › Sistema e permissões › Com o app aberto** (a principal não tem botão de escuta) → permita microfone e notificações. Na 1ª vez aparece "Preparando a voz ·
    N%" (Wi-Fi), depois "Carregando a voz" e "Ouvindo “oi, Lume” (com o selo **Experimental**)". A notificação mostra o estado
    e tem **Parar**.
 5. Assistente padrão (Android 12+): Configurações do app → **Escolher assistente digital** →
@@ -86,7 +86,7 @@ no aparelho; confira só o resultado deles em `app/build/e2e-artifacts/lifecycle
 
 | Item | Como | Esperado | e2e |
 | --- | --- | --- | --- |
-| MA-01 | Tela principal → Iniciar escuta → "oi, Lume, qual a previsão do tempo amanhã?" | bipe; "Ouvindo você…" → "Escrevendo o que você disse…" → "Pensando na resposta…" → "Falando…"; transcrição na tela, resposta falada, volta a "Tô te esperando!" | V-01 |
+| MA-01 | Configurações › Sistema e permissões › Com o app aberto → tela principal → "oi, Lume, qual a previsão do tempo amanhã?" | bipe; "Ouvindo você…" → "Escrevendo o que você disse…" → "Pensando na resposta…" → "Falando…"; transcrição na tela, resposta falada, volta a "Tô te esperando!" | V-01 |
 | MA-02 | Fale frases parecidas ("oi, Luma", "o lume", "volume", "boi lume") e deixe a TV ligada 5 min | nada deveria disparar; o v3 experimental **dispara em parte das frases parecidas** (ADR 0027): anote cada falso positivo com horário | V-02, D-02 |
 | MA-03 | "oi, Lume" e fique calado | ~6 s depois: tom de erro e "Não ouvi nenhum comando." | V-05 |
 | MA-04 | "oi, Lume" + uma frase de ~15 s sem pausas longas | transcrição inteira num comando | V-07 |

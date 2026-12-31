@@ -16,6 +16,14 @@ O assistente precisa ouvir "Hey Jarvis" com a tela apagada e o app fechado, sobr
 mortes do processo/atualizações/reinício e não travar o aparelho nem ser morto pelo gerenciador
 de bateria. Android 14/15 restringem iniciar FGS de microfone pelo background.
 
+> **Atualização (26/12/2026, [ADR 0034](0034-configuracoes-hub-e-escuta.md), issue #95):** o
+> interruptor "Sempre ouvindo", o "Parar escuta" e o "Iniciar escuta" saíram da tela principal (abrir o
+> app com o Sempre parado religa a escuta). O modo agora é escolhido
+> em Configurações › Sistema e permissões, em 3 opções (Desligada · Com o app aberto · Sempre); o
+> Sempre continua gravado em `always_listening` (lida no boot e na restauração, sem mudança no
+> serviço) e "Com o app aberto" usa a chave nova `listen_with_app_open` (ouve com o Lume na tela,
+> não restaura). O "Parar" da notificação e o "Parar escuta agora" gravam Desligada.
+
 ## Decisão
 
 - **Switch "Sempre ouvindo":** preferência `always_listening` no DataStore, na tela principal.
@@ -49,7 +57,7 @@ de bateria. Android 14/15 restringem iniciar FGS de microfone pelo background.
   reforçado em `SherpaVoiceEngineLoader.ensureModels`, que recheca a rede a cada arquivo/bloco
   do download: se o Wi-Fi cair para 4G no meio, lança `ModelLoadException` e apaga o `.part`;
   estado desconhecido/exceção conta como rede medida (fail-closed em `AndroidNetworkStatus`); o
-  uso manual na UI (Iniciar escuta/invocação) usa `ALLOW_METERED` e não é bloqueado. A permissão
+  uso manual na UI (modo escolhido em Configurações, abrir o app, Tentar de novo ou invocação) usa `ALLOW_METERED` e não é bloqueado. A permissão
   `ACCESS_NETWORK_STATE` foi adicionada ao manifesto.
 - **Bateria:** a tela avisa se o app está sob otimização e pede isenção
   (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); em Samsung, passos para tirar de "Apps em

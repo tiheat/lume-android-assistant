@@ -19,7 +19,9 @@ sys.exit(1)
 PY
 }
 
-# Toca no primeiro nó cujo text/content-desc é exatamente $1. Falha se não achar em $2 s (padrão 20).
+# Toca no primeiro nó cujo text/content-desc é exatamente $1 (ou começa com $1, com TAP_PREFIX=1;
+# ex.: linhas do hub de Configurações, cuja descrição junta título, selo e resumo). Falha se não
+# achar em $2 s (padrão 20).
 tap_text() {
   local text="$1" timeout="${2:-20}" end=$((SECONDS + ${2:-20})) xml bounds
   while [ "$SECONDS" -lt "$end" ]; do
@@ -27,13 +29,16 @@ tap_text() {
     xml="$("$ADB" exec-out cat /sdcard/e2e-ui.xml 2>/dev/null)"
     bounds="$(python3 - "$text" "$xml" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
+import os
 want, raw = sys.argv[1], sys.argv[2]
+prefix = os.environ.get("TAP_PREFIX") == "1"
 try:
     root = ET.fromstring(raw)
 except ET.ParseError:
     sys.exit(0)
 for n in root.iter("node"):
-    if n.get("text") == want or n.get("content-desc") == want:
+    t, d = n.get("text") or "", n.get("content-desc") or ""
+    if t == want or d == want or (prefix and (t.startswith(want) or d.startswith(want))):
         m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
@@ -50,6 +55,14 @@ PY
   done
   echo "não achei '$text' na tela em ${timeout}s" >&2
   return 1
+}
+
+# Configurações › Sistema e permissões › modo de escuta $1 (texto da opção), a partir da principal
+# aberta. A principal não tem botão de escuta (issue #95); o modo vale na hora.
+choose_listening_mode() {
+  tap_text "$(app_string action_open_settings)" 30 || return 1
+  TAP_PREFIX=1 tap_text "$(app_string settings_page_system)," 20 || return 1
+  tap_text "$1" 20
 }
 
 # Texto atual da notificação do serviço (id 1001) do app.

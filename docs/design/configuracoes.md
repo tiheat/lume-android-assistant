@@ -1,11 +1,11 @@
-# Configurações: proposta de redesign (hub + páginas)
+# Configurações: redesign (hub + páginas)
 
-> **Status: proposta para validação**, issue [#86](https://github.com/tiheat/lume-android-assistant/issues/86).
-> Nada aqui está implementado. A tela de produção (`ui/settings/SettingsScreen.kt`) não mudou. Depois
-> da aprovação, uma sessão futura implementa com tokens e componentes do DS, testes e prints das
-> telas reais, e registra a decisão num ADR. Duas regras já foram **decididas pelo usuário** e
-> entraram aqui: a área de resultado no rodapé, com detalhes recolhíveis (§5.1), e o seletor de
-> modelos do servidor (§5.2).
+> **Status: aprovado e implementado** (issues [#86](https://github.com/tiheat/lume-android-assistant/issues/86)
+> e [#95](https://github.com/tiheat/lume-android-assistant/issues/95); decisão e estado no
+> [ADR 0034](../decisions/0034-configuracoes-hub-e-escuta.md)). As questões abertas seguiram a
+> proposta (§10) e o seletor ficou sem "Digitar outro nome" e sem "Atualizar lista". O que a
+> implementação ajustou e os prints das telas reais estão em [§12](#12-implementação). Os mockups
+> abaixo são a proposta aprovada (referência visual).
 
 Os mockups são HTML gerados por [`configuracoes/mockups/gerar.py`](configuracoes/mockups/gerar.py),
 que lê as cores de `LumePalettes.kt`. Medidas, raios e tipografia seguem `LumeTokens.kt` e
@@ -493,9 +493,9 @@ Seções, cartões, campos, segmentados, listas de opção, avisos, selos e bot�
 fixo; mensagens curtas e específicas; detalhes técnicos em “Detalhes” recolhível (§5.1); seletor de
 modelos do servidor em todos os campos de modelo, sem chips de filtro (pré-filtro pelo campo, busca por nome e “Mostrar todos” no rodapé), sem “Digitar outro nome” nem “Atualizar lista” (recarrega ao abrir e após Testar conexão); controles de escuta fora da tela principal, em Sistema e permissões (§5.3, #95).
 
-## 11. Depois da aprovação
+## 11. Depois da aprovação (feito)
 
-Uma sessão futura (issue de implementação ligada à #86):
+Itens executados na implementação (ver §12):
 
 1. Componentes e ícones novos no DS, com `@Preview` e entradas no `LumePreviewCatalog`.
 2. O grafo `settings/*` e o `SettingsViewModel` compartilhado, sobre o PR #78.
@@ -506,3 +506,73 @@ Uma sessão futura (issue de implementação ligada à #86):
 4. Testes de UI e e2e (IDs novos no catálogo de `docs/e2e-roteiro-device.md`), mais um ADR com a
    decisão e o índice atualizado.
 5. Prints reais das previews no PR e revisão da página na Play Store (screenshots de Configurações).
+
+## 12. Implementação
+
+Código: [`SettingsScreen.kt`](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsScreen.kt)
+(`SettingsScreen` com estado e `SettingsContent` sem dependência do contêiner, usado também pelas
+previews e testes), [`SettingsPages.kt`](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsPages.kt),
+[`SettingsViewModel.kt`](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsViewModel.kt),
+[`SettingsModels.kt`](../../app/src/main/java/com/tiago/androidassistant/ui/settings/SettingsModels.kt),
+DS em [`LumeSettingsNav.kt`](../../app/src/main/java/com/tiago/androidassistant/ui/designsystem/LumeSettingsNav.kt),
+lista de modelos em [`ModelCatalog.kt`](../../app/src/main/java/com/tiago/androidassistant/llm/ModelCatalog.kt).
+
+O que mudou em relação à proposta:
+
+- **Navegação:** a página aberta fica no `SettingsViewModel` (não num grafo `settings/*` do NavHost),
+  para o mesmo ViewModel servir uma ou duas colunas e sobreviver à rotação sem dividir o rascunho
+  entre rotas. Voltar e a seta sobem um nível; de fora, a rota `settings?page=CONNECTION` abre a
+  página (aviso "Abrir configurações" da principal).
+- **Tela principal (#95):** saíram o cartão "Sempre ouvindo", o "Parar escuta" e (decisão do
+  usuário, 26/12/2026) também o "Iniciar escuta": nenhum controle de escuta na principal. Ficam só
+  **Tentar de novo** no erro e **Cancelar** no turno; a dica da principal parada aponta para
+  Configurações › Sistema e permissões. Com o modo Sempre e a escuta parada, abrir o app religa.
+- **Modo "Com o app aberto":** começa quando o Lume volta para a tela e para quando ele sai
+  (`MainActivity.onStart`/`onStop`, depois do turno em curso; girar não conta). Não restaura no boot.
+- **Edição e mensagem:** qualquer edição na página some com a mensagem anterior (sucesso ou erro);
+  o andamento ("Testando…") só sai com o resultado.
+- **Validação:** tocar no resumo "Corrija a URL base…" rola a página até os campos do topo.
+- **Seletor:** o valor atual aparece no topo com o selo "atual" (e "não encontrado no servidor"
+  quando a última lista não o tem); na transcrição, "Padrão (openai/gpt-transcribe)" é a primeira
+  opção. O cache em memória mostra a lista na hora e ela é buscada de novo a cada abertura; um
+  Testar conexão que dá certo atualiza a lista da Conexão em segundo plano.
+- **Aparência:** sem o cartão de prévia (Q6), como no mockup.
+- **Sobre o Lume (Q2):** versão, privacidade (com link para a política) e licenças (link para
+  `THIRD_PARTY_NOTICES.md`).
+
+### Prints das telas reais
+
+Gerados no emulador API 37 (Pixel 7, 1080×2400, 420 dpi) com a `DesignPreviewActivity`
+(`LumePreviewCatalog`, dados fictícios, sem rede) e, onde indicado, com o app de verdade. Ficam em
+[`configuracoes/prints/`](configuracoes/prints/).
+
+| Tela | Creme claro | Maré escuro |
+| --- | --- | --- |
+| Hub | ![](configuracoes/prints/settings-hub-creme-claro.webp) | ![](configuracoes/prints/settings-hub-mare-escuro.webp) |
+| Hub, primeira vez / não salvo | ![](configuracoes/prints/settings-hub-first-creme-claro.webp) | ![](configuracoes/prints/settings-hub-dirty-mare-escuro.webp) |
+| Conexão, sucesso | ![](configuracoes/prints/settings-connection-creme-claro.webp) | ![](configuracoes/prints/settings-connection-details-mare-escuro.webp) |
+| Conexão, erro (fechado / Detalhes) | ![](configuracoes/prints/settings-connection-error-creme-claro.webp) | ![](configuracoes/prints/settings-connection-error-details-mare-escuro.webp) |
+| Conexão, validação | ![](configuracoes/prints/settings-connection-validation-creme-claro.webp) | |
+| Voz (LiteLLM) / erro do Testar transcrição | ![](configuracoes/prints/settings-voice-litellm-creme-claro.webp) | ![](configuracoes/prints/settings-stt-error-mare-escuro.webp) |
+| Agente / Perfis separados | ![](configuracoes/prints/settings-agent-default-creme-claro.webp) | ![](configuracoes/prints/settings-agent-profiles-mare-escuro.webp) |
+| Sistema e permissões, Sempre | ![](configuracoes/prints/settings-system-creme-claro.webp) | ![](configuracoes/prints/settings-system-battery-ok-mare-escuro.webp) |
+| Com o app aberto / Parada | ![](configuracoes/prints/settings-system-app-open-creme-claro.webp) | ![](configuracoes/prints/settings-system-stopped-mare-escuro.webp) |
+| Aparência / Sobre | ![](configuracoes/prints/settings-about-creme-claro.webp) | ![](configuracoes/prints/settings-appearance-mare-escuro.webp) |
+| Seletor: Conexão / busca | ![](configuracoes/prints/settings-picker-chat-creme-claro.webp) | ![](configuracoes/prints/settings-picker-search-mare-escuro.webp) |
+| Seletor: voz / transcrição sem tipo | ![](configuracoes/prints/settings-picker-tts-creme-claro.webp) | ![](configuracoes/prints/settings-picker-stt-mare-escuro.webp) |
+| Seletor: carregando / vazio / erro | ![](configuracoes/prints/settings-picker-loading-creme-claro.webp) ![](configuracoes/prints/settings-picker-empty-creme-claro.webp) | ![](configuracoes/prints/settings-picker-error-mare-escuro.webp) |
+| Celular deitado (lista e detalhe, altura compacta) | ![](configuracoes/prints/paisagem-agente-creme-claro.webp) | ![](configuracoes/prints/paisagem-voz-erro-mare-escuro.webp) |
+| Tablet 1280×800 (lista e detalhe) | ![](configuracoes/prints/tablet-agente-creme-claro.webp) | ![](configuracoes/prints/tablet-sistema-mare-escuro.webp) |
+| App real: Conexão com o teclado / principal sem controles de escuta | ![](configuracoes/prints/app-conexao-teclado-creme-claro.webp) | ![](configuracoes/prints/principal-ouvindo-mare-escuro.webp) |
+| Principal parada (sem botão de escuta; dica aponta para Configurações) | ![](configuracoes/prints/principal-parada-creme-claro.webp) | |
+
+## 13. Piloto de voz "oi, lume" (issue #75)
+
+A página **Ajude a melhorar o “oi, Lume”** fica no grupo **Sobre** do hub (junto de "Sobre o
+Lume"; oculta sem configuração Firebase completa no build) e é especificada em
+[crowdsourcing.md](crowdsourcing.md): opt-in desligado por padrão, consentimento versionado com
+link da política v1.5, sessão guiada de 18 clipes (5 “oi, Lume” + 13 frases parecidas) + ambiente opcional, validação local, revisão,
+upload Firebase em primeiro plano (Auth anônimo + App Check/Play Integrity + Functions + URL V4
+assinada) e recibos com `batch_id` completo/cópia e exclusão. Prints em
+[`crowdsourcing/prints/`](crowdsourcing/prints/). A tela principal continua sem controles de
+escuta/contribuição.

@@ -72,7 +72,7 @@ linha do catálogo tiver outra categoria ou não citar teste/script.
 
 | ID | Categoria | Pré-condição | Passos | Resultado esperado | Teste |
 | --- | --- | --- | --- | --- | --- |
-| V-01 | Smoke | escuta ligada, LLM fake | "oi, Lume" + "qual vai ser a previsão do tempo…" | Capturing → Transcribing → Thinking → Speaking → Listening; transcrição com "tempo/previsão"; resposta DONE; TTS falou; 1 pedido; mic reaberto; métricas M-01/M-02 | `E2eVoiceScenariosDeviceTest#v01_wakeComandoSttLlmTtsVoltaAEscutar`, `VoicePipelineDeviceTest#oiLumeMaisComandoPassaPorTodosOsEstados` (TTS real) |
+| V-01 | Smoke | escuta ligada, LLM fake | "oi, Lume" + "qual vai ser a previsão do tempo…" | Capturing → Transcribing → Thinking → Speaking/SpeakingListening (ADR 0031) → Listening; transcrição com "tempo/previsão"; resposta DONE; TTS falou; 1 pedido; mic reaberto; métricas M-01/M-02 | `E2eVoiceScenariosDeviceTest#v01_wakeComandoSttLlmTtsVoltaAEscutar`, `VoicePipelineDeviceTest#oiLumeMaisComandoPassaPorTodosOsEstados` (TTS real) |
 | V-02 | Full | escuta ligada | fala sem a wake word e "oi, lume" invertido | nenhuma captura, nenhum pedido | `E2eVoiceScenariosDeviceTest#v02_wakeInvalidaNaoAbreCaptura`, `MicroWakeWordDeviceTest` |
 | V-03 | Full | escuta ligada | 10 s de ruído branco alto (~-15 dBFS) | sem falso positivo | `E2eVoiceScenariosDeviceTest#v03_ruidoAltoNaoDisparaWake` |
 | V-04 | Full | escuta ligada | 60 s de sala silenciosa | segue Listening, sem aviso | `E2eVoiceScenariosDeviceTest#v04_silencioLongoSegueEscutando` |
@@ -80,12 +80,14 @@ linha do catálogo tiver outra categoria ou não citar teste/script.
 | V-06 | Full | escuta ligada | "oi, Lume" + só ruído | não trava; "não ouvi"/"não entendi" (alucinação do Whisper fica no log) | `E2eVoiceScenariosDeviceTest#v06_wakeSeguidaDeRuidoNaoTrava`; JVM: `AssistantControllerTest` ("transcricao vazia avisa…") |
 | V-07 | Full | escuta ligada | 4 frases seguidas com pausas < 0,5 s | um comando só, com começo e fim | `E2eVoiceScenariosDeviceTest#v07_fraseLongaViraUmComandoInteiro` |
 | V-08 | Full | escuta ligada | ~25 s de fala contínua | corta no teto do VAD (20 s) e segue; 1 pedido | `E2eVoiceScenariosDeviceTest#v08_falaAlemDoTetoECortadaESegue` |
-| V-09 | Full | resposta sendo falada | invocar o assistente durante a fala | mic fechado durante a fala (sem barge-in por voz, por desenho); invocação corta o TTS e captura o próximo comando | `E2eVoiceScenariosDeviceTest#v09_bargeInExplicitoInterrompeAFalaECaptura`; JVM: `AssistantControllerTest` ("invocacao durante a fala…") |
+| V-09 | Full | resposta completa sendo falada | "oi, Lume" + comando durante a fala; depois invocar o assistente durante a fala | KWS reaberto durante a fala (ADR 0031); a wake word cala o TTS, descarta o eco e captura o próximo comando (1 pedido por turno); a invocação também corta o TTS e captura | `E2eVoiceScenariosDeviceTest#v09_bargeInDuranteAFalaInterrompeECaptura`; JVM: `AssistantControllerTest` ("cauda - …", "invocacao durante a fala…") |
 | V-10 | Full | escuta ligada | trocar servidor/modelo do LLM e STT para LiteLLM sem parar a escuta | próximo turno usa o novo servidor/modelo e a transcrição remota | `E2eVoiceScenariosDeviceTest#v10_trocaDeConfiguracaoEmTempoDeExecucao` |
 | V-11 | Full | modelos semeados | WAVs "oi, lume" (3 vozes Kokoro) e negativos no motor real (LiteRT × Python) | detecta os positivos, ignora os negativos | `MicroWakeWordDeviceTest`; JVM: `MicroFrontendTest`, `MicroWakeWordTest` (paridade com o Python) |
 | V-12 | Full | modelos semeados | Whisper/Silero com as frases de teste | transcrição com recall ≥ 0,5; VAD separa frases | `SttInferenceDeviceTest` |
 | V-13 | Full | app em 2º plano, papel de assistente | 2º "oi, Lume" com o painel aberto | novo turno no mesmo painel, com o contexto anterior | `WakeFollowUpDeviceTest#segundoOiLumeComOPainelAbertoAbreNovoTurno` |
+| V-15 | Full | resposta completa sendo falada | digitar e enviar uma mensagem durante a fala | aceita na hora (sem "Aguarde"), cala a fala, responde só na tela (sem TTS) e volta a escutar (ADR 0031) | `E2eVoiceScenariosDeviceTest#v15_textoDigitadoDuranteAFalaInterrompeERespondeSoNaTela`; JVM: `AssistantControllerTest` ("cauda - texto digitado…", "modalidade - …") |
 | V-14 | Full | emulador/aparelho | trocar o tema salvo (Creme, Maré, Lavanda, Floresta) | só o alias do launcher do tema fica habilitado e é o único MAIN/LAUNCHER resolvido; app não é morto; tema original restaurado | `LauncherIconDeviceTest#v14_trocarOTemaTrocaOAliasDoLauncher`; JVM: `LauncherIconTest` |
+| V-16 | Full | emulador/aparelho | fala transcrita (wake word ou microfone: mesma apresentação) no composer | sem texto o hint é "Transcrevendo…"; com a fala transcrita ela entra no campo, o botão segue ouvindo (sem 2º envio) e o envio é automático, uma vez (ADR 0031, issue #98) | `ComposerFalaDeviceTest#v16_…`; JVM: `AssistantControllerTest` ("rascunho"), `AssistantPresentationTest` |
 
 ### Rede e LLM
 
@@ -99,10 +101,10 @@ resposta (`retryOnConnectionFailure`, ADR 0017 decisão 6) — o pedido pode che
 
 | ID | Categoria | Pré-condição | Passos | Resultado esperado | Teste |
 | --- | --- | --- | --- | --- | --- |
-| L-01 | Smoke | escuta ligada | resposta SSE em pedaços | texto inteiro na tela e falado; sem tom de erro | `E2eLlmDeviceTest#l01_respostaSseCompletaEFalada`, `LlmFailureMatrixTest` |
+| L-01 | Smoke | escuta ligada | resposta SSE em pedaços | texto inteiro na tela; pedido digitado não fala (ADR 0031); sem tom de erro | `E2eLlmDeviceTest#l01_respostaSseCompletaEFalada`, `LlmFailureMatrixTest` |
 | L-02 | Full | escuta ligada | SSE a conta-gotas (servidor vivo e lento) | chega inteiro, sem timeout | `E2eLlmDeviceTest#l02_sseLentoChegaInteiro` |
 | L-03 | Full | escuta ligada | conexão cai no meio do stream | parcial marcado como falho, "Erro do LLM: Falha de rede…", tom; 1 pedido | `E2eLlmDeviceTest#l03_quedaNoMeioDoStream` |
-| L-04 | Smoke | escuta ligada | HTTP 401/403, 422 `budget_exceeded`, 429/5xx | "Chave de API inválida ou sem permissão." (e demais avisos); corpo nunca na tela; só o 422 é também falado (ADR 0024) | `E2eLlmDeviceTest#l04_errosHttpComAvisoAmigavel` |
+| L-04 | Smoke | escuta ligada | HTTP 401/403, 422 `budget_exceeded`, 429/5xx | "Chave de API inválida ou sem permissão." (e demais avisos); corpo nunca na tela; pedido digitado sem tom nem fala (ADR 0031; o 422 falado e o tom da voz ficam no JVM) | `E2eLlmDeviceTest#l04_errosHttpComAvisoAmigavel` |
 | L-05 | Smoke | escuta ligada | HTTP 422 `budget_exceeded` (orçamento do LiteLLM) | "Orçamento de uso do LLM esgotado. Aumente o limite (budget) da chave…" (≠ rate limit) | `E2eLlmDeviceTest#l04_errosHttpComAvisoAmigavel`, `LlmFailureMatrixTest` |
 | L-06 | Smoke | escuta ligada | HTTP 429 | "Limite de uso do servidor atingido. Tente novamente em instantes." (2 pedidos: 1 retry, ADR 0020) | `E2eLlmDeviceTest#l04_errosHttpComAvisoAmigavel` |
 | L-07 | Smoke | escuta ligada | HTTP 500/503 | "Erro no servidor do LLM. Tente novamente em instantes." (2 pedidos: 1 retry, ADR 0020) | `E2eLlmDeviceTest#l04_errosHttpComAvisoAmigavel` |
@@ -113,8 +115,8 @@ resposta (`retryOnConnectionFailure`, ADR 0017 decisão 6) — o pedido pode che
 | L-12 | Full | escuta ligada | servidor fora do ar | "Erro do LLM: Falha de rede…" | `E2eLlmDeviceTest#l12_servidorForaDoAr` |
 | L-13 | Full | escuta ligada | URL/modelo vazios | "Configure a URL base e o modelo…", nenhum pedido | `E2eLlmDeviceTest#l13_semConfiguracaoAvisa` |
 | L-14 | JVM | LLM travado | "Cancelar" durante Thinking | aborta a chamada em < 2 s | `LlmFailureMatrixTest` |
-| L-15 | Full | escuta ligada | 503 e depois resposta boa no mesmo turno | responde sem aviso nem tom; 2 pedidos; sem "Tentando de novo" falado (espera < 4 s) | `E2eLlmDeviceTest#l15_retryComSucessoNoMesmoTurno`, `OpenAiChatClientRetryTest` |
-| L-16 | Full | escuta ligada | 429 com `Retry-After: 5` e depois resposta boa | espera ~5 s, fala "Tentando de novo…" e depois a resposta; 2 pedidos | `E2eLlmDeviceTest#l16_retryAfterLongoAvisaFalado`, `OpenAiChatClientRetryTest`, `AssistantControllerTest` |
+| L-15 | Full | escuta ligada | 503 e depois resposta boa no mesmo turno | responde sem aviso nem tom; 2 pedidos; nada falado (pedido digitado, ADR 0031) | `E2eLlmDeviceTest#l15_retryComSucessoNoMesmoTurno`, `OpenAiChatClientRetryTest` |
+| L-16 | Full | escuta ligada | 429 com `Retry-After: 5` e depois resposta boa | espera ~5 s e responde; 2 pedidos; pedido digitado não fala o aviso (o aviso falado da voz fica no JVM, ADR 0031) | `E2eLlmDeviceTest#l16_retryAfterLongoAvisaFalado`, `OpenAiChatClientRetryTest`, `AssistantControllerTest` |
 | L-17 | Full | escuta ligada | 422 `budget_exceeded` seguido de resposta boa na fila | aviso de orçamento; 1 pedido (sem retry) | `E2eLlmDeviceTest#l17_orcamentoEstouradoNaoRepete`, `OpenAiChatClientRetryTest` |
 | L-18 | Full | escuta ligada, teto 3 s | servidor aceita e não responde (read timeout/travado) | "A resposta demorou demais…"; 1 pedido (sem retry) | `E2eLlmDeviceTest#l18_semRespostaNaoRepete`; JVM: `OpenAiChatClientRetryTest` (read timeout) |
 
@@ -122,13 +124,13 @@ resposta (`retryOnConnectionFailure`, ADR 0017 decisão 6) — o pedido pode che
 
 | ID | Categoria | Pré-condição | Passos | Resultado esperado | Teste |
 | --- | --- | --- | --- | --- | --- |
-| S-01 | Smoke | app aberto, permissões | iniciar o serviço; "Parar" da notificação | notificação "ouvindo"; Parar encerra serviço, notificação e mic e desliga o sempre ouvindo | `E2eServiceLifecycleDeviceTest#s01_servicoIniciaComNotificacaoEPara` |
-| S-02 | Full | resposta sendo falada | "Cancelar" da notificação | TTS para, volta a escutar, troca guardada | `E2eServiceLifecycleDeviceTest#s02_cancelarDaNotificacaoDuranteAFala` |
+| S-01 | Smoke | app aberto, permissões | iniciar o serviço; "Parar" da notificação | notificação "ouvindo"; Parar encerra serviço, notificação e mic e deixa o modo de escuta em Desligada | `E2eServiceLifecycleDeviceTest#s01_servicoIniciaComNotificacaoEPara` |
+| S-02 | Full | resposta sendo falada | "Parar" da notificação (ADR 0031) | TTS para, volta a escutar, troca guardada (DONE) | `E2eServiceLifecycleDeviceTest#s02_cancelarDaNotificacaoDuranteAFala` |
 | S-03 | Smoke | sempre ouvindo ligado | restauração (caminho do boot/atualização) | volta a escutar com o serviço de pé | `E2eServiceLifecycleDeviceTest#s03_restauracaoSempreOuvindoVoltaAEscutar` |
 | S-04 | Full | sempre ouvindo desligado | restauração | serviço sai, mic não abre | `E2eServiceLifecycleDeviceTest#s04_restauracaoSemSempreOuvindoNaoSobe` |
 | S-05 | Full | escuta pelo serviço, 1 troca desbloqueada | apagar a tela; "oi, Lume" + comando | segue escutando; o pedido bloqueado leva só system + comando (sem a conversa anterior) | `E2eServiceLifecycleDeviceTest#s05_telaApagadaSegueEscutandoSemVazarContexto`; JVM: `AssistantControllerTest`, `DeviceLockPolicyTest` |
-| S-06 | Full | resposta sendo falada | outro app pede foco de áudio (música) | fala para, volta a escutar | `E2eServiceLifecycleDeviceTest#s06_perdaDeFocoDuranteAFala` |
-| S-07 | Full | emulador (liga de verdade num celular) | ligação em curso; comando | foco recusado: resposta só na tela, sem fala/bipe, aviso de áudio ocupado | `E2eServiceLifecycleDeviceTest#s07_chamadaEmCursoRespostaSoNaTela`; JVM: `AssistantControllerTest` ("B3 - foco recusado…") |
+| S-06 | Full | resposta sendo falada | pedido falado; outro app pede foco de áudio (música) | fala para, volta a escutar | `E2eServiceLifecycleDeviceTest#s06_perdaDeFocoDuranteAFala` |
+| S-07 | Full | emulador (liga de verdade num celular) | ligação em curso; comando falado (mic fake) | foco recusado: resposta só na tela, sem fala/bipe, aviso de áudio ocupado | `E2eServiceLifecycleDeviceTest#s07_chamadaEmCursoRespostaSoNaTela`; JVM: `AssistantControllerTest` ("B3 - foco recusado…") |
 | S-08 | Full | escutando | o microfone falha (captura tomada por outro app/ligação) | Error "Microfone…", mic solto, sem crash; tentar de novo pelo serviço (como a UI) logo depois volta a escutar e o serviço segue de pé | `E2eServiceLifecycleDeviceTest#s08_falhaDoMicrofoneViraErroSemCrash` |
 | S-09 | Full | app aberto | liga/desliga 5x seguidas | sempre volta a escutar; sem mic preso nem erro | `E2eServiceLifecycleDeviceTest#s09_ligarEDesligarRepetidasVezes` |
 | S-10 | Full | mic real, papel de assistente | escutar em 2º plano, com o painel e depois de fechá-lo | o KWS não recebe zeros (política de captura concorrente) | `WakeMicPolicyDeviceTest` |
@@ -144,18 +146,28 @@ resposta (`retryOnConnectionFailure`, ADR 0017 decisão 6) — o pedido pode che
 
 | ID | Categoria | Pré-condição | Passos | Resultado esperado | Teste |
 | --- | --- | --- | --- | --- | --- |
-| U-01 | Smoke | permissões concedidas | abrir o app, "Iniciar escuta", "Parar escuta" | botão alterna, status "Tô te esperando!", serviço sobe e para | `E2eUiDeviceTest#u01_iniciarEPararEscutaPelaTela` |
+| U-01 | Smoke | permissões concedidas, modo de escuta salvo e restaurado | abrir o app; Configurações › Sistema e permissões › "Com o app aberto"; "Parar escuta agora" | principal sem botão de escuta; o modo liga a escuta ("Ouvindo agora"); Parar encerra, mostra "Escuta parada." e deixa Desligada (issue #95) | `E2eUiDeviceTest#u01_ligarEPararEscutaEmConfiguracoes` |
 | U-02 | Full | app aberto | digitar e enviar | pergunta e resposta do LLM fake na conversa | `E2eUiDeviceTest#u02_textoDigitadoMostraARespostaNaTela` |
-| U-03 | Full | escuta ligada pela tela | recriar a Activity (rotação/tema/idioma) | escuta continua, mic não reabre | `E2eUiDeviceTest#u03_recriarActivityMantemAEscuta` |
-| U-04 | Smoke | RECORD_AUDIO revogada antes | "Iniciar escuta" → "Não permitir" | aviso "Permissão de microfone negada" + "Abrir ajustes"; nada sobe | `E2ePermissionDeniedDeviceTest#u04_microfoneNegadoAvisaEOfereceAjustes` (passe próprio) |
+| U-03 | Full | escuta ligada pelo modo "Com o app aberto" | recriar a Activity (rotação/tema/idioma) | escuta continua, mic não reabre | `E2eUiDeviceTest#u03_recriarActivityMantemAEscuta` |
+| U-04 | Smoke | RECORD_AUDIO revogada antes | Configurações › Sistema e permissões › "Sempre" → "Não permitir" | "Sem a permissão de microfone a escuta não liga." + "Abrir ajustes" na área de resultado; o modo não muda; nada sobe | `E2ePermissionDeniedDeviceTest#u04_microfoneNegadoAvisaEOfereceAjustes` (passe próprio) |
 | U-05 | Full | — | semântica do Lume | região viva do estado, rótulos, scrim | `LumeSemanticsDeviceTest`, `TranscriptionCardDeviceTest` |
 | U-06 | Full | app aberto, LLM fake | digitar e enviar texto, digitar um rascunho; girar para paisagem e voltar | conversa e rascunho continuam na tela; 1 pedido só (turno não repete) | `E2eRotationDeviceTest#u06_rotacaoMantemConversaERascunho`; JVM: `ConversationScrollTest` |
-| U-07 | Full | Configurações abertas | digitar URL base e modelo sem salvar; girar; recriar | continua em Configurações com o texto digitado (nada salvo) | `E2eRotationDeviceTest#u07_rotacaoEmConfiguracoesMantemRascunho`; JVM: `SettingsViewModelTest` |
+| U-07 | Full | Configurações › Conexão (pelo hub) | digitar a URL base sem salvar; girar; recriar | continua na página Conexão (em duas colunas no celular deitado) com o texto digitado e "Alterações não salvas" (nada salvo) | `E2eRotationDeviceTest#u07_rotacaoEmConfiguracoesMantemRascunho`; JVM: `SettingsViewModelTest` |
 | U-08 | Full | painel da invocação capturando | girar o painel | sem nova invocação: microfone não reabre, uma captura, nada ao LLM | `E2eRotationDeviceTest#u08_rotacaoDoPainelNaoRefazAInvocacao` |
-| U-09 | Full | principal com conversa, 360×600 dp (≈ 530 dp livres: celular com teclado) | teclado aberto | avisos, "Sempre ouvindo" e botões saem; conversa, estado e campo ficam | `AssistantLayoutDeviceTest#u09_tecladoComPoucaAlturaEscondeAvisosEBotoes`; JVM: `AssistantLayoutTest` |
-| U-10 | Full | principal com conversa, 800×900 dp (≈ 830 dp livres: tablet com teclado) | teclado aberto | avisos, "Sempre ouvindo" e botões continuam | `AssistantLayoutDeviceTest#u10_tecladoComAlturaFolgadaMantemAvisosEBotoes`; JVM: `AssistantLayoutTest` |
+| U-09 | Full | principal com conversa, 360×600 dp (≈ 530 dp livres: celular com teclado) | teclado aberto | avisos e botões saem; conversa, estado e campo ficam | `AssistantLayoutDeviceTest#u09_tecladoComPoucaAlturaEscondeAvisosEBotoes`; JVM: `AssistantLayoutTest` |
+| U-10 | Full | principal com conversa, 800×900 dp (≈ 830 dp livres: tablet com teclado) | teclado aberto | avisos e botões continuam | `AssistantLayoutDeviceTest#u10_tecladoComAlturaFolgadaMantemAvisosEBotoes`; JVM: `AssistantLayoutTest` |
 | U-11 | Full | principal com conversa, 800×360 dp (deitado) | — | conversa e campo na mesma coluna (campo embaixo); Lume e avisos (abaixo dele) na outra | `AssistantLayoutDeviceTest#u11_deitadoCampoJuntoDaConversaEAvisosAbaixoDoLume` |
 | U-12 | Full | principal ouvindo a wake word | com e sem conversa | com conversa, sem o selo "Ouvindo 'oi, Lume'" (orbe anuncia o estado); sem conversa e em outros estados, selo fica | `AssistantLayoutDeviceTest#u12_comConversaSeloOuvindoSaiEOutrosEstadosFicam`, `AssistantLayoutDeviceTest#u12_semConversaSeloOuvindoContinua`; JVM: `AssistantLayoutTest` |
+| U-13 | Full | principal ouvindo e parada | — | nenhum botão de escuta ("Iniciar escuta", "Sempre ouvindo", "Parar escuta"; issue #95); parada, a dica aponta para Configurações › Sistema e permissões | `AssistantLayoutDeviceTest#u13_principalSemControleDeEscuta`; JVM: `AssistantPresentationTest` |
+| U-14 | Full | modo "Com o app aberto", permissões | parar e retomar a Activity; parar de novo | ao voltar para a tela ouve; ao sair para; o modo continua (issue #95) | `E2eUiDeviceTest#u14_comOAppAbertoOuveAoAbrirEParaAoSair`; JVM: `AppOpenPolicyTest` |
+| U-15 | Full | Configurações, backend fake | abrir Conexão pelo hub; voltar duas vezes | resumo "host · modelo", selo "Chave salva", resumo da Escuta; voltar sobe ao hub e depois fecha | `SettingsHubDeviceTest#u15_hubAbrePaginaEVoltarSobe`; JVM: `SettingsViewModelTest` |
+| U-16 | Full | Conexão sem mudança | digitar a chave; voltar; voltar no hub; "Salvar tudo" | Salvar só habilita com mudança; "Alterações não salvas" e selo "Não salvo"; diálogo "Descartar alterações?" salva e fecha | `SettingsHubDeviceTest#u16_salvarPorPaginaENaoSalvoPedeConfirmacaoAoSair`; JVM: `SettingsViewModelTest` |
+| U-17 | Full | Testar conexão com HTTP 401 | testar; abrir Detalhes; fechar | resumo "Chave recusada pelo servidor." acima do rodapé; Detalhes com status/tipo, sem a chave nem o corpo HTTP; Fechar some | `SettingsHubDeviceTest#u17_resultadoCurtoComDetalhesRecolhiveis`; JVM: `SettingsModelsTest` |
+| U-18 | Full | Voz LiteLLM, lista fake | abrir o seletor do modelo de voz; "Mostrar todos"; escolher | abre só com modelos de voz; sem "Digitar outro nome"/"Atualizar lista"; escolha vai ao rascunho | `SettingsHubDeviceTest#u18_seletorPreFiltradoMostrarTodosEEscolha`; JVM: `ModelCatalogTest`, `SettingsViewModelTest` |
+| U-19 | Full | Sistema e permissões, modo Sempre ouvindo | trocar para "Com o app aberto"; "Parar escuta agora" | 3 opções, "Ouvindo agora", bateria só no Sempre; parar vira Desligada com "Escuta parada." | `SettingsHubDeviceTest#u19_cartaoEscutaTresOpcoesEPararAgora`; JVM: `SettingsViewModelTest` |
+| U-20 | Full | janela 840×600 dp | tocar Agente na lista | hub e detalhe lado a lado; o detalhe troca para Agente | `SettingsHubDeviceTest#u20_duasColunasListaEDetalhe` |
+| U-21 | Full | Configurações › Sobre › Ajude a melhorar o "oi, Lume", backend/áudio fake | ligar opt-in, aceitar consentimento, gravar um clipe rejeitado (silêncio) e 18 válidos, pular ambiente, enviar, copiar código, apagar contribuição | opt-in desligado por padrão; consentimento versionado com link da política; rejeição em região viva/heading; medidor rotulado; 5 "oi, Lume" + 13 negativas; revisão; envio único em primeiro plano; recibo com `batch_id` completo/copiável e exclusão pelo app | `VoiceContributionDeviceTest#u21_contribuicaoOptInConsentimentoSessaoEnvioEApagar`, `ClipPlayerDeviceTest`; JVM: `VoiceContributionViewModelTest`, `ContributionFirebaseGatewayTest`, `ContributionSignedUrlUploaderTest` |
+| U-22 | Full | Configurações sem configuração Firebase completa (backend fake `configured=false`) | abrir rota `CONTRIBUTE` e tentar opt-in | linha no grupo Sobre e página ocultas; rota cai no hub; opt-in/consentimento não persistem | `VoiceContributionDeviceTest#u22_semEndpointOcultaLinhaEPagina`; JVM: `VoiceContributionViewModelTest` |
 
 ### Voz de saída (TTS)
 
@@ -171,7 +183,7 @@ resposta (`retryOnConnectionFailure`, ADR 0017 decisão 6) — o pedido pode che
 | --- | --- | --- | --- | --- | --- |
 | R-01 | Smoke | — | `assembleRelease -PreleaseDebugSigning=true` | libs nativas arm64-v8a + x86_64 (sherpa com ORT estático, LiteRT `libtensorflowlite_jni.so`), sem x86/armv7; informa o alinhamento de 16 KB | `.github/scripts/release-smoke.sh` |
 | R-02 | Smoke | emulador com o debug | `install -r` do release e abrir | instala por cima, abre sem crash | `.github/scripts/release-smoke.sh` |
-| R-03 | Smoke | permissões | "Iniciar escuta" | notificação "ouvindo" (motores nativos carregados). **Passe fraco** (`WEAK`) se o microfone do emulador não abrir: os modelos e a wake word "oi, Lume" (LiteRT) carregaram, mas só o R-04 exercita o sherpa-onnx; no aparelho o esperado é o texto de escuta | `.github/scripts/release-smoke.sh` |
+| R-03 | Smoke | permissões | Configurações › Sistema e permissões › "Com o app aberto" (volta a "Desligada" no fim) | notificação "ouvindo" (motores nativos carregados). **Passe fraco** (`WEAK`) se o microfone do emulador não abrir: os modelos e a wake word "oi, Lume" (LiteRT) carregaram, mas só o R-04 exercita o sherpa-onnx; no aparelho o esperado é o texto de escuta | `.github/scripts/release-smoke.sh` |
 | R-04 | Smoke | Android 12+ | `KEYCODE_ASSIST` | invocação captura sem `UnsatisfiedLinkError`/crash nem erro de JNI/R8 no processo do app (`NoSuchFieldError`, `NoSuchMethodError`, `ClassNotFoundException`, `JNI DETECTED ERROR`; o release usa R8, [ADR 0025](decisions/0025-r8-minify-release.md)) | `.github/scripts/release-smoke.sh` |
 
 ### Métricas de não-regressão
@@ -217,7 +229,7 @@ automatizado: a medição fica na [validação manual](validacao-manual-aparelho
      bloqueio não há o que testar); com "Deslizar" roda inteiro; com PIN, desbloqueie depois que a
      resposta for pedida, quando o log mostrar `FIM …s05…`.
    - **C-03** (tela apagada 30 s) e o fim do ciclo de vida: com PIN, desbloqueie quando a tela
-     acender, senão os passos seguintes (C-04/tocar em "Iniciar escuta") não acham a tela.
+     acender, senão os passos seguintes (C-04/abrir o app para religar o modo Sempre) não acham a tela.
 5. Deixe o aparelho com volume de mídia audível e, para D-01, num lugar silencioso.
 6. Num segundo terminal, acompanhe: `adb logcat -s E2E Assistant AssistantService ListeningRestore`.
 
