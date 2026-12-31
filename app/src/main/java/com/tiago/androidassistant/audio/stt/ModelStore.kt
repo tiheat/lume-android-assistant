@@ -1,6 +1,7 @@
 package com.tiago.androidassistant.audio.stt
 
 import android.content.Context
+import com.tiago.androidassistant.observability.StableErrorClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +95,9 @@ sealed interface ModelState {
     data class Error(val message: String, val cause: Throwable? = null) : ModelState
 }
 
-class ModelVerificationException(message: String) : IOException(message)
+class ModelVerificationException(message: String) : IOException(message), StableErrorClass {
+    override val stableClassName: String get() = "com.tiago.androidassistant.audio.stt.ModelVerificationException"
+}
 
 /**
  * Conjunto de [ModelFile]s em [modelsDir]: verificação no disco e download com

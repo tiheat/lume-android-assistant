@@ -21,8 +21,9 @@ interface Telemetry {
 
     /**
      * Exceção **inesperada** tratada (não derruba o app): vira evento de erro com mensagem fixa
-     * ([category] + nome da classe), stack trace e sem a mensagem original. Falhas esperadas
-     * (rede, HTTP, microfone ocupado) vão por [event].
+     * ([category] + nome estável da classe, ver [StableErrorClass]), stack trace e sem a mensagem
+     * original. Falhas esperadas (rede, HTTP, microfone ocupado, download/verificação de modelo)
+     * vão por [event].
      */
     fun error(category: ErrorCategory, error: Throwable)
 
@@ -209,6 +210,17 @@ enum class TelemetryEvent(val code: String, val level: EventLevel) {
     SERVICE_FOREGROUND_FAILED("service.foreground_failed", EventLevel.WARN),
     SERVICE_RESTORE("service.restore", EventLevel.INFO),
     SERVICE_RETRY("service.retry_scheduled", EventLevel.WARN),
+}
+
+/**
+ * Nome canônico estável para a mensagem, as causas e o fingerprint de [Telemetry.error]
+ * (ADR 0029): literal fixo, imune à ofuscação do R8. Classes do app implementam com o FQCN
+ * legível (ex.: `com.tiago.androidassistant.core.ModelLoadException`); o que não implementa usa
+ * `javaClass.name` só para classes de bootstrap (java/android, não ofuscadas) e um fallback fixo
+ * para o resto.
+ */
+interface StableErrorClass {
+    val stableClassName: String
 }
 
 /** Categoria de um erro inesperado tratado ([Telemetry.error]); vira tag e fingerprint. */

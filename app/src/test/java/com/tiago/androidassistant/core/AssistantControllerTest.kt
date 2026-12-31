@@ -1,6 +1,7 @@
 package com.tiago.androidassistant.core
 
 import com.tiago.androidassistant.R
+import com.tiago.androidassistant.audio.stt.ModelVerificationException
 import com.tiago.androidassistant.audio.stt.SpeechRecognizer
 import com.tiago.androidassistant.ui.assistant.AssistantPresentation
 import com.tiago.androidassistant.audio.tts.SpeechSynthesizer
@@ -40,6 +41,7 @@ import com.tiago.androidassistant.llm.ToolDefinition
 import com.tiago.androidassistant.llm.VoiceSystemPrompt
 import com.tiago.androidassistant.observability.Attr
 import com.tiago.androidassistant.observability.ErrorCategory
+import com.tiago.androidassistant.observability.FailureKind
 import com.tiago.androidassistant.observability.RecordingTelemetry
 import com.tiago.androidassistant.observability.SpanOp
 import com.tiago.androidassistant.observability.SpanResult
@@ -69,6 +71,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import kotlin.math.abs
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -3261,6 +3264,69 @@ class AssistantControllerTest {
         assertEquals("read", t.eventsOf(TelemetryEvent.MIC_FAILED).single().values[Attr.STAGE.key])
         assertEquals("microphone", t.eventsOf(TelemetryEvent.SESSION_FAILED).single().values[Attr.FAILURE_KIND.key])
         assertTrue(t.errors.isEmpty())
+    }
+
+    @Test
+    fun `telemetria - falha de download ou verificacao de modelo e esperada e nao vira erro tratado`() = runTest {
+        for (failure in listOf(
+            ModelLoadException("Falha ao baixar os modelos: x", ModelVerificationException("tamanho menor que o catálogo")),
+            ModelLoadException("Falha ao baixar os modelos: sem rede", IOException("sem rede")),
+            ModelLoadException(METERED_DOWNLOAD_DEFERRED_MESSAGE),
+            ModelLoadException("Falha ao baixar os modelos: adiado", ModelLoadException(METERED_DOWNLOAD_DEFERRED_MESSAGE)),
+        )) {
+            val t = RecordingTelemetry()
+            val h = Harness(this, telemetry = t)
+            h.loadFailure = failure
+            h.controller.start(downloadMode = ModelDownloadMode.UNMETERED_ONLY)
+            runCurrent()
+            assertTrue("vira Error na UI", h.state is AssistantState.Error)
+            assertEquals("toca o tom de erro", 1, h.cues.errors)
+            assertEquals("prepare", t.eventsOf(TelemetryEvent.SESSION_FAILED).single().values[Attr.STAGE.key])
+            assertEquals("io", t.eventsOf(TelemetryEvent.SESSION_FAILED).single().values[Attr.FAILURE_KIND.key])
+            assertEquals(1, t.eventsOf(TelemetryEvent.MODELS_FAILED).size)
+            assertTrue("falha esperada não vira erro no Sentry: $failure", t.errors.isEmpty())
+            h.controller.stop()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `telemetria - falha nativa ao carregar modelo continua erro tratado inesperado`() = runTest {
+        val t = RecordingTelemetry()
+        val h = Harness(this, telemetry = t)
+        h.loadFailure = ModelLoadException("Falha ao carregar Whisper: x", UnsatisfiedLinkError("libsherpa"))
+        h.start()
+        runCurrent()
+        assertTrue(h.state is AssistantState.Error)
+        assertEquals("prepare", t.eventsOf(TelemetryEvent.SESSION_FAILED).single().values[Attr.STAGE.key])
+        assertEquals("unexpected", t.eventsOf(TelemetryEvent.SESSION_FAILED).single().values[Attr.FAILURE_KIND.key])
+        assertEquals(ErrorCategory.SESSION, t.errors.single().first)
+        assertTrue(t.errors.single().second is ModelLoadException)
+    }
+
+    @Test
+    fun `falhas esperadas e inesperadas de modelo sao classificadas`() {
+        assertTrue(AssistantController.isExpectedFailure(ModelLoadException("x", IOException("sem rede"))))
+        assertTrue(AssistantController.isExpectedFailure(ModelLoadException("x", ModelVerificationException("menor"))))
+        assertTrue(AssistantController.isExpectedFailure(ModelLoadException(METERED_DOWNLOAD_DEFERRED_MESSAGE)))
+        assertTrue(
+            AssistantController.isExpectedFailure(
+                ModelLoadException("x", ModelLoadException(METERED_DOWNLOAD_DEFERRED_MESSAGE)),
+            ),
+        )
+        assertTrue(AssistantController.isExpectedFailure(IOException("x")))
+        assertFalse(AssistantController.isExpectedFailure(ModelLoadException("Falha ao carregar Whisper: x")))
+        assertFalse(
+            AssistantController.isExpectedFailure(
+                ModelLoadException("Falha ao carregar Whisper", UnsatisfiedLinkError("lib")),
+            ),
+        )
+        assertFalse(AssistantController.isExpectedFailure(IllegalStateException("x")))
+        assertEquals(FailureKind.IO, AssistantController.failureKind(ModelLoadException("x", IOException("y"))))
+        assertEquals(
+            FailureKind.UNEXPECTED,
+            AssistantController.failureKind(ModelLoadException("x", IllegalStateException("y"))),
+        )
     }
 
     /** [RemoteToolClient] que só registra e responde fixo (sem rede). */

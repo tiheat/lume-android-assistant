@@ -52,10 +52,16 @@ alertas por e-mail) comporta bem mais visão, desde que nada sensível saia (reg
   confirmação, desbloqueio, serviço iniciou/parou/restaurou/retry/foreground recusado, com motivos
   fixos). Até 30 logs/h por evento; breadcrumbs sem limite (buffer local).
 - **Erros tratados:** exceção **inesperada** (fora de `LlmException`, `MicrophoneException`,
-  `IOException`) num `catch`/`runCatching` do pipeline vira `captureException` de um `HandledError`
-  com mensagem `<categoria>: <classe>`, o stack trace original e causas só com a classe;
-  tag `lume.error_category` e fingerprint fixo. A mensagem original nunca sai. Até 5/h por
-  categoria e 50/dia por processo (cota de 5k/mês). Falhas esperadas viram só evento/log.
+  `IOException` e do `ModelLoadException` de download/verificação de modelo — causa
+  `ModelVerificationException`/`IOException` ou adiamento por rede medida —, que são esperadas)
+  num `catch`/`runCatching` do pipeline vira `captureException` de um `HandledError` com mensagem
+  `<categoria>: <classe estável>`, o stack trace original e causas só com a classe estável;
+  tag `lume.error_category` e fingerprint fixo. A classe estável é uma constante literal em
+  `StableErrorClass` (exceções do app), `javaClass.name` só para classes de bootstrap ou o
+  fallback `app.unknown` — nunca o nome de runtime de classe do app, que o R8 ofusca e abriria
+  issue nova a cada release (issue #127). `ModelLoadException` com causa não-IO (falha nativa de
+  carga) continua inesperado. A mensagem original nunca sai. Até 5/h por categoria e 50/dia por
+  processo (cota de 5k/mês). Falhas esperadas viram só evento/log.
 - **Sampling:** `tracesSampler` amostra `voice.turn`/`voice.prepare` a **100%** (volume pessoal:
   milhares de spans/mês contra 5M), filhos seguem o pai e o resto (app start, Activities) segue o
   `tracesSampleRate` (1.0 debug, 0.1 release). O sampler tem precedência sobre a taxa no SDK 8.69.1.
@@ -84,8 +90,10 @@ alertas por e-mail) comporta bem mais visão, desde que nada sensível saia (reg
 - O Sentry passa a mostrar latências e desfechos de cada turno, falhas do LLM por classe de status,
   uso de ferramentas por risco, confirmações, desbloqueios e ciclo de vida do serviço, sem conteúdo.
 - Crash/erro tem breadcrumbs `lume` com a sequência de eventos do pipeline.
-- Erros tratados chegam com título `HandledError: <categoria>: <classe>` (o tipo da exceção original
-  fica na mensagem e no fingerprint, não no tipo do evento).
+- Erros tratados chegam com título `HandledError: <categoria>: <classe estável>` (o tipo da exceção
+  original fica na mensagem e no fingerprint com nome legível e imune ao R8, não no tipo do evento).
+  Falhas de download/verificação de modelo deixam de gerar issue Sentry; o `session.failed` traz
+  `lume.failure_kind=io`.
 - Data Safety: nenhum tipo de dado novo (continua "Informações e desempenho do app": registros de
   falhas e diagnóstico, já declarados com o Sentry); ver o PR.
 - [Política de Privacidade](../legal/privacy-policy.md) 1.1 (26/12/2026): seção 6 passa a citar

@@ -1,10 +1,13 @@
 package com.tiago.androidassistant.audio.contribution
 
+import com.tiago.androidassistant.observability.StableErrorClass
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class ContributionZipException(message: String, val tooLarge: Boolean = false) : Exception(message)
+class ContributionZipException(message: String, val tooLarge: Boolean = false) : Exception(message), StableErrorClass {
+    override val stableClassName: String get() = "com.tiago.androidassistant.audio.contribution.ContributionZipException"
+}
 
 /** Monta o lote: um ZIP com `manifest.json` + `clips/<id>.wav` (PCM16 16 kHz mono). */
 object ContributionZip {

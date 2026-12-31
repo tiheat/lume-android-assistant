@@ -74,7 +74,7 @@ class SentryTelemetry(
             Sentry.captureException(sanitized) { scope ->
                 scope.level = SentryLevel.ERROR
                 scope.setTag(TAG_ERROR_CATEGORY, category.code)
-                scope.setFingerprint(listOf(FINGERPRINT_PREFIX, category.code, error.javaClass.name))
+                scope.setFingerprint(listOf(FINGERPRINT_PREFIX, category.code, stableClassName(error)))
             }
         }
     }
@@ -128,6 +128,9 @@ class SentryTelemetry(
         const val ATTR_EVENT = "lume.event"
         const val TAG_ERROR_CATEGORY = "lume.error_category"
         const val FINGERPRINT_PREFIX = "lume.handled"
+
+        /** Fallback estável para exceção de classe do app sem [StableErrorClass] (imune ao R8). */
+        const val UNKNOWN_APP_CLASS = "app.unknown"
         const val LOG_LIMIT_PER_HOUR = 30
         const val ERROR_LIMIT_PER_HOUR = 5
         const val ERROR_LIMIT_PER_DAY = 50
@@ -140,17 +143,29 @@ class SentryTelemetry(
         val TRANSACTION_TAGS = setOf(Attr.TRIGGER, Attr.OUTCOME, Attr.STT_ENGINE, Attr.LOCKED, Attr.FOCUS_GRANTED)
 
         /**
-         * Troca a exceção por uma cópia sem mensagem: [HandledError] com a categoria e o nome da
-         * classe original, o mesmo stack trace e as causas reduzidas a [StrippedCause] (só classe e
-         * frames). A mensagem original (que pode ter URL, host ou texto) nunca sai.
+         * Nome legível e estável da exceção, independente da ofuscação do R8: constante de
+         * [StableErrorClass] para classes do app, `javaClass.name` só para classes de bootstrap
+         * (java/android, que o R8 não renomeia) e [UNKNOWN_APP_CLASS] para o resto.
+         */
+        internal fun stableClassName(error: Throwable): String = when {
+            error is StableErrorClass -> error.stableClassName
+            error.javaClass.classLoader == null -> error.javaClass.name
+            else -> UNKNOWN_APP_CLASS
+        }
+
+        /**
+         * Troca a exceção por uma cópia sem mensagem: [HandledError] com a categoria e o nome
+         * estável da classe original, o mesmo stack trace e as causas reduzidas a [StrippedCause]
+         * (só nome estável e frames). A mensagem original (que pode ter URL, host ou texto) nunca
+         * sai.
          */
         internal fun sanitize(category: ErrorCategory, error: Throwable): Throwable {
             var cause: Throwable? = null
             val chain = generateSequence(error.cause) { it.cause }.take(MAX_CAUSES).toList()
             for (original in chain.asReversed()) {
-                cause = StrippedCause(original.javaClass.name, cause).also { it.stackTrace = original.stackTrace }
+                cause = StrippedCause(stableClassName(original), cause).also { it.stackTrace = original.stackTrace }
             }
-            return HandledError("${category.code}: ${error.javaClass.name}", cause).also { it.stackTrace = error.stackTrace }
+            return HandledError("${category.code}: ${stableClassName(error)}", cause).also { it.stackTrace = error.stackTrace }
         }
 
         private val EventLevel.sentryLevel: SentryLevel
@@ -177,8 +192,8 @@ class SentryTelemetry(
     }
 }
 
-/** Erro tratado enviado ao Sentry: mensagem fixa (categoria + classe original). */
+/** Erro tratado enviado ao Sentry: mensagem fixa (categoria + nome estável da classe original). */
 class HandledError(message: String, cause: Throwable?) : Exception(message, cause)
 
-/** Causa reduzida: só o nome da classe original como mensagem. */
+/** Causa reduzida: só o nome estável da classe original como mensagem. */
 class StrippedCause(className: String, cause: Throwable?) : Exception(className, cause)

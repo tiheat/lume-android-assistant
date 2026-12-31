@@ -1,5 +1,6 @@
 package com.tiago.androidassistant.observability
 
+import com.tiago.androidassistant.core.ModelLoadException
 import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.SentryLogEvent
@@ -126,6 +127,37 @@ class SentryTelemetryTest {
         val all = values.joinToString()
         for (secret in listOf("garagem", "litellm", "sk-", "Bearer")) assertFalse("$secret vazou: $all", all.contains(secret))
         assertNotNull(event.exceptions!!.first().stacktrace)
+    }
+
+    private class ObfuscableAppException : Exception("texto privado")
+
+    @Test
+    fun `erro tratado usa nome estavel de classe do app no fingerprint e na mensagem`() {
+        val telemetry = SentryTelemetry()
+        telemetry.error(
+            ErrorCategory.SESSION,
+            ModelLoadException("Falha ao carregar Whisper em /data/user/0/privado", IllegalStateException("nativo")),
+        )
+        telemetry.error(ErrorCategory.SURFACE, ObfuscableAppException())
+        Sentry.flush(2_000)
+
+        val modelEvent = events.first { it.getTag(SentryTelemetry.TAG_ERROR_CATEGORY) == "session_unexpected" }
+        assertEquals(
+            listOf("lume.handled", "session_unexpected", "com.tiago.androidassistant.core.ModelLoadException"),
+            modelEvent.fingerprints,
+        )
+        val modelValues = modelEvent.exceptions!!.mapNotNull { it.value }
+        assertTrue(modelValues.contains("session_unexpected: com.tiago.androidassistant.core.ModelLoadException"))
+        assertTrue("nome estável é o mesmo em execuções", modelValues.none { it.contains("ModelLoadException\$") || it.contains("cf1") })
+
+        val unknownEvent = events.first { it.getTag(SentryTelemetry.TAG_ERROR_CATEGORY) == "surface_unexpected" }
+        assertEquals(
+            listOf("lume.handled", "surface_unexpected", "app.unknown"),
+            unknownEvent.fingerprints,
+        )
+        val unknownValues = unknownEvent.exceptions!!.mapNotNull { it.value }
+        assertTrue(unknownValues.contains("surface_unexpected: app.unknown"))
+        assertTrue(unknownValues.none { it.contains("Obfuscable") || it.contains("texto privado") })
     }
 
     @Test

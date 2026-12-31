@@ -3,6 +3,7 @@ package com.tiago.androidassistant.core
 import com.tiago.androidassistant.audio.stt.SpeechRecognizer
 import com.tiago.androidassistant.audio.vad.VoiceActivityDetector
 import com.tiago.androidassistant.audio.wake.WakeWordDetector
+import com.tiago.androidassistant.observability.StableErrorClass
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -24,7 +25,9 @@ interface Microphone {
     fun stop()
 }
 
-class MicrophoneException(message: String) : Exception(message)
+class MicrophoneException(message: String) : Exception(message), StableErrorClass {
+    override val stableClassName: String get() = "com.tiago.androidassistant.core.MicrophoneException"
+}
 
 /**
  * Motores on-device por etapa, para a escuta contínua não segurar ~300 MB: só o KWS fica

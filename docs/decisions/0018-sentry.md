@@ -152,8 +152,10 @@ serviço de monitoramento.
 - **Ressalvas:**
   - Não houve crash **não tratado** no 0.1.8 (0 crashes, crash-free 100%): a prova é por erro
     tratado de produção, não por crash fatal.
-  - O sufixo da mensagem do `HandledError` (`cf1`) segue ofuscado porque é string de
-    `javaClass.name`.
+  - O sufixo da mensagem do `HandledError` (`cf1`) seguia ofuscado porque era string de
+    `javaClass.name`; **corrigido pela issue #127** (`StableErrorClass` com constante literal para
+    exceções do app, `javaClass.name` só para classes de bootstrap e fallback `app.unknown`), o que
+    também evita abrir issue nova a cada release R8.
   - 2 frames aparecem com filename derivado pelo R8 (`ModelFileSet.java`/`SherpaVoiceEngineLoader.kt`)
     embora a classe e a linha sejam originais.
 - **Símbolos nativos:** `ndk.debugSymbolLevel=SYMBOL_TABLE` e `ndkVersion 30.0.16248370` ativos; o

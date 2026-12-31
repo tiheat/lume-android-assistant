@@ -116,15 +116,23 @@ início do turno por texto); no `voice.tts`, do início do trecho.
 
 ### Erros tratados
 
-Exceção **inesperada** (fora de `LlmException`, `MicrophoneException` e `IOException`, que são
-esperadas e viram só evento) num `catch`/`runCatching` do pipeline vira um evento de erro:
-`HandledError` com mensagem `<categoria>: <classe original>` (ex.:
-`tool_run_unexpected: java.lang.IllegalStateException`), o stack trace original e causas reduzidas a
-`StrippedCause` (só a classe). Tag `lume.error_category`; fingerprint
-`["lume.handled", <categoria>, <classe>]`. Categorias: `session_unexpected`,
+Exceção **inesperada** (fora de `LlmException`, `MicrophoneException`, `IOException` e do
+`ModelLoadException` de download/verificação de modelo — causa `ModelVerificationException`/
+`IOException` ou adiamento por rede medida —, que são esperadas e viram só evento) num
+`catch`/`runCatching` do pipeline vira um evento de erro: `HandledError` com mensagem
+`<categoria>: <classe estável>` (ex.: `tool_run_unexpected: java.lang.IllegalStateException`), o
+stack trace original e causas reduzidas a `StrippedCause` (só a classe estável). A classe estável
+vem de uma constante literal em `StableErrorClass` (exceções do app, ex.:
+`com.tiago.androidassistant.core.ModelLoadException`) ou de `javaClass.name` só para classes de
+bootstrap (java/android, não ofuscadas pelo R8); qualquer outra classe do app cai no fallback
+`app.unknown`. Nunca se usa `javaClass.name` de classe do app no release, então o fingerprint não
+muda de um release R8 para outro. Tag `lume.error_category`; fingerprint
+`["lume.handled", <categoria>, <classe estável>]`. Categorias: `session_unexpected`,
 `interaction_unexpected`, `text_turn_unexpected`, `resume_unexpected`, `stt_unexpected`,
 `llm_unexpected`, `tts_unexpected`, `tool_definitions_unexpected`, `tool_assess_unexpected`,
 `tool_run_unexpected`, `confirm_unexpected`, `surface_unexpected`, `service_unexpected`.
+`ModelLoadException` com causa que não é IO (ex.: falha nativa ao carregar o modelo) continua
+inesperado.
 
 ### Sampling e volume
 
@@ -248,8 +256,10 @@ Gradle:
   0.1.8** (`com.tiago.lume@0.1.8+108`): mapping enviado
   (`91c9aab9-7b15-3040-a0e5-739cee27fad0`) e evento de produção `HandledError` desofuscado
   (`ModelLoadException#<init>` em `LumePorts.kt:82` e `ModelStore.kt:306`, linhas do 0.1.8);
-  ressalvas (prova por erro tratado, `cf1` do `javaClass.name`, 2 filenames derivados pelo R8) no
-  [ADR 0018](decisions/0018-sentry.md).
+  ressalvas (prova por erro tratado, 2 filenames derivados pelo R8) no
+  [ADR 0018](decisions/0018-sentry.md). O sufixo ofuscado (`cf1`) do `javaClass.name` foi
+  corrigido pela issue #127: mensagem, causas e fingerprint usam o nome estável acima (o mapping
+  continua necessário para desofuscar os frames).
 - Símbolos nativos (`uploadNativeSymbols`) estão desligados: os `.so` de terceiros vêm do AAR sem
   símbolos de depuração; o upload de símbolos nativos ao Sentry segue desligado/postergado. O AAB
   leva `.sym` só do `libtensorflowlite_jni.so` (LiteRT) via
