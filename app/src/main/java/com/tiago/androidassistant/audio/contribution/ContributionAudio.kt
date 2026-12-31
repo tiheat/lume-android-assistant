@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import androidx.annotation.VisibleForTesting
 import com.tiago.androidassistant.audio.AudioCapture
 import com.tiago.androidassistant.audio.AudioChunkListener
 
@@ -89,56 +90,151 @@ internal class ContributionRecorder(context: Context) {
     }
 }
 
-/** Toca o clipe já capturado (PCM16 16 kHz mono) para a revisão antes do envio. */
+/**
+ * Toca o clipe já capturado (PCM16 16 kHz mono) para a revisão antes do envio.
+ *
+ * Usa [AudioTrack] em `MODE_STREAM` com `USAGE_ASSISTANT`/fala, como o player do TTS: um track
+ * `MODE_STATIC` nasce em `STATE_NO_STATIC_DATA` e só vira `STATE_INITIALIZED` depois do primeiro
+ * `write`, então checar `STATE_INITIALIZED` logo após o `build` liberava o track sem tocar nada.
+ * O `write` (que bloqueia quando o buffer enche) e a espera pelo fim rodam numa thread própria;
+ * [stop]/[close] incrementam a geração e liberam o track na hora. Ao terminar o clipe, o track é
+ * liberado sozinho.
+ */
 internal class AndroidClipPlayer : AutoCloseable {
+    private val lock = Any()
     private var track: AudioTrack? = null
+    private var generation = 0L
 
     fun play(pcm: ShortArray) {
         stop()
         if (pcm.isEmpty()) return
-        val min = AudioTrack.getMinBufferSize(
+        val audio: AudioTrack
+        val gen: Long
+        synchronized(lock) {
+            audio = open() ?: return
+            gen = ++generation
+            track = audio
+        }
+        Thread({ pump(pcm, audio, gen) }, "contribution-clip-player").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun pump(pcm: ShortArray, audio: AudioTrack, gen: Long) {
+        try {
+            var offset = 0
+            while (offset < pcm.size) {
+                if (!isCurrent(gen)) return
+                val n = audio.write(pcm, offset, minOf(WRITE_CHUNK_SHORTS, pcm.size - offset))
+                if (n <= 0) return
+                offset += n
+            }
+            // Espera o áudio sair do alto-falante antes de liberar o track.
+            val target = pcm.size.toLong()
+            var lastHead = -1L
+            var stalledMs = 0L
+            while (isCurrent(gen)) {
+                val head = runCatching { audio.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrNull() ?: break
+                if (head >= target) break
+                if (head == lastHead) {
+                    stalledMs += POLL_MS
+                    if (stalledMs > STALL_LIMIT_MS) break
+                } else {
+                    stalledMs = 0
+                }
+                lastHead = head
+                Thread.sleep(POLL_MS)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (_: Exception) {
+            // Erro de write/estado: o finally libera o track sem derrubar o app.
+        } finally {
+            releaseIfCurrent(gen)
+        }
+    }
+
+    private fun open(): AudioTrack? {
+        val minBuffer = AudioTrack.getMinBufferSize(
             ContributionPolicy.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        val player = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(ContributionPolicy.SAMPLE_RATE_HZ)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .build(),
-            )
-            .setBufferSizeInBytes(maxOf(min, pcm.size * 2))
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-        if (player.state != AudioTrack.STATE_INITIALIZED) {
-            runCatching { player.release() }
-            return
+        val audio = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(ContributionPolicy.SAMPLE_RATE_HZ)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(maxOf(minBuffer, ContributionPolicy.SAMPLE_RATE_HZ / 5 * 2))
+                .build()
+        }.getOrNull() ?: return null
+        if (audio.state != AudioTrack.STATE_INITIALIZED) {
+            releaseTrack(audio)
+            return null
         }
-        runCatching {
-            player.write(pcm, 0, pcm.size)
-            player.play()
-        }.onFailure { runCatching { player.release() } }
-        track = player
+        return runCatching {
+            audio.play()
+            audio
+        }.getOrElse {
+            releaseTrack(audio)
+            null
+        }
+    }
+
+    private fun isCurrent(gen: Long): Boolean = synchronized(lock) { generation == gen && track != null }
+
+    private fun releaseIfCurrent(gen: Long) {
+        val audio = synchronized(lock) {
+            if (generation != gen) return
+            generation++
+            track.also { track = null }
+        } ?: return
+        releaseTrack(audio)
     }
 
     fun stop() {
-        track?.let { t ->
-            runCatching {
-                t.stop()
-                t.flush()
-                t.release()
-            }
-            track = null
-        }
+        val audio = synchronized(lock) {
+            generation++
+            track.also { track = null }
+        } ?: return
+        releaseTrack(audio)
     }
 
+    private fun releaseTrack(audio: AudioTrack) {
+        runCatching { audio.pause() }
+        runCatching { audio.flush() }
+        runCatching { audio.stop() }
+        runCatching { audio.release() }
+    }
+
+    @get:VisibleForTesting
+    internal val isPlaying: Boolean
+        get() = synchronized(lock) { track != null }
+
+    /** Para testes instrumentados: frames já tocados do track atual (0 quando não há track). */
+    @get:VisibleForTesting
+    internal val playbackHeadPosition: Int
+        get() = synchronized(lock) {
+            track?.let { t -> runCatching { t.playbackHeadPosition }.getOrDefault(0) } ?: 0
+        }
+
     override fun close() = stop()
+
+    private companion object {
+        const val WRITE_CHUNK_SHORTS = ContributionPolicy.SAMPLE_RATE_HZ / 10 // 100 ms
+        const val POLL_MS = 20L
+        const val STALL_LIMIT_MS = 1_000L
+    }
 }
