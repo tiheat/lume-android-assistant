@@ -9,8 +9,8 @@
 #   PROJECT_ID=lume-voice-pilot BILLING_ACCOUNT_ID=0123-4567-89AB \
 #     [VOICE_INVITE='convite'] [BUDGET_AMOUNT_USD=5] scripts/deploy.sh
 #
-# Passos: APIs -> Firestore (southamerica-east1, PITR off) -> bucket dedicado
-# (southamerica-east1, soft delete 0, PAP enforced, uniform, sem versionamento,
+# Passos: APIs -> Firestore (us-east1, PITR off) -> bucket dedicado
+# (us-east1, soft delete 0, PAP enforced, uniform, sem versionamento,
 # lifecycle incoming 1d/rejected 7d) -> segredos Secret Manager -> IAM ->
 # TTL Firestore -> logs (bucket app 1 dia + exclusões no sink _Default) ->
 # budget alert US$ 5 -> build/deploy das Functions/Rules pelo firebase deploy.
@@ -21,17 +21,24 @@ BASE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${BASE_DIR}"
 
 : "${PROJECT_ID:?defina PROJECT_ID do projeto Firebase dedicado do piloto}"
-REGION="${REGION:-southamerica-east1}"
-BUCKET="${VOICE_BUCKET:-${PROJECT_ID}-voice-pilot-audio}"
+REGION="${REGION:-us-east1}"
+BUCKET="${VOICE_BUCKET:-${PROJECT_ID}-voice-pilot-audio-use1}"
 BUDGET_AMOUNT_USD="${BUDGET_AMOUNT_USD:-5}"
 LOG_BUCKET="${LOG_BUCKET:-voice-pilot-app-logs}"
 LOG_SINK="${LOG_SINK:-voice-pilot-app-logs}"
 EXCLUSION_REQUESTS="exclude-run-requests-remote-ip"
 EXCLUSION_APP_LOGS="exclude-voice-pilot-app-logs"
 FN_SA="voice-pilot-fn@${PROJECT_ID}.iam.gserviceaccount.com"
-CONSENT_VERSION="piloto-2026-12-28-v3"
+CONSENT_VERSION="piloto-2026-12-31-v4"
 
 log() { printf '[deploy] %s\n' "$1"; }
+gcloud_access_token() {
+  if [[ -n "${CLOUDSDK_AUTH_ACCESS_TOKEN:-}" ]]; then
+    printf '%s' "${CLOUDSDK_AUTH_ACCESS_TOKEN}"
+  else
+    gcloud auth print-access-token
+  fi
+}
 
 # Descobre conta de faturamento se não informada.
 BILLING_ACCOUNT_ID="${BILLING_ACCOUNT_ID:-}"
@@ -41,7 +48,7 @@ fi
 
 log "projeto=${PROJECT_ID} região=${REGION} bucket=${BUCKET}"
 
-gcloud config set project "${PROJECT_ID}" >/dev/null
+export CLOUDSDK_CORE_PROJECT="${PROJECT_ID}"
 
 # 1) APIs
 log "habilitando APIs"
@@ -56,7 +63,7 @@ gcloud services enable \
   billingbudgets.googleapis.com pubsub.googleapis.com \
   --project="${PROJECT_ID}" >/dev/null
 
-# 2) Firestore Native em southamerica-east1 + PITR desligado
+# 2) Firestore Native em us-east1 + PITR desligado
 if ! gcloud firestore databases describe --project="${PROJECT_ID}" --database='(default)' >/dev/null 2>&1; then
   log "criando Firestore Native em ${REGION}"
   gcloud firestore databases create --project="${PROJECT_ID}" --location="${REGION}" --type=firestore-native --database='(default)' >/dev/null
@@ -157,13 +164,6 @@ if [[ -n "${PROJECT_NUMBER}" ]]; then
     --member="serviceAccount:${COMPUTE_SA}" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 fi
 
-# 6) TTL Firestore (rate_limits e uid_limits expiram via expire_at)
-log "configurando TTL Firestore (expire_at)"
-gcloud firestore fields ttls update expire_at --collection-group=rate_limits --enable-ttl --project="${PROJECT_ID}" --database='(default)' --async >/dev/null 2>&1 || \
-  log "AVISO: TTL rate_limits precisa ser habilitado no console (campo expire_at)"
-gcloud firestore fields ttls update expire_at --collection-group=uid_limits --enable-ttl --project="${PROJECT_ID}" --database='(default)' --async >/dev/null 2>&1 || \
-  log "AVISO: TTL uid_limits precisa ser habilitado no console (campo expire_at)"
-
 # 7) Logs: bucket de aplicação 1 dia + sink + exclusões no _Default (sem remoteIp)
 APP_FILTER='resource.type="cloud_run_revision" AND resource.labels.service_name=~"^(prepareContribution|completeContribution|deleteContribution|runRetention)$" AND NOT logName:"run.googleapis.com%2Frequests"'
 if ! gcloud logging buckets describe "${LOG_BUCKET}" --project="${PROJECT_ID}" --location="${REGION}" >/dev/null 2>&1; then
@@ -220,15 +220,28 @@ EOF
 chmod 600 functions/.env 2>/dev/null || true
 
 # 10) Deploy de rules/índices/functions (Scheduler criado pelo on_schedule no deploy)
-log "preparando venv local das Functions (gitignored)"
-if [[ ! -x functions/venv/bin/python ]]; then
-  python3 -m venv functions/venv
+log "preparando venv local das Functions (gitignored; Python 3.12, runtime do deploy)"
+PYTHON_BIN="${PYTHON_BIN:-}"
+if [[ -z "${PYTHON_BIN}" ]]; then
+  if command -v mise >/dev/null 2>&1; then
+    p12="$(mise where python@3.12 2>/dev/null || true)"
+    if [[ -n "${p12}" && -x "${p12}/bin/python" ]]; then
+      PYTHON_BIN="${p12}/bin/python"
+    fi
+  fi
+  if [[ -z "${PYTHON_BIN}" ]]; then
+    PYTHON_BIN="$(command -v python3.12 2>/dev/null || command -v python3)"
+  fi
+fi
+if [[ ! -x functions/venv/bin/python ]] || ! functions/venv/bin/python -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)' >/dev/null 2>&1; then
+  rm -rf functions/venv
+  "${PYTHON_BIN}" -m venv functions/venv
 fi
 functions/venv/bin/pip install -q --disable-pip-version-check -r functions/requirements.txt
 log "garantindo bucket default do Firebase Storage (regras deny; sem dados do piloto)"
-if ! curl -fsS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+if ! curl -fsS -H "Authorization: Bearer $(gcloud_access_token)" \
   "https://firebasestorage.googleapis.com/v1alpha/projects/${PROJECT_ID}/defaultBucket" >/dev/null 2>&1; then
-  curl -fsS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  curl -fsS -X POST -H "Authorization: Bearer $(gcloud_access_token)" \
     -H "Content-Type: application/json" \
     -d "{\"location\":\"${REGION}\"}" \
     "https://firebasestorage.googleapis.com/v1alpha/projects/${PROJECT_ID}/defaultBucket" >/dev/null && \
@@ -249,12 +262,21 @@ export VOICE_STORAGE_BUCKET="${BUCKET}"
 FB_TOOLS_VERSION="${FB_TOOLS_VERSION:-13.35.1}"
 npx --yes "firebase-tools@${FB_TOOLS_VERSION}" deploy \
   --project "${PROJECT_ID}" \
-  --only functions,firestore:rules,firestore:indexes,storage:rules \
-  --non-interactive
+  --only functions,firestore:rules,firestore:indexes,storage \
+  --non-interactive --force
+
+# 10b) TTL Firestore (rate_limits e uid_limits expiram via expire_at).
+# Fica depois do deploy porque o firebase-tools trata os overrides de TTL como field overrides
+# ausentes no firestore.indexes.json (com --force ele os remove; reaplicamos o TTL aqui).
+log "configurando TTL Firestore (expire_at)"
+gcloud firestore fields ttls update expire_at --collection-group=rate_limits --enable-ttl --project="${PROJECT_ID}" --database='(default)' --async >/dev/null 2>&1 || \
+  log "AVISO: TTL rate_limits precisa ser habilitado no console (campo expire_at)"
+gcloud firestore fields ttls update expire_at --collection-group=uid_limits --enable-ttl --project="${PROJECT_ID}" --database='(default)' --async >/dev/null 2>&1 || \
+  log "AVISO: TTL uid_limits precisa ser habilitado no console (campo expire_at)"
 
 # 11) Config inicial do piloto (enabled=false até validar smoke/convite)
-log "inicializando config/pilot (enabled=false, pilot_started_at=agora, consent=${CONSENT_VERSION})"
-python3 scripts/init_config.py --project "${PROJECT_ID}" --started-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || \
+log "inicializando config/pilot (enabled=false, pilot_started_at=${PILOT_STARTED_AT:-agora}, consent=${CONSENT_VERSION})"
+python3 scripts/init_config.py --project "${PROJECT_ID}" --started-at "${PILOT_STARTED_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" || \
   log "AVISO: não foi possível inicializar config/pilot automaticamente; rode scripts/init_config.py"
 
 log "concluído. Passo manual obrigatório: habilite Authentication > Sign-in method > Anonymous no Console Firebase (projeto ${PROJECT_ID}); o deploy.sh NÃO habilita esse provedor e sem ele signInAnonymously falha."

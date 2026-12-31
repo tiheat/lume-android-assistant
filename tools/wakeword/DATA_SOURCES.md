@@ -61,20 +61,20 @@ coletados nem dados no repositório**. O que for coletado seguirá este registro
 
 - **Decisões fechadas (28/12/2026):** licença **CC0 1.0** nos lotes aceitos, **áudio bruto privado e
   não publicado**, backend **Firebase Blaze** (Auth anônimo + App Check/Play Integrity + Cloud
-  Storage + Cloud Functions + Cloud Firestore + Cloud Logging, região **`southamerica-east1`**, com
+  Storage + Cloud Functions + Cloud Firestore + Cloud Logging, região **`us-east1`**, com
   billing/cartão do Google Cloud cientes). Publicação futura de derivados (dataset/modelo) é
   condicional e não prometida; a base de treino do v3 ainda tem pendências de licença
   (`libritts_r`/`lessac` restrito a pesquisa; RIR do MIT só por fontes secundárias) a resolver antes
   de qualquer distribuição pública/comercial. Projeto Firebase **`lume-android-assistant`** (Blaze
   ativo); backend no branch/PR draft #105 (head `ea3429f`); PR #104 (endpoint próprio/NPM) foi
   fechado como superado.
-- **Consentimento e subprocessador:** consentimento versionado `piloto-2026-12-28-v3` (os aceites
+- **Consentimento e subprocessador:** consentimento versionado `piloto-2026-12-31-v4` (os aceites
   anteriores v2, `piloto-2026-12-28-v2`, e v1, `piloto-2026-12-26-v1`, não valem), opt-in desligado por padrão, só a própria voz (18+),
   sem terceiros; **Google LLC (Firebase/Google Cloud/Play Integrity) como subprocessador/operador**
   para Auth anônimo (UID persistente pseudônimo/HMAC no servidor), App Check/Play Integrity, Storage,
-  Functions, Firestore e Logging; áudio/metadados em `southamerica-east1` (São Paulo) e transferência
+  Functions, Firestore e Logging; áudio/metadados em `us-east1` (Estados Unidos) e transferência internacional aos EUA (LGPD, art. 33)
   internacional inerente aos serviços globais do Google (termos/SCCs do Google Cloud). Política
-  **v1.5** + `.html` em `docs/legal/privacy-policy.md`/`.html`; Data Safety em
+  **v1.6** + `.html` em `docs/legal/privacy-policy.md`/`.html`; Data Safety em
   `docs/play-store/README.md` e ADR 0035 §13.
 - **Manifesto técnico pseudonimizado, sem dados diretos de identidade no arquivo (nome, e-mail,
   conta, localização, IP):** ZIP com 18 clipes obrigatórios (5 “oi, Lume” e 13 frases parecidas hard-negative) + ambiente opcional (WAV PCM16 16 kHz

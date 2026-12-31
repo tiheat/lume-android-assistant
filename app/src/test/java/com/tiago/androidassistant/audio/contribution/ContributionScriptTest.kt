@@ -83,7 +83,7 @@ class ContributionScriptTest {
     fun `defaults centralizados sao CC0 e audio bruto privado`() {
         assertEquals("CC0-1.0", ContributionPolicy.LICENSE)
         assertEquals("private", ContributionPolicy.RAW_AUDIO)
-        assertEquals("piloto-2026-12-28-v3", ContributionPolicy.CONSENT_VERSION)
+        assertEquals("piloto-2026-12-31-v4", ContributionPolicy.CONSENT_VERSION)
         assertEquals(16_000, ContributionPolicy.SAMPLE_RATE_HZ)
         assertEquals(8 * 1024 * 1024, ContributionPolicy.MAX_ZIP_BYTES)
     }
@@ -103,7 +103,10 @@ class ContributionScriptTest {
         assertTrue(xml.contains("5 falas de “oi, Lume”"))
         assertTrue(xml.contains("13 frases parecidas"))
         assertTrue(xml.contains("os 18 clipes obrigatórios (5 “oi, Lume” e 13 frases parecidas)"))
-        assertTrue(xml.contains("versão 1.5"))
+        assertTrue(xml.contains("versão 1.6"))
+        assertTrue(xml.contains("us-east1 (Estados Unidos)"))
+        assertFalse(xml.contains("southamerica-east1"))
+        assertFalse(xml.contains("versão 1.5"))
         assertTrue(xml.contains("Leva cerca de 1–2 min"))
         assertFalse(xml.contains("10 clipes"))
         assertFalse(xml.contains("5 frases parecidas"))
@@ -118,7 +121,7 @@ class ContributionScriptTest {
     fun `backend valida os mesmos ids e phrase ids do app`() {
         val validate = File(repoRoot(), "tools/voice-pilot-firebase/functions/validate.py").readText()
         assertTrue(validate.contains("MAX_ENTRIES = 20"))
-        assertTrue(validate.contains("CONSENT_VERSION = \"piloto-2026-12-28-v3\""))
+        assertTrue(validate.contains("CONSENT_VERSION = \"piloto-2026-12-31-v4\""))
         val ids = Regex("\"id\": \"([a-z0-9_]+)\"").findAll(validate).map { it.groupValues[1] }.toList()
         assertEquals(ContributionScript.steps.map { it.id }, ids)
         for (spec in ContributionScript.required) {

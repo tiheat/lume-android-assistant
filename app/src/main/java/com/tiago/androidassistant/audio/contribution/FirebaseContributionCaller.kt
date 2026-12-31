@@ -19,7 +19,7 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Implementação Android dos callables `prepareContribution`/`completeContribution`/
- * `deleteContribution` (ADR 0035, região `southamerica-east1`). Inicializa o Firebase só quando
+ * `deleteContribution` (ADR 0035, região `us-east1`). Inicializa o Firebase só quando
  * há configuração completa e só no primeiro envio/exclusão (preguiçoso; nunca no boot nem antes
  * do consentimento). Auth anônimo; App Check instalado antes de Auth/Functions.
  */

@@ -34,7 +34,7 @@ val voiceFirebaseApiKey = voiceFirebaseProperty("voiceFirebaseApiKey", "VOICE_FI
 // Número do projeto Google Cloud (gcm_defaultSenderId no google-services.json; Play Integrity usa como projectNumber).
 val voiceFirebaseGcmSenderId = voiceFirebaseProperty("voiceFirebaseGcmSenderId", "VOICE_FIREBASE_GCM_SENDER_ID", "voice.firebase.gcmSenderId")
 val voiceFirebaseStorageBucket = voiceFirebaseProperty("voiceFirebaseStorageBucket", "VOICE_FIREBASE_STORAGE_BUCKET", "voice.firebase.storageBucket")
-val voiceFirebaseRegion = voiceFirebaseProperty("voiceFirebaseRegion", "VOICE_FIREBASE_REGION", "voice.firebase.region").ifEmpty { "southamerica-east1" }
+val voiceFirebaseRegion = voiceFirebaseProperty("voiceFirebaseRegion", "VOICE_FIREBASE_REGION", "voice.firebase.region").ifEmpty { "us-east1" }
 
 android {
     namespace = "com.tiago.androidassistant"

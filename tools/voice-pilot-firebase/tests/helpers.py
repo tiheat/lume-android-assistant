@@ -15,7 +15,7 @@ import validate
 
 SR = 16000
 FIXED_ZIP_TIME = (2026, 12, 26, 18, 0, 0)
-CONSENT_VERSION = "piloto-2026-12-28-v3"
+CONSENT_VERSION = "piloto-2026-12-31-v4"
 
 
 def det_uuid(label: str) -> str:

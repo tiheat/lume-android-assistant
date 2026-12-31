@@ -8,16 +8,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-CONSENT_VERSION = "piloto-2026-12-28-v3"
+CONSENT_VERSION = "piloto-2026-12-31-v4"
 
 
 def _token() -> str:
+    token = os.environ.get("CLOUDSDK_AUTH_ACCESS_TOKEN", "").strip()
+    if token:
+        return token
     out = subprocess.check_output(
         ["gcloud", "auth", "print-access-token"], stderr=subprocess.DEVNULL
     )

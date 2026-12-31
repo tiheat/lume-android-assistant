@@ -55,14 +55,14 @@ Play Console/faixa interna pendentes).
 | --- | --- | --- |
 | Firebase Auth | Login anônimo; `uid` pseudônimo | Global; provedor Anonymous habilitado; App Check enforcement ligado |
 | App Check | Play Integrity (release) / debug provider (debug) | Global; Play Integrity com SHA-256 do certificado de release |
-| Cloud Firestore (Native) | Metadados técnicos, fila de moderação, snapshots, rate limits, config | **`southamerica-east1`** (São Paulo; localização imutável após criar) |
-| Cloud Storage | ZIPs privados (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | Bucket **`southamerica-east1`**; Uniform access; Public Access Prevention; **sem versionamento**; **soft delete = 0**; sem retention lock; sem website/CORS amplo |
-| Cloud Functions 2nd gen (Cloud Run) | Callables `prepareContribution`, `completeContribution`, `deleteContribution`; função agendada `runRetention` (`scheduler_fn.on_schedule`) | **`southamerica-east1`**; Python 3.12; `min_instances=0`; `max_instance_count` baixo |
-| Cloud Scheduler | Job criado pelo `on_schedule` para `runRetention` (privado, sem HTTP público) | `southamerica-east1`; timezone `America/Sao_Paulo`; horário (`17 * * * *`) |
+| Cloud Firestore (Native) | Metadados técnicos, fila de moderação, snapshots, rate limits, config | **`us-east1`** (EUA; localização imutável após criar; `freeTier=true`) |
+| Cloud Storage | ZIPs privados (`incoming/`, `quarantine/`, `approved/`, `rejected/`) | Bucket **`lume-android-assistant-voice-pilot-audio-use1` em `us-east1`**; Uniform access; Public Access Prevention; **sem versionamento**; **soft delete = 0**; sem retention lock; sem website/CORS amplo |
+| Cloud Functions 2nd gen (Cloud Run) | Callables `prepareContribution`, `completeContribution`, `deleteContribution`; função agendada `runRetention` (`scheduler_fn.on_schedule`) | **`us-east1`**; Python 3.12; `min_instances=0`; `max_instance_count` baixo |
+| Cloud Scheduler | Job criado pelo `on_schedule` para `runRetention` (privado, sem HTTP público) | `us-east1`; timezone `America/Sao_Paulo`; horário (`17 * * * *`) |
 | Secret Manager | `VOICE_UID_HMAC_SECRET`, `VOICE_HMAC_SECRET`, `VOICE_INVITE_SHA256` | Global; acesso só pela SA do serviço/admin |
 | App Check/Play Integrity/Auth | Serviços globais do Google | Dados podem transitar/processar fora do Brasil (ver §12) |
 
-Região dos dados de áudio e metadados é São Paulo (`southamerica-east1`); salientar na política que
+Região dos dados de áudio e metadados é `us-east1` (Estados Unidos; migrada de `southamerica-east1` em 30/12/2026 pela cota gratuita, ADR 0036); salientar na política que
 o Firebase/Google é subprocessador e que há transferência internacional inerente aos serviços
 gerenciados (Google LLC/EUA e infraestrutura global), com os termos/SCCs do Google Cloud.
 
@@ -83,19 +83,19 @@ gerenciados (Google LLC/EUA e infraestrutura global), com os termos/SCCs do Goog
   de Functions anexa o token de App Check; as funções são implantadas com
   `enforce_app_check=True` e também confirmam `request.auth.uid` presente.
 - SDK **`firebase-functions` (callable) e `firebase-auth`/`firebase-appcheck-playintegrity`** apenas
-  (o app **NÃO usa `firebase-storage`/UploadTask**); callables em `southamerica-east1`; o PUT do ZIP
+  (o app **NÃO usa `firebase-storage`/UploadTask**); callables em `us-east1`; o PUT do ZIP
   continua no **OkHttp existente** direto na URL V4 assinada, sem chave/token Firebase no header do
   PUT. Contrato único app/backend em §3.2–§3.6 (fonte da verdade).
 - Build configs do app (injetadas por ambiente/CI, sem segredo no repo):
   `voiceFirebaseProjectId`, `voiceFirebaseApplicationId`, `voiceFirebaseApiKey`,
-  `voiceFirebaseStorageBucket`, `voiceFirebaseRegion` (`southamerica-east1`),
+  `voiceFirebaseStorageBucket`, `voiceFirebaseRegion` (`us-east1`),
   `voiceContributionInvite` (opcional, vazia = sem convite). Config Firebase client não é segredo
   de servidor, mas deve ser injetada no build (não versionar `google-services.json` com dados de
   projeto se o time preferir; nunca versionar service account/JSON de chave).
 - Manifesto: mesmo schema `schema_version: 1`, mesmos IDs/condições/métricas/VAD/hashes do PR #103
   (`p1_near..n4_tudobem`, `ambient` top-level, `device.model` sanitizado pelo app, SHA-256 do PCM16
   ou fallback do WAV aceito no servidor; o hash canônico exportado é o do PCM). Única mudança de
-  conteúdo: **`consent.version = "piloto-2026-12-28-v3"`** (nova versão; ver §12). `consent.license`
+  conteúdo: **`consent.version = "piloto-2026-12-31-v4"`** (nova versão; ver §12). `consent.license`
   continua `CC0-1.0`, `consent.raw_audio` continua `private`.
 - `delete_token`: gerado no app (`ContributionTokens.newDeleteToken()`), 32–128 chars
   `[A-Za-z0-9_-]`; o app guarda o recibo local antes de enviar e reutiliza o mesmo token em retries.
@@ -105,7 +105,7 @@ gerenciados (Google LLC/EUA e infraestrutura global), com os termos/SCCs do Goog
   envia headers arbitrários). No servidor, `config/pilot.invite_required` + hash SHA-256 do convite
   em Secret Manager; comparação em tempo constante; vazio/ausente/errado → `INVITE_REQUIRED`.
 
-### 3.2 `prepareContribution` (callable HTTPS, `southamerica-east1`)
+### 3.2 `prepareContribution` (callable HTTPS, `us-east1`)
 
 **Request (`data`):**
 
@@ -114,7 +114,7 @@ gerenciados (Google LLC/EUA e infraestrutura global), com os termos/SCCs do Goog
   "batch_id": "<uuid-v4>",
   "session_id": "<uuid-v4>",
   "install_id": "<uuid-v4>",
-  "consent_version": "piloto-2026-12-28-v3",
+  "consent_version": "piloto-2026-12-31-v4",
   "zip_size": 123456,
   "zip_sha256": "<sha256-hex-64 do ZIP>",
   "delete_token": "<32..128 chars [A-Za-z0-9_-]>",
@@ -188,7 +188,7 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
 - O objeto cai em `incoming/` (privado, sem versionamento/soft delete); objetos `incoming/`
   órfãos são apagados pelo lifecycle/serviço em 24 h (ver §7).
 
-### 3.4 `completeContribution` (callable HTTPS, `southamerica-east1`)
+### 3.4 `completeContribution` (callable HTTPS, `us-east1`)
 
 **Request:**
 
@@ -259,7 +259,7 @@ vincular a URL assinada ao conteúdo pretendido e pré-checar duplicatas; o `com
   O recibo é o equivalente ao antigo `201 {"batch_id","delete_token"}`; o app guarda
   `delete_token` localmente e pode chamar `completeContribution` novamente se perder a resposta.
 
-### 3.5 `deleteContribution` (callable HTTPS, `southamerica-east1`)
+### 3.5 `deleteContribution` (callable HTTPS, `us-east1`)
 
 **Request:** `{ "batch_id": "<uuid-v4>", "delete_token": "<token>" }`
 
@@ -310,7 +310,7 @@ um único retry de login anônimo e então mostra falha de integridade.
   `4593f56`) para `tools/voice-pilot-firebase/functions/validate.py`, mantendo constantes/IDs/
   condições do app (`p1_near..n4_tudobem`, `ambient`, VAD 20 ms de `ContributionAnalyzer`, hash
   canônico PCM, tolerâncias de arredondamento, regras de ambiente 80%/RMS ≤ -60, aceite de hash
-  WAV legado). Ajustar somente: `CONSENT_VERSION = "piloto-2026-12-28-v3"` (ou versão aprovada) e
+  WAV legado). Ajustar somente: `CONSENT_VERSION = "piloto-2026-12-31-v4"` (ou versão aprovada) e
   eventual `schema_version` se o lead decidir bumpar (proposta: manter 1). O validador permanece
   **sem imports Firebase/SDK**, recebendo bytes e devolvendo `{ok, manifest, clips, ambient,
   zip_sha256, zip_size, metrics, reason}`.
@@ -346,7 +346,7 @@ um único retry de login anônimo e então mostra falha de integridade.
 
 ## 5. Modelo de dados (Firestore + Storage)
 
-### Firestore (Native, `southamerica-east1`)
+### Firestore (Native, `us-east1`)
 
 - **`batches/{batch_id}`** (privado; doc ID = UUID do app; tamanho ~5–10 KiB):
   `batch_id`, `state` (`pending_upload|quarantine|approved|rejected|deleted|withdrawn`),
@@ -382,7 +382,7 @@ um único retry de login anônimo e então mostra falha de integridade.
 - **Índices sugeridos:** `batches(state, quarantine_expires_at)`, `batches(state, snapshot_id)`,
   `batches(state, deleted_at)`, `snapshots(created_at)`; consultas de admin/retention.
 
-### Cloud Storage (bucket privado, `southamerica-east1`)
+### Cloud Storage (bucket privado, `us-east1`)
 
 ```text
 gs://<bucket>/
@@ -505,7 +505,7 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
   `VOICE_UID_HMAC_SECRET` em fim+90d, o `main.py` fica inoperante por desenho (callables dependem
   do segredo; `prepare` já é recusado pelo fim).
 - **Cloud Scheduler (função agendada):** `scheduler_fn.on_schedule(schedule="17 * * * *",
-  timezone="America/Sao_Paulo", region="southamerica-east1", max_instances=1, timeout_sec=180,
+  timezone="America/Sao_Paulo", region="us-east1", max_instances=1, timeout_sec=180,
   min_instances=0)` — **não** há HTTP público/OIDC manual; o framework cria o job e a SA. Roda de
   hora em hora (idempotente) para que 24 h/7 d/30 d sejam aplicados em até ~1 h após o prazo.
   Lê `config/pilot`: `pilot_started_at` (obrigatório) e `pilot_ended_at` (opcional). Teto de
@@ -550,7 +550,7 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
   - `incoming/` de `pending_upload` com mais de 24 h é tratado pela regra de 24 h (apaga objeto e
     lote).
 - **README operacional (`tools/voice-pilot-firebase/README.md`, implementado):** documenta região
-  (`southamerica-east1`), deploy (regras/índices/functions/segredos/IAM), execução manual e
+  (`us-east1`), deploy (regras/índices/functions/segredos/IAM), execução manual e
   agendada do `runRetention` (`scheduler_fn.on_schedule`, conta de serviço `voice-pilot-fn`), como
   verificar contadores/lotes/objetos/expiração, GCS lifecycle/TTL, kill switch, backup/rotação
   privada e quem apaga snapshots privados: **nuvem** — a SA agendada apaga áudio em fim+90d,
@@ -629,8 +629,8 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
    Firestore, Cloud Storage, Cloud Functions/Cloud Run/Artifact Registry/Eventarc (se 2nd gen),
    Cloud Scheduler, Cloud Build (se deploy), Secret Manager, App Check/Play Integrity, IAM
    Service Account Credentials, Cloud Logging/Monitoring, Billing Budgets.
-2. **Região/infra:** criar Firestore Native em `southamerica-east1`; criar bucket de áudio em
-   `southamerica-east1` (se o projeto já tiver bucket default em outra região, criar bucket
+2. **Região/infra:** criar Firestore Native em `us-east1`; criar bucket de áudio em
+   `us-east1` (se o projeto já tiver bucket default em outra região, criar bucket
    dedicado e configurá-lo nas funções; não migrar localização imutável) com **soft delete = 0**
    (`gcloud storage buckets update ... --soft-delete-duration=0s` ou `--clear-soft-delete`),
    Uniform access, Public Access Prevention, **sem versionamento/retention lock**; desligar
@@ -668,7 +668,7 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
    operador/admin com ADC (`gcloud auth application-default login`) ou SA `voice-pilot-admin`
    com roles de Firestore/Storage/leitura de segredos. Nenhuma chave JSON no git/PR/CI público.
 6. **Regras/índices/functions:** deployar `firestore.rules`, `storage.rules`, índices
-   compostos/consultas, funções Python 3.12 em `southamerica-east1` (variáveis/segredos via
+   compostos/consultas, funções Python 3.12 em `us-east1` (variáveis/segredos via
    Secret Manager), com `max_instance_count`/timeouts/memória do §10; deploy via
    `firebase deploy --only functions,firestore:rules,storage:rules` em máquina/CI com credencial
    fora do repo (não no app).
@@ -695,7 +695,7 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 - **Transporte:** substituir `ContributionUploader` OkHttp/base URL `VOICE_CONTRIBUTION_URL` por
   cliente Firebase (Auth anônimo + App Check + Functions callable `prepareContribution`/
-  `completeContribution`/`deleteContribution`, região `southamerica-east1`) + PUT na URL assinada
+  `completeContribution`/`deleteContribution`, região `us-east1`) + PUT na URL assinada
   (mantendo progresso/cancelamento/timeouts/primeiro plano); remover `voiceContributionUrl` e a
   tela/config de URL própria.
 - **Auth/App Check:** inicializar Firebase (configs de build), `signInAnonymously()` no fluxo de
@@ -707,7 +707,7 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
   callable no mapeamento de falhas; `CONSENT_VERSION` invalida consentimento.
 - **Convite:** `VOICE_CONTRIBUTION_INVITE`/`-PvoiceContributionInvite` continua opcional, agora
   enviado como campo `invite` no payload de `prepare` (não header `X-Pilot-Invite`); vazio = omite.
-- **Manifesto/schema:** `consent.version = "piloto-2026-12-28-v3"`; manter schema_version 1, IDs,
+- **Manifesto/schema:** `consent.version = "piloto-2026-12-31-v4"`; manter schema_version 1, IDs,
   condições, métricas/VAD/hashes, `device.model` sanitizado (commit e577e8d), `delete_token` no
   contrato; `ambient` top-level; ZIP ≤8 MiB; remover dependência de `X-Pilot-Invite`/URL.
 - **Offline/testes do app:** substituir MockWebServer/base URL por fakes de callable/uploader ou
@@ -719,11 +719,11 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 ### Textos/legal/Play Store (PR #103/PR C)
 
-- **Consentimento:** nova `consent_version` **`piloto-2026-12-28-v3`** (texto revisado; pedir novo
+- **Consentimento:** nova `consent_version` **`piloto-2026-12-31-v4`** (texto revisado; pedir novo
   aceite, invalidar aceites antigos `piloto-2026-12-28-v2` e `piloto-2026-12-26-v1`). Deve citar explicitamente:
   **Firebase/Google LLC como subprocessador** e os componentes usados — **Auth anônimo (UID)**,
   **App Check/Play Integrity**, **Cloud Storage**, **Cloud Functions**, **Firestore** e **Cloud
-  Logging**; região escolhida **`southamerica-east1`** (São Paulo) para Storage/Functions/Firestore
+  Logging**; região escolhida **`us-east1`** (EUA) para Storage/Functions/Firestore
   e **transferência internacional** inerente aos serviços gerenciados do Google (termos/SCCs do
   Google Cloud); o **UID anônimo persistente** do Auth é um **identificador pseudônimo ligado aos
   lotes** (não é login/conta com e-mail; o servidor guarda HMAC/UID pseudônimo, não o coloca no
@@ -734,8 +734,8 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
   retenção, exclusão antes do snapshot e explicação de que depois do snapshot/treino não há
   desaprendizado; CC0 1.0 nos lotes aceitos e áudio bruto **privado/não publicado**; Sentry continua
   sem áudio.
-- **Política de privacidade v1.5 + `.html` regenerado:** atualizar
-  `docs/legal/privacy-policy.md` para v1.5 e **regerar `docs/legal/privacy-policy.html`** com o
+- **Política de privacidade v1.6 + `.html` regenerado:** atualizar
+  `docs/legal/privacy-policy.md` para v1.6 e **regerar `docs/legal/privacy-policy.html`** com o
   gerador do repo (`docs/legal/build-html.py`); fatos exatos em
   `tools/voice-pilot-firebase/PRIVACY_FACTS.md`; seção de contribuição de voz atualizada para
   Firebase/Google LLC (subprocessador/terceiro de infraestrutura), dados coletados (áudio, manifesto
@@ -774,7 +774,7 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
     backups com a mesma retenção, região/transferência.
   - Revisar URL da política de privacidade, textos de Configurações, remoção de referências a
     endpoint próprio/URL configurável e declaração de "sem conta"/"não recebe áudio".
-- **CC0 1.0 × áudio bruto privado (coerência obrigatória):** consentimento, política v1.5,
+- **CC0 1.0 × áudio bruto privado (coerência obrigatória):** consentimento, política v1.6,
   manifesto (`consent.license="CC0-1.0"`, `consent.raw_audio="private"`) e ADR devem dizer a mesma
   coisa: lotes aceitos são **CC0 1.0**, mas o **áudio bruto NÃO é publicado** (privado, só modelo/
   snapshot privados no piloto); **não prometer** dataset/modelo público; publicação futura de
@@ -797,12 +797,12 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
 
 1. **Projeto/billing:** projeto Firebase definido: **`lume-android-assistant`** (plano Blaze
    ativo); confirmar conta de faturamento/budget alert US$ 5 no deploy.
-2. **Nome do bucket e datas do piloto:** confirmar bucket dedicado em `southamerica-east1`, quem
+2. **Nome do bucket e datas do piloto:** confirmar bucket dedicado em `us-east1`, quem
    define `pilot_started_at`/`pilot_planned_end_at`/`pilot_ended_at` no `config/pilot` e o teto
    de 90d para auto-fim.
 3. **Convite:** se será obrigatório no piloto (`invite_required=true`) e qual valor/rotação; o app
    já tem build config opcional.
-4. **Versão exata do consentimento:** proposta `piloto-2026-12-28-v3`; confirmar se `schema_version`
+4. **Versão exata do consentimento:** proposta `piloto-2026-12-31-v4`; confirmar se `schema_version`
    do manifesto fica 1 (proposta) ou sobe para 2.
 5. **App Check em debug/CI:** política de debug tokens e como o CI/emulador valida sem chaves;
    confirmar SHA-256 do **Play App Signing** (não da chave de upload) e o vínculo do projeto
@@ -812,8 +812,8 @@ GCS lifecycle e Firestore TTL são segunda linha de defesa):
    (áudio até 90d pós-piloto; metadados/hashes até 2 anos).
 7. **Data Safety final:** confirmar a redação factual (App functionality + segurança/limite de
    abuso; sem background; não compartilhado; Google/Firebase como subprocessador/SDK de terceiro)
-   e a revisão jurídica da política v1.5 e do texto de consentimento `piloto-2026-12-28-v3`.
-8. **Localização do Storage:** confirmar que o projeto novo está em `southamerica-east1` desde a
+   e a revisão jurídica da política v1.6 e do texto de consentimento `piloto-2026-12-31-v4`.
+8. **Localização do Storage:** confirmar que o projeto novo está em `us-east1` desde a
    criação (Firestore/Storage não mudam de região depois).
 
 ## 14. Requisitos de aceite do lead Lume (revisão única final)
@@ -823,11 +823,11 @@ abaixo estiverem implementados, testados e documentados (sem áudio real no repo
 
 ### 14.1 Privacidade, consentimento, política e Data Safety
 
-- [ ] **Política v1.5 + `.html`:** `docs/legal/privacy-policy.md` v1.5 e
+- [ ] **Política v1.6 + `.html`:** `docs/legal/privacy-policy.md` v1.6 e
   `docs/legal/privacy-policy.html` **regerado** pelo gerador do repo (`docs/legal/build-html.py`).
-- [ ] **Consentimento `piloto-2026-12-28-v3`:** nova versão citando Firebase/Google LLC como
+- [ ] **Consentimento `piloto-2026-12-31-v4`:** nova versão citando Firebase/Google LLC como
   subprocessador e os componentes **Auth anônimo (UID), App Check/Play Integrity, Cloud Storage,
-  Cloud Functions, Firestore, Cloud Logging**; região `southamerica-east1` de Storage/Functions/
+  Cloud Functions, Firestore, Cloud Logging**; região `us-east1` de Storage/Functions/
   Firestore; **transferência internacional**; UID anônimo persistente como **identificador
   pseudônimo ligado aos lotes** (não chamar de "sem dados pessoais" nem "sem dados pessoais
   diretos" quando houver UID; usar **pseudonimizado/sem dados diretos de identidade**); explicar o
@@ -898,7 +898,7 @@ abaixo estiverem implementados, testados e documentados (sem áudio real no repo
   quem apaga snapshots/backups; PR #104 como referência histórica.
 - [ ] **`tools/wakeword/DATA_SOURCES.md`:** registrar export local (`~/.cache/lume-wakeword`),
   consentimento/licença CC0, áudio privado não publicado e publicação futura condicional.
-- [ ] **Play README/Console/privacy:** atualizados em conjunto com a política v1.5/`.html`;
+- [ ] **Play README/Console/privacy:** atualizados em conjunto com a política v1.6/`.html`;
   **sem áudio real no repo** em nenhum commit/teste/PR.
 - [ ] **Evidência de testes/deploy no PR:** comandos offline/emulador/regras, smoke com App Check
   debug, simulação de retenção e checklist de credenciais fora do repo.
@@ -957,7 +957,7 @@ abaixo estiverem implementados, testados e documentados (sem áudio real no repo
 Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado privado):
 
 - `functions/main.py` — callables `prepareContribution`/`completeContribution`/
-  `deleteContribution` (`enforce_app_check=True`, `southamerica-east1`, Python 3.12, limites de
+  `deleteContribution` (`enforce_app_check=True`, `us-east1`, Python 3.12, limites de
   instância/memória/timeout, `min_instances=0`) e `runRetention` via `scheduler_fn.on_schedule`
   (horário, `America/Sao_Paulo`, privado). Logs só de eventos seguros; `HttpsError` sempre
   mapeado de `core.CoreError`/`ValidationError` (enforcement de App Check devolve
@@ -968,7 +968,7 @@ Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado pr
   `incoming/`), delete por token, retenção 24h/7d/30d/90d/2a + auto-fim + Auth/HMAC `uid:` +
   reconciliação + contadores, snapshot/export/withdraw/prune-local/moderação.
 - `functions/validate.py` — porte stdlib do `validate.py` do PR #104, `CONSENT_VERSION =
-  piloto-2026-12-28-v3`, sem SDK Firebase.
+  piloto-2026-12-31-v4`, sem SDK Firebase.
 - `functions/adapters.py` — adaptadores reais Firestore (transação com buffer de escritas para
   garantir todas as leituras antes das escritas), Cloud Storage (V4 assinada com
   `x-goog-if-generation-match: 0` e `x-goog-content-length-range`, copy com
@@ -979,7 +979,7 @@ Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado pr
 - `firestore.rules`/`storage.rules` — `allow read, write: if false` (cliente nunca acessa direto).
 - `firebase.json`, `firestore.indexes.json`, `lifecycle.json`, `functions/requirements.txt` —
   deploy Python 3.12, rules, lifecycle `incoming/` 1d + `rejected/` 7d.
-- `scripts/deploy.sh` — APIs, Firestore em `southamerica-east1` + PITR off, bucket dedicado com
+- `scripts/deploy.sh` — APIs, Firestore em `us-east1` + PITR off, bucket dedicado com
   soft delete 0/PAP/uniform/sem versionamento/lifecycle, segredos (gerados/rotacionados sem
   imprimir), SA `voice-pilot-fn` + IAM mínimo, TTL `expire_at` (`rate_limits`/`uid_limits`),
   bucket de logs do app 1 dia + sink + exclusões no `_Default` (`run.googleapis.com/requests` e
@@ -992,7 +992,7 @@ Arquivos criados em `tools/voice-pilot-firebase/` (nenhum áudio/segredo/dado pr
   discover -s tests -p 'test_*.py'` e sintaxe dos scripts em PR/push que toquem o backend;
   Emulator Suite fica manual (`scripts/test-emulator.sh`).
 - `scripts/init_config.py` — cria `config/pilot`/`config/counters` via REST (stdlib, sem dependência).
-- `PRIVACY_FACTS.md` — fatos exatos para política v1.5/Data Safety/consentimento (serviços, região,
+- `PRIVACY_FACTS.md` — fatos exatos para política v1.6/Data Safety/consentimento (serviços, região,
   HMACs, IDs crus, logs/config, retenção, poderes/limites do Google, canal pós-snapshot).
 - `README.md` — deploy/verificação, operação, provedor Anonymous manual, retenção local ciente do
   fim efetivo (`prune-local`/`export`) e quem apaga snapshots/exports.

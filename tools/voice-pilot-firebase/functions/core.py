@@ -25,7 +25,7 @@ import validate
 # ---------------------------------------------------------------------------
 # Constantes de contrato/negócio
 # ---------------------------------------------------------------------------
-CONSENT_VERSION = validate.CONSENT_VERSION  # piloto-2026-12-28-v3
+CONSENT_VERSION = validate.CONSENT_VERSION  # piloto-2026-12-31-v4
 CONSENT_LICENSE = "CC0-1.0"
 RAW_AUDIO = "private"
 MAX_ZIP_BYTES = validate.MAX_ZIP_BYTES

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adaptador Firebase (Cloud Functions 2nd gen, Python 3.12) do piloto de voz.
 
-Callables (southamerica-east1, App Check enforced): prepareContribution,
+Callables (us-east1, App Check enforced): prepareContribution,
 completeContribution, deleteContribution. Função agendada privada:
 runRetention (`scheduler_fn.on_schedule`, sem HTTP/OIDC manual).
 
@@ -62,7 +62,7 @@ VOICE_INVITE_SHA256 = params.SecretParam("VOICE_INVITE_SHA256")
 _FUNCTION_SECRETS = [VOICE_UID_HMAC_SECRET, VOICE_HMAC_SECRET, VOICE_INVITE_SHA256]
 _SERVICE_ACCOUNT = (os.environ.get("VOICE_SERVICE_ACCOUNT") or "").strip() or None
 _FIREBASE_OPTIONS = {
-    "region": "southamerica-east1",
+    "region": "us-east1",
     "min_instances": 0,
     "concurrency": 1,
     "enforce_app_check": True,
@@ -198,7 +198,7 @@ def _uid(req: https_fn.CallableRequest) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Callables (App Check enforced; região southamerica-east1)
+# Callables (App Check enforced; região us-east1)
 # ---------------------------------------------------------------------------
 @https_fn.on_call(**_FIREBASE_OPTIONS, max_instances=3, timeout_sec=15, memory=options.MemoryOption.MB_256)
 def prepareContribution(req: https_fn.CallableRequest) -> dict[str, Any]:
@@ -250,7 +250,7 @@ def deleteContribution(req: https_fn.CallableRequest) -> dict[str, Any]:
 @scheduler_fn.on_schedule(
     schedule="17 * * * *",
     timezone=scheduler_fn.Timezone("America/Sao_Paulo"),
-    region="southamerica-east1",
+    region="us-east1",
     min_instances=0,
     max_instances=1,
     timeout_sec=180,

@@ -3,8 +3,8 @@
 Backend Firebase do piloto de crowdsourcing de voz **"oi, lume"**: projeto Firebase
 **`lume-android-assistant`** (plano **Blaze ativo**), com Cloud **Storage** privado, **Auth
 anônimo**, **App Check/Play Integrity**, **Firestore**, **Cloud Functions 2nd gen (Python 3.12)**
-e **Cloud Scheduler**, em **`southamerica-east1`**.
-Design aprovado com ajustes em `DESIGN.md`; fatos de privacidade para a política v1.5/Data Safety
+e **Cloud Scheduler**, em **`us-east1`** (EUA; migrado de `southamerica-east1` em 30/12/2026, ADR 0036).
+Design aprovado com ajustes em `DESIGN.md`; migrado para **`us-east1`** em 30/12/2026 (ADR 0036) para usar a cota gratuita do Firebase; fatos de privacidade para a política v1.6/Data Safety
 em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.**
 
 ## 1. O que existe neste diretório
@@ -12,13 +12,13 @@ em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.
 | Arquivo | Papel |
 | --- | --- |
 | `DESIGN.md` | design/contrato/ajustes P1–P3 do parecer de arquitetura |
-| `PRIVACY_FACTS.md` | fatos exatos para owner A redigir política v1.5/`.html`, consentimento e Data Safety |
+| `PRIVACY_FACTS.md` | fatos exatos para owner A redigir política v1.6/`.html`, consentimento e Data Safety |
 | `firestore.rules`, `storage.rules` | `allow read, write: if false` (cliente nunca acessa direto) |
 | `firebase.json` | deploy das Functions Python 3.12 + rules/índices + emuladores |
 | `lifecycle.json` | GCS lifecycle `incoming/` 1 dia e `rejected/` 7 dias (fallback) |
 | `functions/main.py` | callables `prepareContribution`/`completeContribution`/`deleteContribution` (App Check enforced) e `runRetention` (`scheduler_fn.on_schedule`, horário, privado) |
 | `functions/core.py` | regras stdlib (contrato, retenção, reconciliação, snapshot/export/withdraw/moderação) |
-| `functions/validate.py` | validador portado do PR #104 (ZIP/manifesto/WAV/VAD/hashes; consent v3, 5 positivos + 13 hard negatives) |
+| `functions/validate.py` | validador portado do PR #104 (ZIP/manifesto/WAV/VAD/hashes; consent v4, 5 positivos + 13 hard negatives) |
 | `functions/adapters.py` | adaptadores reais Firestore/Storage/Auth Admin/Secret Manager |
 | `functions/requirements.txt` | dependências fixadas |
 | `admin.py` | CLI local de moderação, snapshot, export (omite áudio após fim+90d), retenção manual (`prune-local` por prazos do piloto) e retirada LGPD |
@@ -32,7 +32,7 @@ em `PRIVACY_FACTS.md`. **Nada aqui contém áudio real, token, chave ou segredo.
 
 O app **não usa `firebase-storage`/UploadTask**. Usa `firebase-auth` (anônimo),
 `firebase-appcheck-playintegrity` (release; debug provider só debug/emulador),
-`firebase-functions` (callables em `southamerica-east1`) e o **OkHttp existente** para o PUT
+`firebase-functions` (callables em `us-east1`) e o **OkHttp existente** para o PUT
 binário do ZIP ≤ 8 MiB na URL V4 assinada.
 
 1. `prepareContribution` (`{batch_id, session_id, install_id, consent_version, zip_size,
@@ -58,7 +58,7 @@ mantém `pending_upload` e apaga `incoming/`), `DUPLICATE`, `INVITE_REQUIRED`, `
 `RATE_LIMITED` são retentáveis com backoff; `DUPLICATE`/`BAD_*`/`CONSENT_VERSION`/`SNAPSHOTTED`
 não repetem automaticamente.
 
-## 3. Pré-requisitos de deploy (deploy/smoke ainda pendentes; projeto `lume-android-assistant` Blaze ativo)
+## 3. Pré-requisitos de deploy (projeto `lume-android-assistant` Blaze ativo; backend em `us-east1` desde 30/12/2026; smoke real pendente)
 
 - Projeto Firebase **`lume-android-assistant`** no plano **Blaze ativo** com faturamento/cartão e budget alert **US$ 5**.
 - **Passo manual obrigatório — provedor Anonymous do Firebase Authentication:** o
@@ -92,9 +92,10 @@ O script (idempotente; não imprime segredos) faz:
 1. habilita APIs (Auth/Firestore/Storage/Functions/Run/Build/Artifact Registry/Eventarc/
    Scheduler/Secret Manager/IAM Credentials/App Check/Play Integrity/Logging/Monitoring/
    Billing Budgets/PubSub);
-2. cria Firestore **Native em `southamerica-east1`** (localização imutável) e desliga **PITR**
-   (sem backups agendados);
-3. cria/endurece bucket dedicado **`${PROJECT_ID}-voice-pilot-audio`** em `southamerica-east1`:
+2. cria Firestore **Native em `us-east1`** (localização imutável; `freeTier=true` em região
+   elegível à cota gratuita) e desliga **PITR** (sem backups agendados);
+3. cria/endurece bucket dedicado **`${PROJECT_ID}-voice-pilot-audio-use1`** (projeto:
+   `lume-android-assistant-voice-pilot-audio-use1`) em `us-east1`:
    Uniform access, Public Access Prevention enforced, **soft delete 0**, **sem versionamento**,
    lifecycle `incoming/` 1d + `rejected/` 7d, sem CORS;
 4. cria segredos **`VOICE_UID_HMAC_SECRET`**, **`VOICE_HMAC_SECRET`**, **`VOICE_INVITE_SHA256`**
@@ -108,8 +109,9 @@ O script (idempotente; não imprime segredos) faz:
    (`<project-number>-compute@developer.gserviceaccount.com`), que por isso recebe
    `roles/datastore.user`, `roles/firebaseauth.admin` e `roles/iam.serviceAccountTokenCreator`
    na SA dedicada para o `signBlob` da URL V4 (em vez de rodar como a SA dedicada);
-6. habilita TTL Firestore no campo `expire_at` de `rate_limits` e `uid_limits` (48 h);
-7. logs: bucket dedicado **`voice-pilot-app-logs`** em `southamerica-east1` com **1 dia** de
+6. habilita TTL Firestore no campo `expire_at` de `rate_limits` e `uid_limits` (48 h; reaplicado
+   depois do deploy porque o `firebase deploy --force` remove esses overrides de índice);
+7. logs: bucket dedicado **`voice-pilot-app-logs`** em `us-east1` com **1 dia** de
    retenção, sink das Functions para ele, e **exclusões no sink `_Default`** para
    `run.googleapis.com/requests` (que traz `httpRequest.remoteIp`/user agent) e para os logs do
    app; Data Access audit logs não são habilitados;
@@ -120,15 +122,17 @@ O script (idempotente; não imprime segredos) faz:
    REST `defaultBucket` se ausente, endurecido com soft delete 0/PAP/uniform access), cria
    `functions/venv` local (gitignored), instala `requirements.txt`, gera `functions/.env`
    local (gitignored) com bucket/SA e faz `firebase deploy --only
-   functions,firestore:rules,firestore:indexes,storage:rules` via `firebase-tools@13.35.1`
+   functions,firestore:rules,firestore:indexes,storage` (o alvo `storage` cobre o bucket default com
+   as regras `allow read, write: if false`; `storage:rules` não funciona com a config legada de
+   bucket único no `firebase-tools@13.35.1`) via `firebase-tools@13.35.1`
    (ajustável por `FB_TOOLS_VERSION`; versões novas exigem JDK 25). Se o primeiro deploy de
    Functions falhar com `409 Could not create bucket gcf-v2-sources-...` (corrida na criação
    simultânea do bucket de fontes), rode `firebase deploy --only functions` de novo. O Cloud
    Scheduler horário `runRetention` é criado pelo `scheduler_fn.on_schedule` (sem HTTP
    público/OIDC manual);
 10. roda `scripts/init_config.py` criando `config/pilot` com `enabled=false`, `global_cap=200`,
-    `accepted_consent_versions=["piloto-2026-12-28-v3"]`, `pilot_started_at` UTC atual e
-    `pilot_ended_at=null`.
+    `accepted_consent_versions=["piloto-2026-12-31-v4"]`, `pilot_started_at` UTC atual (ou
+    `PILOT_STARTED_AT` se informado) e `pilot_ended_at=null`.
 
 Depois do deploy:
 
@@ -136,32 +140,46 @@ Depois do deploy:
 PROJECT_ID=lume-android-assistant scripts/verify.sh
 # Passo manual (se ainda não habilitou): Firebase Console > Authentication > Sign-in method >
 # Anonymous > Enable (o deploy.sh não habilita; sem isso signInAnonymously falha).
-VOICE_BUCKET=lume-android-assistant-voice-pilot-audio \
+VOICE_BUCKET=lume-android-assistant-voice-pilot-audio-use1 \
   python3 admin.py --project lume-android-assistant config --enabled true   # só após smoke/convite ok
 ```
 
-**Estado em 28/12/2026 (projeto `lume-android-assistant`, Blaze ativo):** `scripts/deploy.sh` e
-`scripts/verify.sh` executados com sucesso — APIs, Firestore `(default)` em
-`southamerica-east1` (PITR off), bucket dedicado, bucket default do Storage com rules deny,
-segredos, SA, TTLs ACTIVE, logs/exclusões, budget `lume-voice-pilot-5`, Functions
-(`prepareContribution`, `completeContribution`, `deleteContribution`, `runRetention`) +
-Scheduler, Firestore rules/indexes, `config/pilot` (`enabled=false`, consent v2) e Auth
-Anonymous habilitado. **Restam:** smoke real (upload/complete/delete com build da faixa interna
-e Play Integrity no A32; sideload/debug usam debug token) e Play Console (política v1.4/URL,
-Data Safety, SHA-256 do Play App Signing + vínculo do projeto Cloud no Play Integrity/App
-Check); `config/pilot.enabled` segue `false` até a validação.
+**Estado em 30/12/2026 (migração us-east1, issue #129/ADR 0036; projeto `lume-android-assistant`,
+Blaze ativo):** `scripts/deploy.sh` (venv Python 3.12; `firebase-tools@13.35.1` com `--force` nos
+indexes e TTL reaplicado depois do deploy) e `scripts/verify.sh` executados com sucesso — Firestore
+`(default)` em **`us-east1`** (PITR off, **`freeTier=true`**; o database antigo em
+`southamerica-east1` foi excluído com o lote de teste em quarentena), TTLs ACTIVE
+(`rate_limits`/`uid_limits`), rules/índices aplicados, bucket dedicado
+**`lume-android-assistant-voice-pilot-audio-use1`** em `us-east1` (Uniform access, PAP enforced,
+soft delete 0, sem versionamento, lifecycle `incoming/` 1d + `rejected/` 7d, IAM objectAdmin da
+SA), bucket default `lume-android-assistant.firebasestorage.app` vazio (0 objetos; regras deny),
+segredos/SA/budget `lume-voice-pilot-5`, Functions (`prepareContribution`,
+`completeContribution`, `deleteContribution`, `runRetention`) e Scheduler
+`firebase-schedule-runRetention-us-east1` (`ENABLED`) em `us-east1`, log bucket
+`voice-pilot-app-logs` em `us-east1` (1 dia) com sink/exclusões no `_Default`, `config/pilot`
+(`enabled=true`, `global_cap=200`, `invite_required=false`,
+`pilot_started_at=2026-12-28T22:13:12Z`, `accepted_consent_versions=["piloto-2026-12-31-v4"]`) e
+Auth Anonymous habilitado. Recursos antigos em `southamerica-east1` removidos
+(Functions/Cloud Run/Scheduler/Artifact Registry/buckets de fontes/uploads/áudio; bucket de log
+antigo em `DELETE_REQUESTED`). Smoke sem auth nos 3 callables responde HTTP 401
+`UNAUTHENTICATED` (esperado, não 404/500) e o Scheduler está `ENABLED`. **Restam:** smoke real de
+upload/complete/delete com Play Integrity no A32 via faixa interna no release 0.1.10 (o release
+será gerado pelo lead; sideload/debug usam debug token) e Play Console (política v1.6/URL, Data
+Safety com região EUA/transferência internacional, SHA-256 do Play App Signing/Play Integrity/App
+Check).
 
 **Verificação manual mínima** (o `verify.sh` cobre a maior parte):
-`gcloud storage buckets describe gs://<bucket> --format=json` (location `SOUTHAMERICA-EAST1`,
+`gcloud storage buckets describe gs://<bucket> --format=json` (location `US-EAST1`,
 `softDeletePolicy.retentionDurationSeconds=0`, `publicAccessPrevention=enforced`,
 `uniformBucketLevelAccess.enabled=true`, sem `versioning.enabled`); `gcloud firestore databases
-describe --database='(default)'` (`southamerica-east1`, PITR off);
+describe --database='(default)'` (`us-east1`, PITR off);
 `gcloud logging sinks describe _Default --format=json` (exclusões
 `exclude-run-requests-remote-ip` e `exclude-voice-pilot-app-logs`); Logs Explorer sem `remoteIp`
-das Functions; `gcloud logging buckets describe voice-pilot-app-logs --location=southamerica-east1`
+das Functions; `gcloud logging buckets describe voice-pilot-app-logs --location=us-east1`
 (`retentionDays=1`); `gcloud firestore fields ttls list --collection-group=rate_limits` e
 `uid_limits`; `gcloud billing budgets list --billing-account=<conta>`; `gcloud scheduler jobs list
---location=southamerica-east1`. Conferir que **Data Access audit logs** continuam desligados.
+--location=us-east1`. Conferir que **Data Access audit logs** continuam desligados. Conferir também que não restam
+Functions/Scheduler/Logs/buckets/Artifact Registry em `southamerica-east1` (limpeza da migração).
 
 **Ativar/desligar e datas do piloto:**
 
@@ -260,7 +278,7 @@ scripts/test-emulator.sh                                     # rules no Emulator
 - **Offline (stdlib, sem Firebase/segredo):** `test_validate.py` (porte do #104 + vetor golden
   fixo WAV/PCM/stats/VAD, zip bomb/traversal/symlink, tolerâncias, manifest exato do app),
   `test_core.py` (prepare/complete/delete, headers V4/`if-generation-match`/range, geração fixada,
-  `412`/`sha_mismatch` retentável, duplicata por zip/clip, consent v3, IDs HMAC, rate limit UID/IP/
+  `412`/`sha_mismatch` retentável, duplicata por zip/clip, consent v4, IDs HMAC, rate limit UID/IP/
   teto global/convite/kill switch, minimização sem IDs crus/device/accepted_at), `test_retention.py`
   (24h/7d/30d/90d/2a com relógio injetado, auto-fim 180d, Auth/HMAC `uid:` em +90d, reconciliação
   de órfãos/URL tardia, contadores/tombstones), `test_admin.py` (moderação, snapshot sanitizado/
@@ -292,8 +310,8 @@ scripts/test-emulator.sh                                     # rules no Emulator
   exclusões no `_Default` removem request logs do Cloud Run com `remoteIp` e logs do app; sem
   Data Access audit logs; Sentry continua sem áudio. Prazos internos do Google (ex.: audit logs
   administrativos 400 dias) estão em `PRIVACY_FACTS.md` §6 com fontes.
-- **Pendências/fora deste branch:** deploy real, smoke com Play Integrity/faixa interna, revisão
-  jurídica/política v1.5+`.html`/Data Safety (fatos em `PRIVACY_FACTS.md`), atualização de
-  ADR 0035/`docs/decisions/README.md`/`tools/wakeword/DATA_SOURCES.md`/Play README e das
-  mudanças do app/PR #103 (já em andamento no branch do app). O PR #104 e o branch
+- **Pendências/fora deste branch:** smoke real com Play Integrity/faixa interna (release
+  0.1.10/A32), revisão jurídica/política v1.6+`.html`/Data Safety no Play Console (fatos em
+  `PRIVACY_FACTS.md`), atualização dos passos manuais da Play Console. Migração cloud e docs
+  feitas na issue #129/ADR 0036. O PR #104 e o branch
   `openchamber/crowdsourcing-75-backend` permanecem apenas como referência histórica.
