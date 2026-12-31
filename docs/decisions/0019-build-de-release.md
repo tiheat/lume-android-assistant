@@ -3,8 +3,11 @@
 - **Status:** em andamento (workflow, assinatura opcional e environment `release` do
   [PR #34](https://github.com/tiheat/lume-android-assistant/pull/34); versionamento por
   `version.properties`, release por tag, upload ao internal e promoção manual neste PR; primeiro run
-  no GitHub, upload key, service account e primeiro AAB manual pendentes; R8 ligado no
-  [ADR 0025](0025-r8-minify-release.md); tabela de símbolos nativos no AAB pelo [ADR 0028](0028-agp-9-r8-otimizado.md), upload ao Sentry pendente)
+  no GitHub, upload key, service account e primeiro AAB manual já exercitados a partir do 0.1.2; R8
+  ligado no [ADR 0025](0025-r8-minify-release.md), com upload do mapping e desofuscação real
+  validados no 0.1.8; tabela de símbolos nativos no AAB pelo
+  [ADR 0028](0028-agp-9-r8-otimizado.md), só com `libtensorflowlite_jni.so` (sherpa/ORT stripped) e
+  upload de símbolos nativos ao Sentry desligado/postergado; Play Console do 0.1.9 e A32 `verificar`)
 - **Registrado em:** 23/12/2026 (atualizado em 24/12/2026, incl. quantum-ready hybrid signing)
 - **Evidências:** [.github/workflows/release.yml](../../.github/workflows/release.yml),
   [.github/workflows/promote.yml](../../.github/workflows/promote.yml),
@@ -271,10 +274,21 @@ e [Google Security Blog, 25/03/2026 — "Security for the Quantum Era"](https://
   distribuído). Não publique ali um build que não possa ser público.
 - **Pendências antes da produção:** o **R8** foi ligado com regras de keep para sherpa-onnx/ONNX
   Runtime/JNI e o plugin do Sentry envia o mapping ([ADR 0025](0025-r8-minify-release.md); os
-  builds de internal até o 0.1.3 saíram sem ofuscação; o R8 entra no 0.1.4). Falta conferir o
-  upload do mapping no primeiro run e enviar **símbolos nativos** ao Sentry. No AAB, o release passou a
-  levar a tabela de símbolos (`ndk.debugSymbolLevel = SYMBOL_TABLE`, [ADR 0028](0028-agp-9-r8-otimizado.md)),
-  mas só o `libonnxruntime4j_jni.so` contribui: os `.so` do sherpa/ORT/Sentry já vêm stripped. O `promote.yml` não bloqueia `production` por isso
+  builds de internal até o 0.1.3 saíram sem ofuscação; o R8 entrou no 0.1.4). **Upload do mapping
+  conferido e desofuscação real validados no 0.1.8** (run 52782360145, DIF de Proguard e evento de
+  produção desofuscado; detalhes no [ADR 0018](0018-sentry.md) e no
+  [ADR 0025](0025-r8-minify-release.md)). Resta:
+  - **Símbolos nativos do sherpa-onnx/ORT:** no AAB o release passou a levar a tabela
+    (`ndk.debugSymbolLevel = SYMBOL_TABLE`, [ADR 0028](0028-agp-9-r8-otimizado.md)), mas só o
+    `libtensorflowlite_jni.so` (LiteRT, desde a issue #90; antes era o `libonnxruntime4j_jni.so`)
+    contribui: os `.so` do sherpa/ORT/Sentry já vêm stripped dos AARs. Ter símbolos exigiria
+    compilar essas libs do fonte — **postergado**.
+  - **Upload de símbolos nativos ao Sentry:** desligado (`uploadNativeSymbols=false`),
+    **postergado**.
+  - **Play Console do 0.1.9:** tag `v0.1.9` (`versionCode` 109, commit `ec51801`), build do run
+    52874884564 `success` (AAB enviado ao internal); a análise dos itens do R8 e do aviso de
+    símbolos nativos é verificação manual do usuário (`verificar`).
+  O `promote.yml` não bloqueia `production` por isso
   (revisar na [issue #29](https://github.com/tiheat/lume-android-assistant/issues/29)).
 - **Mudanças de plataforma Play fora do escopo:** closed track com testadores, declarações
   (Data safety, política de privacidade) e release notes por idioma são manuais no Console.
@@ -300,7 +314,10 @@ e [Google Security Blog, 25/03/2026 — "Security for the Quantum Era"](https://
   `SHA256SUMS`. `actionlint` + `shellcheck` sem achados.
 - **Pendente (`verificar`):** primeiro run no GitHub depois do merge (o `workflow_dispatch` só
   aparece com o arquivo na branch padrão), run com keystore real, run com Sentry integrado e minify
-  ligado (upload do mapping), instalação do APK release no A32.
+  ligado (upload do mapping), instalação do APK release no A32. **Atualização (30/12/2026):** run
+  no GitHub, keystore, upload do mapping e envio ao internal já exercitados nas releases
+  0.1.2–0.1.8 (mapping e desofuscação validados no 0.1.8, [ADR 0018](0018-sentry.md); 0.1.9 no
+  internal, build `success`); a instalação do APK release no A32 segue `verificar`.
 
 - **Deste PR (24/12/2026):** `actionlint` + `shellcheck` sem achados nos workflows e scripts novos;
   `mise run release-version-test` (19 casos de versão/tag + 11 do `play-publish.py` com a API

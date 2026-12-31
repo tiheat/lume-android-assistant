@@ -2,7 +2,8 @@
 
 - **Status:** em andamento (implementado na branch `openchamber/feat-r8-minify-dex`; `mise run check`,
   `release-smoke` no emulador API 37 e chat/LLM e download de modelos com o APK R8 no emulador
-  API 30 verdes; Whisper com fala real, upload do mapping ao Sentry e A32 `verificar`)
+  API 30 verdes; upload do mapping e desofuscação real **validados no release 0.1.8** (30/12/2026);
+  Whisper com fala real no A32 com release R8, A32 e Play Console do 0.1.9 `verificar`)
 - **Registrado em:** 25/12/2026
 - **Evidências:** [app/build.gradle.kts](../../app/build.gradle.kts) (`buildTypes.release` e aviso
   do token), [app/proguard-rules.pro](../../app/proguard-rules.pro),
@@ -123,7 +124,7 @@ com o nome original os 8 componentes do manifest (`AssistantApplication`, `MainA
     crash e nenhum `NoSuchFieldError`/`NoSuchMethodError` no `adb logcat`.
   - Primeiro run do `release.yml` com minify: upload do mapping (`uploadSentryProguardMappingsRelease`
     sem `skipping upload`) e um erro de teste desofuscado no Sentry
-    ([ADR 0018](0018-sentry.md#pendências)).
+    ([ADR 0018](0018-sentry.md#pendências)). **Validado no 0.1.8** (ver atualização abaixo).
   - KWS do sherpa (`SherpaKwsWakeWordDetector`): motor alternativo, não usado no padrão
     (openWakeWord); coberto pela mesma regra do pacote.
 
@@ -140,3 +141,31 @@ trocada por `-keep class org.tensorflow.lite.**` (LiteRT 1.4.2 da wake word "oi,
 `TensorFlowLite` carrega o `InterpreterFactoryImpl` por `Class.forName` e o JNI usa classes do
 pacote pelo nome). `release-smoke` R-01 passa a exigir `libsherpa-onnx-jni.so` +
 `libtensorflowlite_jni.so` ([ADR 0027](0027-wake-word-oi-lume-microwakeword.md#integração-no-app-issue-90)).
+
+## Atualização (30/12/2026, releases 0.1.8 e 0.1.9)
+
+- **Upload do mapping validado no 0.1.8** (tag `v0.1.8`, commit `96b896a`, `versionCode` 108): no
+  run [52782360145](https://github.com/tiheat/lume-android-assistant/actions/runs/52782360145) o
+  plugin enviou `UPLOADED 91c9aab9-7b15-3040-a0e5-739cee27fad0 (Proguard mapping)` com
+  `UPLOAD_MAPPING=true` e `SENTRY_AUTH_TOKEN` presente no environment `release`; o Sentry tem a
+  release `com.tiago.lume@0.1.8+108` e o DIF de Proguard `1310623325` (54.763.899 B,
+  2026-12-30T16:29:19Z).
+- **Desofuscação real validada** com evento de produção `HandledError` (issue
+  `LUME-ANDROID-ASSISTANT-3`, evento `1f80da466ee64c2baa8ee3ba4d1f5a6b`, release
+  `com.tiago.lume@0.1.8+108`): debugmeta uuid `91c9aab9…`, frames desofuscados, ex.
+  `ModelLoadException#<init>` em `LumePorts.kt:82` e `ModelStore.kt:306`, linhas batendo com o
+  0.1.8. Detalhes e ressalvas no [ADR 0018](0018-sentry.md).
+- **Ressalvas:** não houve crash **não tratado** no 0.1.8 (0 crashes, crash-free 100%) — a prova é
+  por erro tratado de produção, não por crash fatal; o sufixo da mensagem do `HandledError` (`cf1`)
+  segue ofuscado por ser string de `javaClass.name`; 2 frames aparecem com filename derivado pelo
+  R8 (`ModelFileSet.java`/`SherpaVoiceEngineLoader.kt`) embora a classe e a linha sejam originais.
+- **Símbolos nativos:** o AAB do 0.1.8 traz `.sym` só do `libtensorflowlite_jni.so` (LiteRT; ver
+  [ADR 0028](0028-agp-9-r8-otimizado.md)); sherpa-onnx/ORT vêm stripped dos AARs (sem símbolos;
+  exigiria compilar do fonte, postergado) e o upload de símbolos nativos ao Sentry segue desligado
+  (`uploadNativeSymbols=false`).
+- **0.1.9:** tag `v0.1.9` (`versionCode` 109, commit `ec51801`), build do run
+  [52874884564](https://github.com/tiheat/lume-android-assistant/actions/runs/52874884564) concluiu
+  `success` (AAB enviado ao internal).
+- **Continua `verificar`:** Whisper (sherpa `OfflineRecognizer`) com fala real no A32 com release
+  R8; demais validações no A32 com o binário R8 do AGP 9; análise do Play Console do 0.1.9 (itens
+  do R8 e aviso de símbolos nativos), verificação manual do usuário.
