@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.tiago.androidassistant.net.CleartextPolicy
 import com.tiago.androidassistant.net.OpenAiEndpoints
+import com.tiago.androidassistant.observability.StableErrorClass
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -32,18 +33,26 @@ data class RemoteTtsConfig(
 )
 
 /** Falhas do TTS remoto; qualquer uma leva ao fallback on-device. */
-sealed class RemoteTtsException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+sealed class RemoteTtsException(message: String, cause: Throwable? = null) : Exception(message, cause), StableErrorClass {
     /**
      * Resposta HTTP não-2xx. [body] é um trecho limitado do corpo, guardado só para diagnóstico
      * em build debug; nunca vai para [message] (logada no fallback) nem para a tela.
      */
-    class Http(val code: Int, val body: String = "") : RemoteTtsException("TTS remoto respondeu HTTP $code")
+    class Http(val code: Int, val body: String = "") : RemoteTtsException("TTS remoto respondeu HTTP $code") {
+        override val stableClassName: String get() = "com.tiago.androidassistant.audio.tts.RemoteTtsException.Http"
+    }
 
-    class Network(cause: Throwable) : RemoteTtsException("Sem conexão com o TTS remoto", cause)
+    class Network(cause: Throwable) : RemoteTtsException("Sem conexão com o TTS remoto", cause) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.audio.tts.RemoteTtsException.Network"
+    }
 
-    class Timeout(cause: Throwable? = null) : RemoteTtsException("TTS remoto demorou demais", cause)
+    class Timeout(cause: Throwable? = null) : RemoteTtsException("TTS remoto demorou demais", cause) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.audio.tts.RemoteTtsException.Timeout"
+    }
 
-    class Protocol(message: String) : RemoteTtsException(message)
+    class Protocol(message: String) : RemoteTtsException(message) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.audio.tts.RemoteTtsException.Protocol"
+    }
 }
 
 /** Sintetiza um trecho e devolve PCM 16-bit little-endian mono em [SAMPLE_RATE] Hz. */

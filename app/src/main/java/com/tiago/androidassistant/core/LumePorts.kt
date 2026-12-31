@@ -25,6 +25,7 @@ import com.tiago.androidassistant.audio.vad.VoiceActivityDetector
 import com.tiago.androidassistant.audio.stt.WhisperModelFiles
 import com.tiago.androidassistant.audio.wake.MwwConfig
 import com.tiago.androidassistant.audio.wake.WakeWordDetector
+import com.tiago.androidassistant.observability.StableErrorClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
 /** [Microphone] sobre o [AudioCapture] (um `AudioRecord` só, fan-out para um ouvinte). */
@@ -79,7 +81,25 @@ class AudioCaptureMicrophone(private val capture: AudioCapture) : Microphone {
 }
 
 /** Falha ao baixar ou carregar os modelos on-device. */
-class ModelLoadException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class ModelLoadException(message: String, cause: Throwable? = null) : Exception(message, cause), StableErrorClass {
+    override val stableClassName: String get() = "com.tiago.androidassistant.core.ModelLoadException"
+}
+
+/**
+ * Falha esperada de download/verificação dos modelos (ADRs 0007/0029): causa de rede/IO
+ * (`IOException`, incluindo `ModelVerificationException`) ou download adiado por rede medida.
+ * Falha nativa de carga (causa que não é IO) continua inesperada.
+ */
+fun ModelLoadException.isExpectedDownloadFailure(): Boolean {
+    var current: Throwable? = this
+    var depth = 0
+    while (current != null && depth++ < 8) {
+        if (current is IOException) return true
+        if (current is ModelLoadException && current.message == METERED_DOWNLOAD_DEFERRED_MESSAGE) return true
+        current = current.cause
+    }
+    return false
+}
 
 /** Aviso quando o download automático foi adiado por estar em rede medida. */
 const val METERED_DOWNLOAD_DEFERRED_MESSAGE =

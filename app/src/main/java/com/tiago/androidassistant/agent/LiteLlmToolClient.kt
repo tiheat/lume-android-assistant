@@ -4,6 +4,7 @@ import com.tiago.androidassistant.llm.LlmException
 import com.tiago.androidassistant.llm.OpenAiChatClient
 import com.tiago.androidassistant.net.CleartextPolicy
 import com.tiago.androidassistant.net.OpenAiEndpoints
+import com.tiago.androidassistant.observability.StableErrorClass
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -35,7 +36,9 @@ data class SearchResult(val title: String, val url: String, val snippet: String,
 
 /** Falha ao executar uma ferramenta remota; [userMessage] vai ao modelo (nunca o corpo cru). */
 class ToolCallException(val userMessage: String, val status: Int? = null, cause: Throwable? = null) :
-    Exception(userMessage, cause)
+    Exception(userMessage, cause), StableErrorClass {
+    override val stableClassName: String get() = "com.tiago.androidassistant.agent.ToolCallException"
+}
 
 /** Execução remota das ferramentas no LiteLLM (trocável nos testes). */
 interface RemoteToolClient {

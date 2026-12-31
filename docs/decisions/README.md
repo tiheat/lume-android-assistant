@@ -7,7 +7,9 @@ de sessão.
 **Estado consultado em:** 26/12/2026 (horário local, UTC-3), `main` em `ca98426` (proposta de Configurações do PR #88 mergeada; implementação no ADR 0034); antes, `main` em `0b93404` (rotação/ADR 0029;
 ADRs 0028/0029 já na `main`, validação do v5 no PR #96 em revisão). **Atualização pontual em
 30/12/2026** (`main` em `f2a07ff`): evidências de R8/Sentry do release 0.1.8 e build do 0.1.9 nos
-ADRs 0018/0019/0025/0028 e [docs/sentry.md](../sentry.md).
+ADRs 0018/0019/0025/0028 e [docs/sentry.md](../sentry.md); correção do `HandledError`/fingerprint
+(nome estável sem R8 e falha de download/verificação de modelo esperada) na issue #127
+([ADR 0029](0029-telemetria-pipeline-voz.md)).
 **Fontes:** código e docs da `main`, PRs e runs (`gh`), notas de estado do projeto (Project
 knowledge, 26/12/2026) e a especificação aprovada do Lume v2, versionada em
 [`docs/design/lume-v2/`](../design/lume-v2/README.md) pelo PR #23 (as propostas locais
@@ -67,7 +69,7 @@ versionado junto do código.
 | [0026](0026-ferramentas-agente-fases-3-4.md) | Ferramentas do agente, fases 3 e 4: `solicitar_desbloqueio` e pedido pendente (2 min, mesmo período de bloqueio, `requestDismissKeyguard` + `ACTION_USER_PRESENT`, retomada desbloqueada sem confirmação extra), escrita por risco (reversível × sensível pelos argumentos; desconhecida = sensível) e confirmação por voz no aparelho (5 s após a cauda de 300 ms; silêncio/ambíguo = não) | em andamento (JVM e emulador; LiteLLM/HA reais, bouncer e voz no A32/S23 `verificar`) |
 | [0027](0027-wake-word-oi-lume-microwakeword.md) | Wake word "oi, lume" com microWakeWord (modelo próprio Apache-2.0, dados permissivos, treino no Mac) | em andamento — **v3 integrado como única wake word, experimental** (issue #90: frontend Kotlin bit a bit com o pymicro-features, LiteRT 1.4.2, modelo de 61 KB no APK, selo "Experimental" na principal); v3 ~45% de recall a 0,5 na voz real e falsos aceites em frases parecidas com "lume" (riscos aceitos); retreino **v5 (issue #91) treinado e avaliado, não pronto** (recall real held-out 100% mas FA/h pior em ruído/música e filmes/séries, recall sintético 65%; próximo v6; detalhes no ADR); validação do app no A32 `verificar` |
 | [0028](0028-agp-9-r8-otimizado.md) | AGP 9.5.3 + Gradle 9.6.1 (Kotlin embutido, sem suppress do `compileSdk` 37); R8 com redução de recursos otimizada e reempacotamento de classes (padrões do AGP 9, sem opt-out); tabela de símbolos nativos no AAB (`SYMBOL_TABLE`, NDK 30.0 fixado; hoje só o `libtensorflowlite_jni.so` do LiteRT contribui — sherpa/ORT vêm stripped, postergados) | em andamento (check, `release-inspect` e smokes no emulador API 37; dex −3,4%; 0.1.8 e 0.1.9 construídos, `.sym` do TFLite no AAB do 0.1.8; Play Console do 0.1.9 e A32 `verificar`) |
-| [0029](0029-telemetria-pipeline-voz.md) | Telemetria do pipeline de voz no Sentry: porta `Telemetry` com vocabulário fechado (enums/números/booleanos), spans `voice.turn`/`voice.prepare` a 100%, logs e erros tratados com teto, Release Health explícito, dashboards/alertas especificados | em andamento (JVM e `check` verdes; dados reais no Sentry e dashboards/alertas `verificar`) |
+| [0029](0029-telemetria-pipeline-voz.md) | Telemetria do pipeline de voz no Sentry: porta `Telemetry` com vocabulário fechado (enums/números/booleanos), spans `voice.turn`/`voice.prepare` a 100%, logs e erros tratados com teto, Release Health explícito, dashboards/alertas especificados; `ModelLoadException` de download/verificação esperado e nome estável de classe no `HandledError`/fingerprint (issue #127) | em andamento (JVM e `check` verdes; dados reais no Sentry e dashboards/alertas `verificar`; fingerprint estável validado em teste JVM, próximo release R8 `verificar`) |
 | [0030](0030-transparencia-modo-agentico.md) | Modo agêntico transparente (issues #79/#80): fala intermediária, cartão de ações (descrição natural + desfecho, sem JSON/argumentos/resultados) e resposta final em itens separados; histórico do LLM e privacidade da tela bloqueada inalterados; uma voz por turno no TTS LiteLLM (troca remota → aparelho no máximo uma vez, só por falha) | em andamento (JVM, guardrail e prints no emulador; voz LiteLLM e telas no S23/A32 `verificar`) |
 | [0031](0031-interacao-continua-e-modalidade.md) | Interação contínua (issues #84/#85/#94/#98; slot único no composer: Enviar/microfone/ouvindo/Parar; painel sem botões): turno liberado quando o texto completa (fala em cauda, `SpeakingListening`), novo pedido interrompe a fala, Parar (composer/base/notificação), modalidade da entrada (só voz fala; texto digitado nunca usa TTS), fala transcrita no campo do composer com hint "Transcrevendo…" e envio automático (#98), estratégia de eco e orelhas = disponível para ouvir/receber mensagem (issues #84/#85) | em andamento (JVM e e2e no emulador; eco real, fone/Bluetooth e teclado no aparelho `verificar`) |
 | [0032](0032-estado-na-rotacao.md) | Estado sobrevive à rotação sem `configChanges`: principal por altura disponível (deitado: coluna do Lume + conversa com campo; avisos abaixo do Lume; sem selo de espera com conversa; teclado esconde avisos/botões só com < 600 dp livres — #83), rascunho e ações de Configurações num `SettingsViewModel` (lido uma vez, `viewModelScope`), conversa sem pular ao fim ao recriar, `LumeExpandable` saveable, painel não repede o desbloqueio | em andamento (check e `E2eRotationDeviceTest` no emulador API 37; A32 `verificar`) |
@@ -199,7 +201,11 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   estruturados de ciclo de vida, erros inesperados como `HandledError` sem mensagem original, tetos
   de volume e sessões explícitas. Dados reais no Sentry e dashboards/alertas de
   [docs/sentry.md](../sentry.md#dashboards-e-alertas-recomendados) `verificar`.
-  [ADR 0029](0029-telemetria-pipeline-voz.md).
+  [ADR 0029](0029-telemetria-pipeline-voz.md). Issue #127 (`fix/model-load-expected-fingerprint`):
+  falha de download/verificação de modelo (`ModelLoadException` com causa IO/verificação ou
+  adiamento por rede medida) é esperada (não vira erro Sentry); mensagem/causas/fingerprint do
+  `HandledError` usam `StableErrorClass`/fallback `app.unknown` em vez de `javaClass.name` de
+  classe do app; testes JVM cobrem os dois casos.
 - **Estado na rotação** (`fix/estado-rotacao`, PR #78 + issue #83): deitado, coluna do Lume ao
   lado da conversa com o campo (a conversa e o orbe sumiam atrás dos controles); avisos abaixo do
   Lume; com conversa, sem o selo de espera; teclado esconde avisos e botões só com altura livre

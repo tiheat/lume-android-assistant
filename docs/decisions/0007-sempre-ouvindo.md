@@ -58,7 +58,10 @@ de bateria. Android 14/15 restringem iniciar FGS de microfone pelo background.
   do download: se o Wi-Fi cair para 4G no meio, lança `ModelLoadException` e apaga o `.part`;
   estado desconhecido/exceção conta como rede medida (fail-closed em `AndroidNetworkStatus`); o
   uso manual na UI (modo escolhido em Configurações, abrir o app, Tentar de novo ou invocação) usa `ALLOW_METERED` e não é bloqueado. A permissão
-  `ACCESS_NETWORK_STATE` foi adicionada ao manifesto.
+  `ACCESS_NETWORK_STATE` foi adicionada ao manifesto. Falha de download/verificação de modelo
+  (`ModelVerificationException`/`IOException`, ou o adiamento acima) é comportamento esperado: vira
+  `AssistantState.Error`, tom e retry, sem erro tratado no Sentry (ADR 0029); só falha nativa de
+  carga do modelo continua inesperada.
 - **Bateria:** a tela avisa se o app está sob otimização e pede isenção
   (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); em Samsung, passos para tirar de "Apps em
   suspensão"/"suspensão profunda", Bateria "Sem restrições" e "Manter aberto" nos recentes também

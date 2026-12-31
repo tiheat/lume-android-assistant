@@ -11,6 +11,7 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.tiago.androidassistant.audio.stt.STT_SAMPLE_RATE
+import com.tiago.androidassistant.observability.StableErrorClass
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +67,9 @@ interface PcmSource {
 }
 
 class AudioCaptureException(val error: AudioCaptureError, message: String, cause: Throwable? = null) :
-    Exception(message, cause)
+    Exception(message, cause), StableErrorClass {
+    override val stableClassName: String get() = "com.tiago.androidassistant.audio.AudioCaptureException"
+}
 
 /**
  * Captura de microfone com UM único `AudioRecord` (16 kHz, mono, PCM16) e fan-out para

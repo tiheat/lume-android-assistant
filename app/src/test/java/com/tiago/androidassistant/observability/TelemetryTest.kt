@@ -1,5 +1,7 @@
 package com.tiago.androidassistant.observability
 
+import com.tiago.androidassistant.audio.stt.ModelVerificationException
+import com.tiago.androidassistant.core.ModelLoadException
 import io.sentry.Sentry
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
@@ -155,5 +157,35 @@ class TelemetryTest {
         assertNull(cause.cause)
         val all = generateSequence(sanitized) { it.cause }.mapNotNull { it.message }.joinToString()
         for (secret in listOf("garagem", "litellm", "sk-", "4000")) assertFalse(all.contains(secret))
+    }
+
+    private class ObfuscableAppException : Exception("texto privado")
+
+    @Test
+    fun `nome estavel da classe do app nao depende do nome de runtime ofuscavel`() {
+        val model = ModelLoadException("Falha ao carregar Whisper", ModelVerificationException("tamanho menor"))
+        assertEquals(
+            "com.tiago.androidassistant.core.ModelLoadException",
+            SentryTelemetry.stableClassName(model),
+        )
+        assertEquals(
+            "com.tiago.androidassistant.audio.stt.ModelVerificationException",
+            SentryTelemetry.stableClassName(model.cause!!),
+        )
+        val first = SentryTelemetry.sanitize(ErrorCategory.SESSION, model)
+        val second = SentryTelemetry.sanitize(ErrorCategory.SESSION, model)
+        assertEquals("session_unexpected: com.tiago.androidassistant.core.ModelLoadException", first.message)
+        assertEquals(first.message, second.message)
+        assertEquals("com.tiago.androidassistant.audio.stt.ModelVerificationException", first.cause!!.message)
+        assertEquals(
+            SentryTelemetry.stableClassName(model),
+            SentryTelemetry.stableClassName(ModelLoadException("outro")),
+        )
+
+        val unknown = ObfuscableAppException()
+        assertEquals(SentryTelemetry.UNKNOWN_APP_CLASS, SentryTelemetry.stableClassName(unknown))
+        val sanitizedUnknown = SentryTelemetry.sanitize(ErrorCategory.SURFACE, unknown)
+        assertEquals("surface_unexpected: app.unknown", sanitizedUnknown.message)
+        assertFalse(sanitizedUnknown.message!!.contains("Obfuscable"))
     }
 }

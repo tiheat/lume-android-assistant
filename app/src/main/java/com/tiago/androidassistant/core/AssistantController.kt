@@ -2045,7 +2045,8 @@ class AssistantController(
 
     /**
      * Falha tratada: [event] (log fixo) sempre que houver; exceção **inesperada** (fora de rede,
-     * HTTP/LLM e microfone) também vira erro tratado no Sentry, sem a mensagem original.
+     * HTTP/LLM, microfone e download/verificação de modelo) também vira erro tratado no Sentry,
+     * sem a mensagem original.
      */
     private fun reportFailure(
         category: ErrorCategory,
@@ -2140,14 +2141,20 @@ class AssistantController(
             else -> error.message ?: error.javaClass.simpleName
         }
 
-        /** Falha esperada (rede, HTTP/LLM, microfone): log fixo, sem evento de erro no Sentry. */
+        /**
+         * Falha esperada (rede, HTTP/LLM, microfone, download/verificação de modelo): log fixo, sem
+         * evento de erro no Sentry. Só o `ModelLoadException` de download/verificação (causa IO ou
+         * adiado por rede medida) é esperado; falha nativa de carga continua inesperada.
+         */
         internal fun isExpectedFailure(e: Throwable): Boolean =
-            e is LlmException || e is MicrophoneException || e is IOException
+            e is LlmException || e is MicrophoneException || e is IOException ||
+                (e is ModelLoadException && e.isExpectedDownloadFailure())
 
         internal fun failureKind(e: Throwable): FailureKind = when (e) {
             is MicrophoneException -> FailureKind.MICROPHONE
             is LlmException -> FailureKind.LLM
             is IOException -> FailureKind.IO
+            is ModelLoadException -> if (e.isExpectedDownloadFailure()) FailureKind.IO else FailureKind.UNEXPECTED
             else -> FailureKind.UNEXPECTED
         }
 

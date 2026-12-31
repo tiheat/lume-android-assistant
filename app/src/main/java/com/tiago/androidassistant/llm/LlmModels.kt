@@ -1,5 +1,6 @@
 package com.tiago.androidassistant.llm
 
+import com.tiago.androidassistant.observability.StableErrorClass
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -93,7 +94,7 @@ data class LlmConfig(
 )
 
 /** Erros tipados do cliente LLM. */
-sealed class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+sealed class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause), StableErrorClass {
     /**
      * Resposta HTTP não-2xx. [body] é um trecho limitado do corpo, guardado só para
      * diagnóstico/log — nunca vai para [message] nem para a tela.
@@ -104,6 +105,8 @@ sealed class LlmException(message: String, cause: Throwable? = null) : Exception
         /** Valor cru do cabeçalho `Retry-After`, se houver. */
         val retryAfter: String? = null,
     ) : LlmException("HTTP $status") {
+        override val stableClassName: String get() = "com.tiago.androidassistant.llm.LlmException.Http"
+
         /**
          * Orçamento estourado no LiteLLM (`max_budget` da chave/usuário/time): HTTP 422 com
          * `"type": "budget_exceeded"` — distinto do 429 (rate limit), não passa com o tempo
@@ -134,13 +137,17 @@ sealed class LlmException(message: String, cause: Throwable? = null) : Exception
     class Network(cause: Throwable) : LlmException(
         "Falha de rede: ${cause.message ?: cause.javaClass.simpleName}",
         cause,
-    )
+    ) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.llm.LlmException.Network"
+    }
 
     /** Timeout de conexão, escrita ou leitura. */
     class Timeout(cause: Throwable? = null) : LlmException(
         "Tempo esgotado ao aguardar resposta do servidor",
         cause,
-    )
+    ) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.llm.LlmException.Timeout"
+    }
 
     /**
      * Resposta fora do contrato esperado (JSON inválido, URL inválida etc.).
@@ -151,11 +158,15 @@ sealed class LlmException(message: String, cause: Throwable? = null) : Exception
         message: String,
         cause: Throwable? = null,
         val diagnostic: String? = null,
-    ) : LlmException(message, cause)
+    ) : LlmException(message, cause) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.llm.LlmException.Protocol"
+    }
 
     /**
      * Erro reportado pelo servidor no meio do stream SSE (`data: {"error":...}`) ou
      * `finish_reason` diferente de `stop` (ex.: `length`, `content_filter`).
      */
-    class Stream(message: String) : LlmException(message)
+    class Stream(message: String) : LlmException(message) {
+        override val stableClassName: String get() = "com.tiago.androidassistant.llm.LlmException.Stream"
+    }
 }
