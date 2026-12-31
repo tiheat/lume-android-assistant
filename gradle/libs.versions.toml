@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 # Firebase Auth 25.0.0 (BoM 35.3.0) traz metadados Kotlin 2.4.0; o projeto acompanha 2.4.21.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 coreKtx = "1.15.0"
 coreSplashscreen = "1.2.0"
 lifecycle = "2.8.7"
@@ -9,9 +9,9 @@ activityCompose = "1.9.2"
 composeBom = "2024.09.03"
 navigationCompose = "2.8.1"
 fragment = "1.8.9"
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 okhttp = "4.12.0"
-kotlinxSerializationJson = "1.7.3"
+kotlinxSerializationJson = "1.13.0"
 datastore = "1.1.7"
 junit = "4.13.2"
 # Wake word "oi, lume" (microWakeWord, ADR 0027). O 1.4.x é Java puro e um .so só; o 2.x exige metadata
