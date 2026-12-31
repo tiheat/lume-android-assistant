@@ -36,6 +36,8 @@
     <string name="contribution_session_intro">São 5 “oi, Lume” (3 perto e 2 a ~1 m), 13 frases parecidas e, se quiser, 3 s do ambiente. Leva cerca de 1–2 min. Procure um lugar silencioso e grave só a sua voz.</string>
     <string name="contribution_step_progress">Clipe %1$d de %2$d</string>
     <string name="contribution_step_progress_optional">Ambiente (opcional)</string>
+    <string name="contribution_session_progress_count">Progresso da sessão · %1$d de %2$d clipes</string>
+    <string name="contribution_session_progress_cd">Progresso da sessão: %1$d%%</string>
     <string name="contribution_prompt_positive_near">Diga “oi, Lume” perto do celular (~30 cm)</string>
     <string name="contribution_prompt_positive_meter">Diga “oi, Lume” a cerca de 1 metro</string>
     <string name="contribution_prompt_negative">Diga “%1$s”</string>
@@ -62,7 +64,18 @@
     <!-- Página: revisão, envio e recibos -->
     <string name="contribution_review_clip_title">Ouça antes de usar</string>
     <string name="contribution_review_title">Revisão da contribuição</string>
-    <string name="contribution_review_hint">Revise cada clipe. Você pode ouvir, regravar ou apagar o ambiente antes de enviar.</string>
+    <string name="contribution_review_hint">Os 18 clipes estão numerados e agrupados por tipo; o ambiente é opcional. Você pode ouvir, regravar ou apagar o ambiente antes de enviar.</string>
+    <string name="contribution_review_group_positive_near">Positivos perto do celular</string>
+    <string name="contribution_review_group_positive_meter">Positivos a ~1 m</string>
+    <string name="contribution_review_group_negatives">Frases parecidas (negativas)</string>
+    <string name="contribution_review_family_lume">Família “lume”</string>
+    <string name="contribution_review_family_volume">Família “volume”</string>
+    <string name="contribution_review_family_names">Família “Luma, Lula, Lucas, Luana”</string>
+    <string name="contribution_review_family_ilumina">Família “ilumina”</string>
+    <string name="contribution_review_family_luz">Família “liga/apaga a luz”</string>
+    <string name="contribution_review_family_tudo_bem">Família “tudo bem”</string>
+    <string name="contribution_review_group_ambient">Ambiente (opcional)</string>
+    <string name="contribution_review_clip_item">Clipe %1$d · %2$s</string>
     <string name="contribution_listen">Ouvir</string>
     <string name="contribution_stop_listening">Parar</string>
     <string name="contribution_retake">Gravar de novo</string>
@@ -108,6 +121,9 @@
     <string name="contribution_mic_denied">Sem a permissão de microfone não é possível gravar a contribuição.</string>
     <string name="contribution_mic_failed">Não foi possível abrir o microfone.</string>
     <string name="contribution_receipts_title">Contribuições enviadas</string>
+    <string name="contribution_new_receipt_title">Contribuição enviada</string>
+    <string name="contribution_new_receipt_body">Guarde o código do lote para pedir exclusão depois; as contribuições antigas ficam em Contribuições enviadas.</string>
+    <string name="contribution_new_receipt_badge">Recibo novo</string>
     <string name="contribution_receipt_date">Enviada em %1$s</string>
     <string name="contribution_receipt_id_label">Código do lote</string>
     <string name="contribution_receipt_id">Código do lote: %1$s</string>

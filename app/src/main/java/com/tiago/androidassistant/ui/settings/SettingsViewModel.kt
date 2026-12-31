@@ -1282,6 +1282,7 @@ class SettingsViewModel(
                         contributionBackend.addReceipt(receipt)
                         form.contribution.resetDraft()
                         form.contribution.receipts = form.contribution.receipts + receipt
+                        form.contribution.highlightedReceiptId = receipt.batchId
                         show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.SUCCESS, strings.get(R.string.contribution_sent_ok))
                     }
                     is ContributionUploadResult.Failure -> {
@@ -1329,6 +1330,7 @@ class SettingsViewModel(
                 ContributionDeleteResult.Deleted -> {
                     contributionBackend.removeReceipt(receipt.batchId)
                     form.contribution.receipts = form.contribution.receipts.filterNot { it.batchId == receipt.batchId }
+                    if (form.contribution.highlightedReceiptId == receipt.batchId) form.contribution.highlightedReceiptId = null
                     show(SettingsPage.CONTRIBUTE, LumeFeedbackKind.SUCCESS, strings.get(R.string.contribution_delete_ok))
                 }
                 ContributionDeleteResult.Snapshotted -> {

@@ -10,7 +10,10 @@
 > Política **v1.5** e matriz de Data Safety em
 > `docs/legal/privacy-policy.md`/`.html` e `docs/play-store/README.md`/ADR 0035 §13. Roteiro
 > ampliado para 5 “oi, Lume” + 13 frases parecidas (hard negatives) = 18 clipes obrigatórios + 1
-> ambiente opcional; consentimento **v3** (`piloto-2026-12-28-v3`).
+> ambiente opcional; consentimento **v3** (`piloto-2026-12-28-v3`). **Jornada de gravação validada
+> pelo usuário em 30/12/2026** (issue
+> [#121](https://github.com/tiheat/lume-android-assistant/issues/121)): modo foco confirmado,
+> revisão final agrupada e numerada, barra de progresso da sessão e recibo novo em destaque.
 
 A linha **Ajude a melhorar o “oi, Lume”** fica no **hub de Configurações** (`SettingsPage.CONTRIBUTE`),
 no grupo existente **Sobre**, logo acima de "Sobre o Lume", e **não dentro da página Sobre** (que só
@@ -72,10 +75,14 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
      `n1_lume`, `n6_olume`, `n7_eilume`, `n2_volume`, `n8_ovolume`, `n3_luma`, `n9_lula`,
      `n10_lucas`, `n11_luana`, `n12_ilumina`, `n5_ligaluz`, `n13_apagaluz`, `n4_tudobem` (`near`)
      e `ambient` (campo `ambient`, opcional).
-   - Cada clipe: instrução (heading), aviso “só a sua voz (18+)”, medidor de nível rotulado
+   - Cada clipe: contador “Clipe N de 18” (ou “Ambiente (opcional)”) com **barra de progresso da
+     sessão** (`LumeProgressBar`, percentual visível e `contentDescription` “Progresso da sessão:
+     N%”), instrução (heading), aviso “só a sua voz (18+)”, medidor de nível rotulado
      (`contentDescription` “Nível do microfone: N%”), **Gravar** / **Parar** (auto-stop 5 s frases,
      3,5 s ambiente; o timer para antes do limite e o PCM é truncado em `maxDurationMs * 16`
      amostras, então nunca vira `TOO_LONG` por arredondamento de tick), validação local imediata.
+     O progresso conta os 18 clipes obrigatórios (0–100%): o clipe pendente conta ao ouvir e o
+     ambiente opcional não muda a contagem (no passo do ambiente já está em 100%).
    - **Apagar cada clipe, incluindo o ambiente:** no clipe pendente, **Gravar de novo** descarta/
      apaga o clipe atual e volta a gravar o mesmo passo (obrigatório); **Pular** (ou **Apagar** na
      revisão final) descarta o ambiente opcional. Na revisão final, **Regravar** apaga e refaz só
@@ -93,12 +100,19 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    no ambiente. Captura pelo mesmo `AudioCapture` (`AudioRecord` 16 kHz mono, fonte
    `VOICE_RECOGNITION`) da wake word; microfone só com a tela aberta, sem serviço em primeiro plano
    novo.
-6. **Revisão final.** Título com heading **Revisão da contribuição**; lista dos 18 clipes
-   obrigatórios (+ ambiente, se gravado), com **Ouvir**, **Regravar** (apaga e volta só ao passo
-   daquele clipe; ao usar, retorna direto a esta revisão) e **Apagar** só no ambiente opcional; se
-   o ambiente foi pulado, oferece **Gravar ambiente**. **Enviar contribuição** só habilita com os 18
-   obrigatórios e o ambiente resolvido (gravado ou pulado). **Descartar sessão** pede confirmação;
-   durante a gravação, **Cancelar sessão** também.
+6. **Revisão final.** Título com heading **Revisão da contribuição**, barra de progresso da sessão
+   (18 de 18 clipes, 100%) e lista **agrupada por tipo e numerada** (issue #121): **Positivos perto
+   do celular** (clipes 1–3), **Positivos a ~1 m** (4–5), **Frases parecidas (negativas)** (6–18,
+   por família fonética: “lume” 6–8, “volume” 9–10, “Luma, Lula, Lucas, Luana” 11–14, “ilumina” 15,
+   “liga/apaga a luz” 16–17, “tudo bem” 18) e **Ambiente (opcional)** numa seção própria por
+   último, **sem número e fora da contagem 1–18** — os clipes mostram “Clipe N · rótulo” com o
+   mesmo N de “Clipe N de 18” do passo, e o ambiente aparece só como “Ambiente (opcional)” /
+   “Ambiente”. Cada item mantém **Ouvir**, **Regravar** (apaga e volta só ao passo daquele clipe;
+   ao usar, retorna direto a esta revisão) e **Apagar** só no ambiente opcional; se o ambiente foi
+   pulado, a seção do ambiente mostra “Ambiente pulado.” e **Gravar ambiente**. **Enviar
+   contribuição** fica no fim, só habilita com os 18 obrigatórios e o ambiente resolvido (gravado
+   ou pulado). **Descartar sessão** pede confirmação; durante a gravação, **Cancelar sessão**
+   também.
 7. **Envio (primeiro plano apenas).** Antes da primeira tentativa o app gera e guarda no rascunho
    `batch_id`, `session_id` (UUID v4), `install_id` e `delete_token` opaco (≥ 128 bits, hex) e os
    reutiliza no retry manual (mesmo lote/ZIP/hash/token; se um clipe for apagado/regravado, novos
@@ -110,9 +124,9 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    OkHttp** do ZIP ≤ 8 MiB na URL V4 assinada (headers exatos: `Content-Type: application/zip`,
    `x-goog-if-generation-match: 0`, `x-goog-content-length-range: 0,8388608`; sem token Firebase;
    HTTPS; sem redirect/retry oculto; **HTTP 412 = já enviado**) → `completeContribution`
-   (`batch_id` + token) → recibo. Cartão com heading **Enviando contribuição…**, barra de progresso
-   rotulada (“Enviando contribuição: N%”) e **Cancelar envio** (aborta o job/call/OkHttp e preserva o
-   rascunho). Revogar o opt-in/descartar durante o envio também cancela o job e ignora progresso/
+   (`batch_id` + token) → recibo. Cartão com heading **Enviando contribuição…**, progresso da sessão
+   (18 de 18 clipes, 100%), barra de envio rotulada (“Enviando contribuição: N%”) e **Cancelar
+   envio** (aborta o job/call/OkHttp e preserva o rascunho). Revogar o opt-in/descartar durante o envio também cancela o job e ignora progresso/
    respostas tardias (proteção por sequência/fase). Wi-Fi-only por opção (sem Wi-Fi com a opção
    ligada: bloqueia com aviso; desligada: diálogo “Enviar usando dados móveis?”). Erros mapeados para
    `APP_CHECK`, `UNAUTHENTICATED`, `CONSENT_VERSION`, `BAD_REQUEST`, `BAD_MANIFEST`, `BAD_ZIP`,
@@ -124,10 +138,19 @@ tokens e componentes do Design System; nenhum componente ou baseline novo no gua
    `^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$`, sem pontuação inicial, fallback `unknown`) e métricas dos
    clipes (sem nome, e-mail, conta, localização, IDs de hardware, IP ou texto livre). Nada de áudio
    em log/Sentry; IP/metadados de conexão processados pelo Google e sem IP em texto puro.
-8. **Contribuições enviadas.** Lista de recibos locais: data/hora (`submittedAt`), **`batch_id`
-   completo** (“Código do lote: <uuid>”) e ações **Copiar código** (clipboard marcado sensível;
-   confirma em Android < 13) e **Apagar contribuição** → diálogo **Apagar esta contribuição?** →
-   `deleteContribution` com `batch_id` + token. `SNAPSHOTTED` (já em snapshot) explica que o app não
+8. **Recibo novo em destaque e contribuições enviadas.** Ao enviar com sucesso (sessão termina,
+   fase volta a *Desligado/Pronto*), o recibo novo aparece **no topo da página, acima do opt-in, do
+   consentimento/Wi-Fi e da lista de recibos antigos**, num `LumeCard(selected = true)` com
+   `LumeIconTile`/`LumeBadge` de sucesso **Recibo novo**, título **Contribuição enviada** (heading),
+   texto curto, data/hora, **`batch_id` completo** (“Código do lote: <uuid>”) e **Copiar código**
+   (clipboard marcado sensível; confirma em Android < 13) + **Apagar contribuição** → diálogo
+   **Apagar esta contribuição?** → `deleteContribution` com `batch_id` + token. O destaque fica só
+   no estado em memória da sessão (`highlightedReceiptId`): sobrevive à rotação e à navegação
+   dentro do app, e some ao iniciar outra sessão, ao apagar o recibo ou se o processo for
+   recriado/reabrir o app (o recibo continua salvo e vai para o histórico). O
+   histórico **Contribuições enviadas** continua listando os recibos locais com exclusão por lote,
+   sem duplicar o recibo destacado; ao recarregar/reabrir o app, todos aparecem no histórico
+   (ordem do mais recente para o mais antigo). `SNAPSHOTTED` (já em snapshot) explica que o app não
    apaga e indica o canal manual de privacidade (e-mail com `batch_id` apaga áudio bruto na nuvem/
    export local e exclui de snapshots futuros, sem “desaprender” modelo treinado) e mantém o recibo.
    Os recibos ficam disponíveis mesmo com o opt-in desligado. O backend Firebase anonimiza
@@ -143,8 +166,11 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
 ## Componentes e dados
 
 - Tudo na página usa `LumeCard`, `LumeSwitchRow`, `LumeButton`, `LumeTextAction`, `LumeNotice`,
-  `LumeProgressBar`, `LumeConfirmDialog`, `LumeSettingsSection`, `LumeText`/`LumeRichText`, ícones
-  `LumeIcons` e tokens `AppTheme`; nenhum token cru fora de `ui/designsystem`.
+  `LumeProgressBar` (nível do microfone, progresso da sessão e envio), `LumeBadge`, `LumeIconTile`,
+  `LumeSectionLabel`, `LumeConfirmDialog`, `LumeSettingsSection`, `LumeText`/`LumeRichText`, ícones
+  `LumeIcons` e tokens `AppTheme`; nenhum token cru fora de `ui/designsystem`. A revisão final usa
+  `ContributionReviewLayout` (puro, testável) para agrupar/numerar; o recibo novo usa `LumeCard`
+  selecionado (borda `primary`).
 - Hub: linha no grupo **Sobre** com `LumeIcons.Sparkle`, resumo e selo (`Desligado`, `Consentimento
   pendente`, `Pronto`, `Enviando…`, `Enviado`) a partir de `SettingsHubStatus`; oculta quando
   `contributionAvailable=false` (configuração Firebase BuildConfig incompleta).
@@ -169,11 +195,14 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   `CONSENT_VERSION`/`BAD_*`/`DUPLICATE`/`RATE_LIMITED`/etc., delete snapshot/forbidden/not found,
   sha256, config), `ContributionSignedUrlUploaderTest` (headers assinados, 412, 403/413/503,
   timeout sem retry, HTTPS obrigatório), `ContributionContractTest` (modelo sanitizado/manifesto/
-  ZIP/WAV/hash/VAD), `ContributionPreferencesTest`, `VoiceContributionViewModelTest` (config
-  oculta, auto-stop/truncamento, regravar individual, negação de microfone, revogação durante
-  envio, retry com mesmos IDs/token, `UPLOAD_INCOMPLETE` retentável, strings novas) e
-  `VoiceContributionDeviceTest` (U-21 fluxo com rejeição/recibo copiável/exclusão; U-22 sem config
-  ocultando linha/página; `@Full`, emulador API 37 com fakes; sem chaves/áudio reais).
+  ZIP/WAV/hash/VAD), `ContributionPreferencesTest`, `ContributionReviewLayoutTest` (agrupamento
+  por tipo/família, ordem, numeração 1–18 igual ao passo e ambiente opcional fora da contagem),
+  `VoiceContributionViewModelTest` (config oculta, auto-stop/truncamento, regravar individual,
+  negação de microfone, revogação durante envio, retry com mesmos IDs/token, `UPLOAD_INCOMPLETE`
+  retentável, progresso da sessão, recibo novo destacado/histórico/exclusão, strings novas) e
+  `VoiceContributionDeviceTest` (U-21 fluxo com rejeição, revisão agrupada, progresso acessível,
+  recibo novo destacado/copiável/exclusão; U-22 sem config ocultando linha/página; `@Full`,
+  emulador API 37 com fakes; sem chaves/áudio reais).
 - Privacidade/Play: política **v1.5** (`docs/legal/privacy-policy.md` + `.html` regenerado),
   consentimento v3 (`piloto-2026-12-28-v3`), matriz de Data Safety e passo manual do Play Console
   em `docs/play-store/README.md` e ADR 0035 §13. Firebase/Google LLC (Auth anônimo/UID, App
@@ -185,35 +214,56 @@ implementado nesta entrega (pendência `verificar` no ADR 0035).
   manual LGPD pós-snapshot; projetar/conferir `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do
   owner B. Projeto `lume-android-assistant` (Blaze) e backend head `ea3429f` (`PRIVACY_FACTS.md` conferido); deploy/smoke real, Play Console (inclui habilitar Anonymous no Auth) e A32/faixa interna ainda pendentes (`verificar`).
 
-## Jornada de gravação (proposta para validação do usuário)
+## Jornada de gravação (validada pelo usuário em 30/12/2026)
 
 `entrada (hub) → consentimento → início → gravar → gravando → ouvir o clipe → … 18 clipes + ambiente
-→ revisão final → envio → recibo`
+→ revisão final → envio → recibo novo em destaque`
 
-**Decisões de design desta rodada** (a confirmar pelo usuário):
+**Decisões de design desta rodada** (validada a base em 30/12/2026; ajustes da issue
+[#121](https://github.com/tiheat/lume-android-assistant/issues/121)):
 
-1. **Modo foco durante a sessão.** Em gravar, ouvir o clipe, revisão final e envio, a página mostra
-   só o passo atual: o cartão de opt-in/privacidade, o Wi-Fi e os recibos saem da frente. Antes,
-   eles ocupavam quase a primeira tela inteira, e **Gravar**, o medidor e o aviso de rejeição ficavam
-   abaixo da dobra em cada um dos 19 passos. Na revisão final o cartão **Enviar só no Wi-Fi** fica
-   logo abaixo da lista, porque ainda afeta o envio. Trade-off: para desligar o piloto no meio da
-   sessão é preciso antes **Cancelar sessão** / **Descartar sessão**; o botão voltar da tela continua
-   disponível.
-2. **Progresso também ao ouvir o clipe.** “Clipe N de 18” (ou “Ambiente (opcional)”) aparece nas
-   duas metades de cada passo.
-3. **Data do recibo legível.** “Enviada em” mostra data e hora locais em pt-BR, não o ISO-8601 UTC
+1. **Modo foco durante a sessão (confirmado).** Em gravar, ouvir o clipe, revisão final e envio, a
+   página mostra só o passo atual: o cartão de opt-in/privacidade, o Wi-Fi e os recibos saem da
+   frente. Antes, eles ocupavam quase a primeira tela inteira, e **Gravar**, o medidor e o aviso de
+   rejeição ficavam abaixo da dobra em cada um dos 19 passos. Na revisão final o cartão **Enviar
+   só no Wi-Fi** fica logo abaixo da lista, porque ainda afeta o envio. Trade-off: para desligar o
+   piloto no meio da sessão é preciso antes **Cancelar sessão** / **Descartar sessão**; o botão
+   voltar da tela continua disponível. **Inalterado em 30/12/2026.**
+2. **Progresso também ao ouvir o clipe (confirmado).** “Clipe N de 18” (ou “Ambiente (opcional)”)
+   aparece nas duas metades de cada passo.
+3. **Barra de progresso da sessão (novo em 30/12/2026).** `LumeProgressBar` no topo do cartão ao
+   gravar, ouvir o clipe, revisar e enviar, junto do texto “Clipe N de 18”/“Ambiente (opcional)” ou
+   “Progresso da sessão · N de 18 clipes” e do percentual; `contentDescription` “Progresso da
+   sessão: N%”. O progresso conta só os 18 clipes obrigatórios (100% no ambiente opcional e na
+   revisão final); no envio, a barra da sessão (100%) aparece acima da barra de envio.
+4. **Revisão final agrupada e numerada (novo em 30/12/2026).** A lista longa de 19 itens virou
+   seções: Positivos perto do celular (1–3), Positivos a ~1 m (4–5), Frases parecidas (negativas)
+   (6–18) por família fonética (“lume”, “volume”, “Luma/Lula/Lucas/Luana”, “ilumina”, “liga/apaga a
+   luz”, “tudo bem”) e **Ambiente (opcional)** em seção própria, por último, sem número e fora da
+   contagem 1–18. Cada clipe mostra “Clipe N · rótulo”, com o mesmo N de “Clipe N de 18” do passo,
+   para não confundir a numeração; o ambiente fica só como “Ambiente”. **Ouvir**, **Regravar**,
+   **Apagar** (só ambiente) e **Enviar contribuição** no fim foram mantidos.
+5. **Recibo novo em destaque (novo em 30/12/2026).** Logo após enviar, o recibo novo aparece no
+   topo da página (acima do opt-in/privacidade e dos recibos antigos) num cartão selecionado com
+   selo **Recibo novo**, data/hora, código do lote e **Copiar código**/**Apagar contribuição**;
+   quando a sessão termina, o histórico **Contribuições enviadas** segue abaixo sem duplicar o
+   recibo destacado. O destaque é só de sessão (em memória): sobrevive à rotação e à navegação
+   dentro do app; inicia outra sessão, apaga o recibo ou reabre o app (processo novo) e ele entra
+   no histórico; os recibos continuam salvos e a exclusão por lote funciona sempre.
+6. **Data do recibo legível.** “Enviada em” mostra data e hora locais em pt-BR, não o ISO-8601 UTC
    que fica gravado no recibo.
-4. Textos, contagens, consentimento e componentes do Design System não mudaram.
+7. Textos de consentimento, contagens e o modo foco não mudaram.
 
 ## Previews e prints
 
 Shots no `LumePreviewCatalog` (`settings-hub-contribute-off/pending/ready/uploading/sent` e
 `settings-contribute-off/consent/intro/capture/capture-meter/capture-recording/capture-negative/`
 `capture-ambient/rejected/cancel-session/review-clip/review-clip-ambient/review/uploading/error/`
-`sent/delete-confirm`; `@Preview` em Creme claro e Maré escuro). Prints do emulador API 37
-(`DesignPreviewActivity`, 1080×2400, 420 dpi) em [`crowdsourcing/prints/`](crowdsourcing/prints/).
-Os `-full` usam uma janela mais alta só na captura, para mostrar a página inteira que no aparelho
-é vista com rolagem.
+`sent/sent-history/delete-confirm`; `@Preview` em Creme claro e Maré escuro). Prints do emulador
+API 37 (`DesignPreviewActivity`, 1080×2400, 420 dpi; issue #121 regenerada em 30/12/2026) em
+[`crowdsourcing/prints/`](crowdsourcing/prints/). Os `-full` usam uma janela mais alta só na
+captura (720 px de largura × 5550 px a 280 dpi na revisão; 1080 px × 3500/3250 px a 420 dpi nos
+recibos), para mostrar a página inteira que no aparelho é vista com rolagem.
 
 ### Entrada
 
@@ -233,18 +283,19 @@ Os `-full` usam uma janela mais alta só na captura, para mostrar a página inte
 | Tela | Creme claro | Maré escuro |
 | --- | --- | --- |
 | 1 · Início da sessão | ![](crowdsourcing/prints/settings-contribute-intro-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-intro-mare-escuro.webp) |
-| 2 · Gravar perto (clipe 3 de 18) | ![](crowdsourcing/prints/settings-contribute-capture-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-mare-escuro.webp) |
-| 3 · Gravar a ~1 m (clipe 4) | ![](crowdsourcing/prints/settings-contribute-capture-meter-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-meter-mare-escuro.webp) |
+| 2 · Gravar perto (clipe 3 de 18, progresso 11%) | ![](crowdsourcing/prints/settings-contribute-capture-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-mare-escuro.webp) |
+| 3 · Gravar a ~1 m (clipe 4, progresso 17%) | ![](crowdsourcing/prints/settings-contribute-capture-meter-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-meter-mare-escuro.webp) |
 | 4 · Gravando (nível + Parar) | ![](crowdsourcing/prints/settings-contribute-capture-recording-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-recording-mare-escuro.webp) |
-| 5 · Frase parecida | ![](crowdsourcing/prints/settings-contribute-capture-negative-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-negative-mare-escuro.webp) |
-| 6 · Ambiente (opcional) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-mare-escuro.webp) |
-| 7 · Ouvir o clipe antes de usar | ![](crowdsourcing/prints/settings-contribute-review-clip-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-mare-escuro.webp) |
-| 7b · Ouvir o ambiente (com Pular) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-mare-escuro.webp) |
-| 8 · Revisão final | ![](crowdsourcing/prints/settings-contribute-review-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-mare-escuro.webp) |
+| 5 · Frase parecida (clipe 15, progresso 78%) | ![](crowdsourcing/prints/settings-contribute-capture-negative-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-negative-mare-escuro.webp) |
+| 6 · Ambiente (opcional, 18/18 clipes = 100%) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-capture-ambient-mare-escuro.webp) |
+| 7 · Ouvir o clipe antes de usar (clipe 1, progresso 5%) | ![](crowdsourcing/prints/settings-contribute-review-clip-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-mare-escuro.webp) |
+| 7b · Ouvir o ambiente (com Pular, 100%) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-clip-ambient-mare-escuro.webp) |
+| 8 · Revisão final agrupada e numerada | ![](crowdsourcing/prints/settings-contribute-review-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-mare-escuro.webp) |
 | 8 · Revisão final · página inteira | ![](crowdsourcing/prints/settings-contribute-review-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-review-full-mare-escuro.webp) |
-| 9 · Enviando | ![](crowdsourcing/prints/settings-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-uploading-mare-escuro.webp) |
-| 10 · Recibo | ![](crowdsourcing/prints/settings-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-mare-escuro.webp) |
-| 10 · Recibo · página inteira | ![](crowdsourcing/prints/settings-contribute-sent-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-full-mare-escuro.webp) |
+| 9 · Enviando (sessão 100% + envio 62%) | ![](crowdsourcing/prints/settings-contribute-uploading-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-uploading-mare-escuro.webp) |
+| 10 · Recibo novo em destaque (logo após enviar) | ![](crowdsourcing/prints/settings-contribute-sent-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-mare-escuro.webp) |
+| 10 · Recibo novo em destaque · página inteira | ![](crowdsourcing/prints/settings-contribute-sent-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-full-mare-escuro.webp) |
+| 10b · Recibos no histórico (ao reabrir o app) · página inteira | ![](crowdsourcing/prints/settings-contribute-sent-history-full-creme-claro.webp) | ![](crowdsourcing/prints/settings-contribute-sent-history-full-mare-escuro.webp) |
 
 ### Exceções e diálogos
 
@@ -269,4 +320,4 @@ dois), reprodução ativa (**Ouvir** vira **Parar**) e permissão de microfone n
 - Validação em aparelho (A32) dos limiares locais, microfone real e fluxo completo via faixa
   interna da Play (release-smoke com sideload não passa no App Check); U-21/U-22 com fakes verdes
   no emulador API 37 em 28/12/2026; prints das telas de contribuição regenerados no mesmo
-  emulador (Creme/Maré).
+  emulador (Creme/Maré) em 30/12/2026 para os ajustes da issue #121.

@@ -232,6 +232,12 @@ object LumePreviewCatalog {
         submittedAt = "2026-12-26T18:00:00Z",
     )
 
+    private val oldContributedReceipt = ContributionReceipt(
+        batchId = "0a4d9e51-7c3b-4a2e-8f6d-1c2b3a4d5e6f",
+        deleteToken = "token-ficticio-antigo",
+        submittedAt = "2026-12-23T14:30:00Z",
+    )
+
     private fun previewPcm(durationMs: Int, amplitude: Float, seed: Int): ShortArray {
         val r = java.util.Random(seed.toLong())
         val samples = ContributionPolicy.SAMPLE_RATE_HZ * durationMs / 1000
@@ -277,6 +283,8 @@ object LumePreviewCatalog {
 
     private val contributedReady = contributed.copy(receipts = emptyList())
 
+    private val contributedSent = contributed.copy(receipts = listOf(oldContributedReceipt, contributedReceipt))
+
     private val contributedPending = ContributionPreferencesState(
         optIn = true,
         wifiOnly = true,
@@ -292,7 +300,12 @@ object LumePreviewCatalog {
     private fun captureShot(id: String, edit: (ContributionFormState) -> Unit = {}) = contributionShot(
         edit = {
             it.startSession()
-            it.stepIndex = stepIndexOf(id)
+            val index = stepIndexOf(id)
+            it.stepIndex = index
+            // Clipes anteriores já gravados: a barra de progresso da sessão mostra o passo atual.
+            it.recorded = ContributionScript.required.take(index)
+                .mapNotNull { spec -> previewRecorded(spec.id)?.let { clip -> spec.id to clip } }
+                .toMap()
             edit(it)
         },
     )
@@ -346,6 +359,7 @@ object LumePreviewCatalog {
         "settings-contribute-review" to contributionShot(edit = ::fillReview),
         "settings-contribute-uploading" to contributionShot(
             edit = {
+                fillReview(it)
                 it.phase = ContributionPhase.UPLOADING
                 it.uploadProgress = 0.62f
             },
@@ -354,10 +368,17 @@ object LumePreviewCatalog {
             edit = ::fillReview,
             feedback = fb(LumeFeedbackKind.ERROR, "Sem conexão com o serviço de contribuição."),
         ),
-        "settings-contribute-sent" to contributionShot(state = contributed),
+        "settings-contribute-sent" to contributionShot(
+            state = contributedSent,
+            edit = { it.highlightedReceiptId = contributedReceipt.batchId },
+        ),
+        "settings-contribute-sent-history" to contributionShot(state = contributedSent),
         "settings-contribute-delete-confirm" to contributionShot(
-            state = contributed,
-            edit = { it.confirmDeleteReceipt = contributedReceipt },
+            state = contributedSent,
+            edit = {
+                it.highlightedReceiptId = contributedReceipt.batchId
+                it.confirmDeleteReceipt = contributedReceipt
+            },
         ),
         "settings-hub" to SettingsShot(SettingsPage.HUB),
         "settings-hub-first" to SettingsShot(
@@ -900,11 +921,11 @@ private fun PreviewContributeReviewClipAmbient() = LumePreviewCatalog.Render("se
 @Composable
 private fun PreviewContributeReviewClipAmbientDark() = LumePreviewCatalog.Render("settings-contribute-review-clip-ambient", LumeThemeId.MARE, dark = true)
 
-@Preview(name = "Contribuição · 8 · revisão final · Creme claro", widthDp = 360, heightDp = 2900)
+@Preview(name = "Contribuição · 8 · revisão final agrupada · Creme claro", widthDp = 360, heightDp = 3400)
 @Composable
 private fun PreviewContributeReview() = LumePreviewCatalog.Render("settings-contribute-review", LumeThemeId.CREME, dark = false)
 
-@Preview(name = "Contribuição · 8 · revisão final · Maré escuro", widthDp = 360, heightDp = 2900)
+@Preview(name = "Contribuição · 8 · revisão final agrupada · Maré escuro", widthDp = 360, heightDp = 3400)
 @Composable
 private fun PreviewContributeReviewDark() = LumePreviewCatalog.Render("settings-contribute-review", LumeThemeId.MARE, dark = true)
 
@@ -924,13 +945,21 @@ private fun PreviewContributeError() = LumePreviewCatalog.Render("settings-contr
 @Composable
 private fun PreviewContributeErrorDark() = LumePreviewCatalog.Render("settings-contribute-error", LumeThemeId.MARE, dark = true)
 
-@Preview(name = "Contribuição · 10 · recibo · Creme claro", widthDp = 360, heightDp = 1300)
+@Preview(name = "Contribuição · 10 · recibo novo em destaque · Creme claro", widthDp = 360, heightDp = 1500)
 @Composable
 private fun PreviewContributeSent() = LumePreviewCatalog.Render("settings-contribute-sent", LumeThemeId.CREME, dark = false)
 
-@Preview(name = "Contribuição · 10 · recibo · Maré escuro", widthDp = 360, heightDp = 1300)
+@Preview(name = "Contribuição · 10 · recibo novo em destaque · Maré escuro", widthDp = 360, heightDp = 1500)
 @Composable
 private fun PreviewContributeSentDark() = LumePreviewCatalog.Render("settings-contribute-sent", LumeThemeId.MARE, dark = true)
+
+@Preview(name = "Contribuição · 10b · recibos no histórico · Creme claro", widthDp = 360, heightDp = 1300)
+@Composable
+private fun PreviewContributeSentHistory() = LumePreviewCatalog.Render("settings-contribute-sent-history", LumeThemeId.CREME, dark = false)
+
+@Preview(name = "Contribuição · 10b · recibos no histórico · Maré escuro", widthDp = 360, heightDp = 1300)
+@Composable
+private fun PreviewContributeSentHistoryDark() = LumePreviewCatalog.Render("settings-contribute-sent-history", LumeThemeId.MARE, dark = true)
 
 @Preview(name = "Contribuição · diálogo apagar contribuição · Creme claro", widthDp = 360, heightDp = 800)
 @Composable

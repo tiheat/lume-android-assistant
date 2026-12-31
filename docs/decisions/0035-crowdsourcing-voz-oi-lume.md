@@ -23,9 +23,12 @@
   v1.5/URL e e-mail/site, Data Safety, habilitar provedor **Anonymous** no Firebase Authentication,
   vincular Play Integrity/App Check ao projeto, SHA-256 do Play App Signing); validação real no A32
   via faixa interna (release-smoke com sideload não passa no App Check); OK final do Lume. Nada de áudio/dado privado no repo/PR/issue/log.
-- **Registrado em:** 26/12/2026 (emenda Firebase em 28/12/2026)
+- **Registrado em:** 26/12/2026 (emenda Firebase em 28/12/2026; jornada de gravação validada em 30/12/2026)
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
-  voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6)
+  voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6);
+  [#121](https://github.com/tiheat/lume-android-assistant/issues/121) (jornada de UI: revisão
+  agrupada/numerada, progresso da sessão e recibo novo em destaque; implementada no
+  [PR #122](https://github.com/tiheat/lume-android-assistant/pull/122))
 - **Relacionado:** [ADR 0027](0027-wake-word-oi-lume-microwakeword.md) (wake word microWakeWord,
   dados e licenças), [ADR 0014](0014-https-rede.md) (HTTPS obrigatório em release), [ADR 0034](0034-configuracoes-hub-e-escuta.md)
   (Configurações em hub + páginas), [ADR 0002](0002-segredos-identidade.md) (segredos e privacidade),
@@ -238,26 +241,34 @@ necessários e com preview.
    permissão — mostrar feedback de erro com **Abrir ajustes**; não pedir outras permissões);
    verificar espaço livre mínimo (ex.: 20 MB) e microfone disponível; aviso "grave em lugar
    silencioso, só a sua voz; sem terceiros falando".
-4. **Sessão guiada (~1–2 min)** — **design em validação** (`pendente`, aprovação do usuário):
+4. **Sessão guiada (~1–2 min)** — **design validado pelo usuário em 30/12/2026** (base no modo
+   foco; ajustes da issue [#121](https://github.com/tiheat/lume-android-assistant/issues/121)):
    durante gravar/revisar/enviar a página entra em modo foco (só o passo atual), o progresso aparece
-   também ao ouvir o clipe e o recibo mostra a data local; jornada, prints e perguntas em
-   [`../design/crowdsourcing.md`](../design/crowdsourcing.md#jornada-de-gravação-proposta-para-validação-do-usuário): uma tela por clipe, com a frase/condição em destaque
-   ("Diga: **oi, Lume** — perto do celular, ~30 cm"), contador (1/18), medidor de nível em tempo
-   real, parada automática (frase até 5 s; ambiente 3 s) ou botão parar. O auto-stop agenda ticks
-   limitados ao tempo restante (nunca passa de `maxDurationMs`) e o PCM é truncado em
-   `maxDurationMs * 16` amostras antes de validar (evita `TOO_LONG` por arredondamento de tick).
-   Depois de cada clipe: **Ouvir**, **Gravar de novo** (descarta/**apaga** o clipe atual e regrava
-   o mesmo passo), **Usar**; no ambiente opcional também **Pular/Apagar** (pode enviar sem ele).
-   A ordem pedida é: 3 positivos perto → 2 positivos a ~1 m → 13 negativas hard-negative agrupadas
-   por família fonética ("lume", "o lume", "ei, lume", "volume", "o volume", "oi, Luma", "oi, Lula",
-   "oi, Lucas", "oi, Luana", "oi, ilumina", "liga a luz", "apaga a luz", "oi, tudo bem") → ambiente
-   (opcional). Positivos e negativas são
-   obrigatórios para habilitar o envio. Pausa/cancelar descarta só os clipes não salvos.
-5. **Revisão da sessão:** lista dos 18 (ou 19) clipes com duração/nível, botão para ouvir cada um,
-   **Regravar** individual (apaga e grava só aquele clipe; os demais e o ambiente continuam e o app
-   volta direto à revisão final ao usar o novo clipe; para o ambiente, idem) e **Apagar** o ambiente
-   opcional; e **Enviar contribuição**. Opção **Enviar só no Wi-Fi** (padrão ligado); com ela
-   desligada e rede móvel, confirmar "Enviar usando dados móveis?".
+   também ao ouvir o clipe e o recibo mostra a data local; jornada, prints e decisões em
+   [`../design/crowdsourcing.md`](../design/crowdsourcing.md#jornada-de-gravação-validada-pelo-usuário-em-30122026): uma tela por clipe, com a frase/condição em destaque
+   ("Diga: **oi, Lume** — perto do celular, ~30 cm"), contador ("Clipe N de 18" ou "Ambiente
+   (opcional)") com **barra de progresso da sessão** (`LumeProgressBar`, percentual visível e
+   `contentDescription` "Progresso da sessão: N%", contando só os 18 clipes obrigatórios), medidor
+   de nível em tempo real, parada automática (frase até 5 s; ambiente 3 s) ou botão parar. O
+   auto-stop agenda ticks limitados ao tempo restante (nunca passa de `maxDurationMs`) e o PCM é
+   truncado em `maxDurationMs * 16` amostras antes de validar (evita `TOO_LONG` por arredondamento
+   de tick). Depois de cada clipe: **Ouvir**, **Gravar de novo** (descarta/**apaga** o clipe atual e
+   regrava o mesmo passo), **Usar**; no ambiente opcional também **Pular/Apagar** (pode enviar sem
+   ele). A ordem pedida é: 3 positivos perto → 2 positivos a ~1 m → 13 negativas hard-negative
+   agrupadas por família fonética ("lume", "o lume", "ei, lume", "volume", "o volume", "oi, Luma",
+   "oi, Lula", "oi, Lucas", "oi, Luana", "oi, ilumina", "liga a luz", "apaga a luz", "oi, tudo
+   bem") → ambiente (opcional). Positivos e negativas são obrigatórios para habilitar o envio.
+   Pausa/cancelar descarta só os clipes não salvos.
+5. **Revisão da sessão:** barra de progresso da sessão (18 de 18) e lista **agrupada e numerada**
+   por tipo: Positivos perto do celular (1–3), Positivos a ~1 m (4–5), Frases parecidas (negativas)
+   (6–18) por família fonética ("lume", "volume", "Luma, Lula, Lucas, Luana", "ilumina",
+   "liga/apaga a luz", "tudo bem") e **Ambiente (opcional)** em seção própria por último, sem
+   número e fora da contagem 1–18; cada clipe mostra "Clipe N · rótulo" com o mesmo N do passo.
+   Duração, botão para ouvir cada um, **Regravar** individual (apaga e grava só aquele clipe; os
+   demais e o ambiente continuam e o app volta direto à revisão final ao usar o novo clipe; para o
+   ambiente, idem) e **Apagar** o ambiente opcional; **Enviar contribuição** no fim. Opção **Enviar
+   só no Wi-Fi** (padrão ligado); com ela desligada e rede móvel, confirmar "Enviar usando dados
+   móveis?".
 6. **Envio (primeiro plano apenas):** depois do opt-in/consentimento, no primeiro envio o app
    inicializa o Firebase (config BuildConfig), instala o App Check (Play Integrity em release;
    debug provider só em debug/emulador), faz `signInAnonymously` preguiçoso (UID persistente
@@ -271,22 +282,31 @@ necessários e com preview.
    `delete_token`), que valida e devolve o recibo ecoando `batch_id`/`delete_token`/estado; erro
    transitório (`UPLOAD_INCOMPLETE`/`sha_mismatch`/objeto ausente) mantém o mesmo `batch_id` e o
    retry manual reenvia o mesmo lote/ZIP/hash/token (se o conteúdo dos clipes mudar, novos IDs são
-   gerados). Sucesso: guardar localmente o recibo (`batch_id` + `delete_token` + data) e apagar os
-   WAVs/rascunho locais; mostrar "Contribuição enviada" com data/hora, `batch_id` completo
-   (copiável) e opção **Apagar contribuição**. Falhas mapeadas (`APP_CHECK`, `UNAUTHENTICATED`,
+   gerados). Durante o envio o cartão mostra o progresso da sessão (18 de 18) e a barra de envio
+   ("Enviando contribuição: N%"). Sucesso: guardar localmente o recibo (`batch_id` + `delete_token`
+   + data) e apagar os WAVs/rascunho locais; mostrar no **topo da página, acima do
+   opt-in/privacidade e dos recibos antigos**, o recibo novo em destaque (`LumeCard` selecionado,
+   selo "Recibo novo", heading "Contribuição enviada") com data/hora, `batch_id` completo
+   (copiável) e opção **Apagar contribuição**; o destaque é só de sessão (em memória: sobrevive à
+   rotação/navegação e some ao iniciar outra sessão, apagar o recibo ou reabrir o app/recriar o
+   processo) e o recibo continua no histórico **Contribuições enviadas** sem duplicar o destacado.
+   Falhas mapeadas (`APP_CHECK`, `UNAUTHENTICATED`,
    `CONSENT_VERSION`, `BAD_REQUEST`, `BAD_MANIFEST`, `BAD_ZIP`, `BAD_AUDIO`, `UPLOAD_INCOMPLETE`,
    etc.) mostram motivo curto e mantêm os clipes na revisão.
-7. **Remover contribuições:** lista local dos recibos com `batch_id` completo, **Copiar código** e
-   **Apagar contribuição** → `deleteContribution` (`batch_id` + token); o servidor apaga áudio e
-   anonimiza antes do snapshot; se já entrou em snapshot (`SNAPSHOTTED`), o app explica o canal
-   manual de privacidade por e-mail com o `batch_id` (apaga áudio bruto na nuvem/export local e
-   exclui de snapshots futuros, sem “desaprender” modelo treinado).
+7. **Remover contribuições:** lista local (histórico) dos recibos com `batch_id` completo, **Copiar
+   código** e **Apagar contribuição** → `deleteContribution` (`batch_id` + token); o servidor apaga
+   áudio e anonimiza antes do snapshot; se já entrou em snapshot (`SNAPSHOTTED`), o app explica o
+   canal manual de privacidade por e-mail com o `batch_id` (apaga áudio bruto na nuvem/export local
+   e exclui de snapshots futuros, sem “desaprender” modelo treinado). O recibo destacado também tem
+   as mesmas ações; apagá-lo limpa o destaque e preserva os demais recibos.
 8. **Desligar opt-in:** para de oferecer a sessão; cancela **qualquer envio em andamento**
    (`contributionUploadJob` é cancelado, callbacks/progresso tardios são ignorados por geração e
    fase) e apaga rascunhos locais; não apaga recibos de lotes já enviados. Sem nova gravação até
    ligar/consentir de novo.
 9. **Acessibilidade:** a rejeição local é anunciada como região viva assertiva + heading; o
-   medidor de nível tem rótulo ("Nível do microfone: N%"); a revisão do clipe, a revisão final e o
+   medidor de nível tem rótulo ("Nível do microfone: N%"); a barra de progresso da sessão tem
+   rótulo ("Progresso da sessão: N%") e o contador "Clipe N de 18" continua visível ao gravar e ao
+   ouvir o clipe; a revisão do clipe, a revisão final (seções como headings), o recibo novo e o
    envio têm headings; o progresso de envio é rotulado; o código do lote é copiável (clipe marcado
    sensível).
 
@@ -800,9 +820,11 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
   `UPLOAD_INCOMPLETE` retry, erros `APP_CHECK`/`UNAUTHENTICATED`/`CONSENT_VERSION`/`BAD_*`/
   `DUPLICATE`/`RATE_LIMITED`/etc., delete snapshot/forbidden/not found, sha256, config),
   `ContributionSignedUrlUploaderTest` (headers assinados, 412, 403/413/503, timeout sem retry,
-  HTTPS obrigatório), `ContributionPreferencesTest`, `VoiceContributionViewModelTest` (auto-stop/
-  truncamento, regravar individual, permissão negada, revogação durante envio, retry com mesmos
-  IDs/token, `UPLOAD_INCOMPLETE` retentável, strings novas), `VoiceContributionDeviceTest`
+  HTTPS obrigatório), `ContributionPreferencesTest`, `ContributionReviewLayoutTest` (agrupamento
+  por tipo/família, numeração 1–18 igual ao passo e ambiente fora da contagem),
+  `VoiceContributionViewModelTest` (auto-stop/truncamento, regravar individual, permissão negada,
+  revogação durante envio, retry com mesmos IDs/token, `UPLOAD_INCOMPLETE` retentável, progresso
+  da sessão, recibo novo destacado/histórico/exclusão, strings novas), `VoiceContributionDeviceTest`
   U-21/U-22 (`@Full`, fakes; emulador API 37).
 
 **PR B — backend/ingestão Firebase (`tools/voice-pilot-firebase/`, outro owner/branch):**
