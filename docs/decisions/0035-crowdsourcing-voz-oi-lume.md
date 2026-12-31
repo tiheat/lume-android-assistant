@@ -9,7 +9,10 @@
   upload Firebase (Auth anônimo + App Check/Play Integrity + Functions `prepare`/`complete`/`delete`
   em `us-east1` + PUT OkHttp na URL V4 assinada), recibos com `batch_id` completo/cópia e
   exclusão. Testes JVM, guardrail, previews/prints e U-21/U-22 no emulador API 37; A32/faixa interna
-  e projeto Firebase `lume-android-assistant` (Blaze ativo), backend head `ea3429f`; restam deploy/smoke real + Play Console manual + A32/faixa interna `verificar`.
+  e projeto Firebase `lume-android-assistant` (Blaze ativo), backend head `ea3429f`; deploy,
+  release 0.1.10 e smoke real no A32 validados em 31/12/2026 ([ADR 0036](0036-migracao-us-east1-cota-free.md),
+  issue #129); política v1.6 publicada no mesmo URL e Data Safety mantido sem mudança (decisão do
+  usuário em 31/12/2026).
 - **Decisões fechadas em 28/12/2026:** licença **CC0 1.0** nos lotes aceitos; **áudio bruto privado
   e NÃO publicado**; backend **Firebase Blaze** (Storage + Auth anônimo + App Check/Play Integrity +
   Firestore + Functions + Logging, região **`us-east1`**), com ciência de billing/cartão do
@@ -19,10 +22,11 @@
 - **Backend Firebase (owner B):** implementado no branch `openchamber/crowdsourcing-75-firebase`
   (head `ea3429f`, PR draft #105), com `tools/voice-pilot-firebase/PRIVACY_FACTS.md` conferido
   contra a política v1.6/consentimento v4/ADR. Projeto Firebase **`lume-android-assistant`** (Blaze
-  já ativo); **pendências** de deploy/smoke real e passos manuais da Play Console (publicar política
-  v1.6/URL e e-mail/site, Data Safety, habilitar provedor **Anonymous** no Firebase Authentication,
-  vincular Play Integrity/App Check ao projeto, SHA-256 do Play App Signing); validação real no A32
-  via faixa interna (release-smoke com sideload não passa no App Check); OK final do Lume. Nada de áudio/dado privado no repo/PR/issue/log.
+  já ativo); deploy e smoke real no A32 via faixa interna **validados** no release 0.1.10 (lote em
+  quarentena de 18 clipes/643.418 bytes recebido no bucket novo em `us-east1`, sem erro de
+  App Check/permissão; provedor Anonymous, vínculo Play Integrity/App Check e 3 SHA-256 do app
+  `com.tiago.lume` no caminho); política v1.6 publicada no GitHub Pages no mesmo URL e Data Safety
+  mantido por decisão do usuário em 31/12/2026; resta o OK final do Lume. Nada de áudio/dado privado no repo/PR/issue/log.
 - **Emenda 30/12/2026 (migração de região/cota free):** o backend foi migrado de
   `southamerica-east1` para **`us-east1` (EUA)** para recuperar a cota gratuita do Firebase
   (Firestore recreado com `freeTier=true`, bucket dedicado novo
@@ -32,7 +36,7 @@
   [ADR 0036](0036-migracao-us-east1-cota-free.md) e issue
   [#129](https://github.com/tiheat/lume-android-assistant/issues/129); as menções operacionais
   abaixo já refletem `us-east1`.
-- **Registrado em:** 26/12/2026 (emenda Firebase em 28/12/2026; jornada de gravação validada em 30/12/2026; migração us-east1 em 30/12/2026)
+- **Registrado em:** 26/12/2026 (emenda Firebase em 28/12/2026; jornada de gravação validada em 30/12/2026; migração us-east1 em 30/12/2026; smoke real A32/release 0.1.10 e política v1.6/Data Safety em 31/12/2026)
 - **Issues:** [#75](https://github.com/tiheat/lume-android-assistant/issues/75) (crowdsourcing de
   voz); [#91](https://github.com/tiheat/lume-android-assistant/issues/91) (retreino v5/v6);
   [#121](https://github.com/tiheat/lume-android-assistant/issues/121) (jornada de UI: revisão
@@ -862,12 +866,14 @@ e os tetos/quotas. PR #104 (orçamento zero no HA/NPM) não é mais usado.
   git, CC0/áudio privado, condicional); ADR 0035/índice; `docs/design/crowdsourcing.md` +
   `configuracoes.md`; `docs/e2e-roteiro-device.md` U-21/U-22; prints regenerados se UI/texto
   mudarem.
-- **Pendente (manual/`verificar`):** publicar a política v1.6 (e o `.html` regenerado) no GitHub Pages e salvar Data Safety
-  + URL/e-mail/site no Play Console; vincular Play Integrity API ao projeto Firebase/Google Cloud e
-  registrar SHA-256 do Play App Signing/App Check e habilitar Anonymous no Firebase
-  Authentication; projeto **`lume-android-assistant`** (Blaze ativo); deploy/smoke real do backend
-  (head `ea3429f`); validação real no A32 via faixa interna (release-smoke sideload não passa no
-  App Check); `PRIVACY_FACTS.md` conferido (head `ea3429f`); OK final do Lume.
+- **Resolvido em 31/12/2026 ([ADR 0036](0036-migracao-us-east1-cota-free.md), issue #129, PR #130):**
+  política v1.6 publicada no GitHub Pages no mesmo URL; Data Safety revisado e mantido sem mudança
+  por decisão do usuário (31/12/2026); release 0.1.10 publicado (tag `v0.1.10` em `400c37d`, run
+  `52897351089` `success`) e smoke real no A32 com faixa interna validado (lote em quarentena de
+  18 clipes/643.418 bytes no bucket `…-use1` em `us-east1`, consentimento v4, CC0-1.0, áudio
+  privado, sem erro de App Check/permissão); 3 SHA-256 no app Firebase `com.tiago.lume`;
+  `PRIVACY_FACTS.md` conferido.
+- **Pendente (manual):** OK final do Lume.
 
 **Matriz de Data Safety (espelho no `docs/play-store/README.md`):**
 
@@ -915,36 +921,41 @@ pós-snapshot (apaga áudio nuvem/export local e exclui de snapshots futuros, se
 `consent_version = piloto-2026-12-31-v4`, `schema_version = 1`, região `us-east1`,
 alerta de orçamento US$ 5/mês, debug provider só em debug/emulador.
 
-**Ainda pendentes (não bloqueiam a implementação app/legal, mas o merge/deploy):** deploy/smoke
-real do backend Firebase no projeto **`lume-android-assistant`** (Blaze ativo, head `ea3429f`);
-habilitar provedor **Anonymous** no Firebase Authentication; SHA-256 do Play App Signing/App
-Check e vínculo do projeto no Play Integrity; publicação da política v1.6/URL, e-mail/site e Data
-Safety no Play Console; validação no A32 via faixa interna; OK final do Lume; cartões/decisões
-futuras (ex.: dataset público) exigiriam nova revisão de política/Data Safety/consentimento.
+**Resolvidas em 31/12/2026:** deploy/smoke real do backend Firebase no projeto
+**`lume-android-assistant`** (Blaze ativo, head `ea3429f`), provedor **Anonymous**, SHA-256 do
+Play App Signing/App Check e vínculo do Play Integrity, política v1.6 publicada no mesmo URL e
+Data Safety mantido sem mudança (decisão do usuário), validação no A32 via faixa interna
+(release 0.1.10) — ver [ADR 0036](0036-migracao-us-east1-cota-free.md) e issue #129.
+
+**Ainda pendentes:** OK final do Lume; cartões/decisões futuras (ex.: dataset público) exigiriam
+nova revisão de política/Data Safety/consentimento.
 
 ## 15. Pendências (`verificar`)
 
 - **Backend Firebase (owner B, branch `openchamber/crowdsourcing-75-firebase`):** implementado
   (head `ea3429f`, PR draft #105) com callables/rules/validador/admin/cleanup/`PRIVACY_FACTS.md`
-  conferido contra política v1.6/Data Safety/ADR; **resta deploy/smoke real** no projeto
-  `lume-android-assistant` (Blaze, região `us-east1`, bucket dedicado sem soft delete (0)/
-  versionamento, PITR/backups off, logs de app em bucket de 1 dia, `remoteIp` excluído do sink,
-  retention scheduler horário, Auth/HMAC purge +90 d); sem áudio real no repo.
-- **Projeto/credenciais:** projeto **`lume-android-assistant`** (Blaze já ativo, billing/cartão do
-  usuário; conferir alerta de orçamento), configurar `VOICE_FIREBASE_*` em CI (secrets do
-  environment `release` no GitHub Actions) e local sem versionar config/segredos, habilitar provedor **Anonymous** no Firebase Authentication, SHA-256 do Play
-  App Signing no Firebase, Play Integrity API vinculada ao projeto/App Check, debug token em
-  secret/allowlist;
-  release-smoke com sideload não passa no App Check e não deve depender do upload real.
-- **Play Console (manual):** publicar política v1.6 + `.html` no GitHub Pages, colar URL em
-  Política do app/ficha, preencher Data Safety com a matriz do §13 (incluindo enquadramento
-  Firebase/Google e SDKs de terceiros), conferir e-mail/site/política, habilitar o provedor
-  **Anonymous** no Firebase Authentication e passos de Play Integrity/App Check/faixa interna;
-  anotar no PR #103.
-- **Validação em aparelho (A32):** fluxo real via faixa de teste interno da Play (Play Integrity
-  não funciona em sideload/emulador); limiares locais/servidor com áudio real; `VoiceContributionDeviceTest`
-  U-21/U-22 com fakes passou no emulador API 37 em 28/12/2026 (2 testes, 0 falhas); A32 ficou
-  bloqueado nas execuções anteriores.
+  conferido contra política v1.6/Data Safety/ADR; **deploy/smoke real validado** em 31/12/2026
+  (release 0.1.10 no A32; lote em quarentena de 18 clipes/643.418 bytes no bucket novo em
+  `us-east1`; `verify.sh` OK com `freeTier=true`; [ADR 0036](0036-migracao-us-east1-cota-free.md));
+  fica `verificar` só o Scheduler `runRetention` observado em execução horária; sem áudio real no
+  repo.
+- **Projeto/credenciais:** projeto **`lume-android-assistant`** (Blaze ativo), `VOICE_FIREBASE_*`
+  em secrets do environment `release` (`VOICE_FIREBASE_REGION=us-east1` e
+  `VOICE_FIREBASE_STORAGE_BUCKET=lume-android-assistant-voice-pilot-audio-use1` em uso no release
+  0.1.10), provedor **Anonymous**, app Firebase `com.tiago.lume` com **3 SHA-256** e Play
+  Integrity/App Check vinculados — confirmados pelo smoke real no A32 sem erro de
+  App Check/permissão; release-smoke com sideload continua fora do App Check.
+- **Play Console (manual):** política v1.6 + `.html` publicada no GitHub Pages no mesmo URL
+  (`https://tiheat.github.io/lume-android-assistant/legal/privacy-policy.html`); Data Safety
+  revisado e **mantido sem mudança** por decisão do usuário em 31/12/2026 (URL não muda; a
+  transferência internacional já está na política v1.6); conferir e-mail/site/política segue
+  igual.
+- **Validação em aparelho (A32):** smoke real via faixa de teste interno da Play **validado** no
+  release 0.1.10 (SM-A325M, Android 13): lote recebido em quarentena (18 clipes, ZIP 643.418
+  bytes), `consent_version=piloto-2026-12-31-v4`, `CC0-1.0`, `validated=true`, áudio privado,
+  `config/pilot` `enabled=true`/`global_cap=200`/`invite_required=false`/`pilot_started_at=2026-12-28T22:13:12Z`;
+  `VoiceContributionDeviceTest` U-21/U-22 com fakes passou no emulador API 37 em 28/12/2026
+  (2 testes, 0 falhas).
 - **Reprodução do clipe ("Ouvir", issue #123):** `AndroidClipPlayer` usava `AudioTrack` em
   `MODE_STATIC` e checava `STATE_INITIALIZED` logo após o `build`; em `MODE_STATIC` o track nasce
   em `STATE_NO_STATIC_DATA` (2) até o primeiro `write`, então o "Ouvir" liberava o track sem tocar
