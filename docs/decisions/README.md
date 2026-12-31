@@ -5,7 +5,9 @@ o que antes ficava espalhado entre README, `docs/design/`, `AGENTS.md`, descriç
 de sessão.
 
 **Estado consultado em:** 26/12/2026 (horário local, UTC-3), `main` em `ca98426` (proposta de Configurações do PR #88 mergeada; implementação no ADR 0034); antes, `main` em `0b93404` (rotação/ADR 0029;
-ADRs 0028/0029 já na `main`, validação do v5 no PR #96 em revisão).
+ADRs 0028/0029 já na `main`, validação do v5 no PR #96 em revisão). **Atualização pontual em
+30/12/2026** (`main` em `f2a07ff`): evidências de R8/Sentry do release 0.1.8 e build do 0.1.9 nos
+ADRs 0018/0019/0025/0028 e [docs/sentry.md](../sentry.md).
 **Fontes:** código e docs da `main`, PRs e runs (`gh`), notas de estado do projeto (Project
 knowledge, 26/12/2026) e a especificação aprovada do Lume v2, versionada em
 [`docs/design/lume-v2/`](../design/lume-v2/README.md) pelo PR #23 (as propostas locais
@@ -54,17 +56,17 @@ versionado junto do código.
 | [0015](0015-licencas-e-atribuicoes.md) | Licenças de terceiros, atribuição e avisos (código próprio Apache-2.0) | em andamento — licença própria Apache-2.0 com `LICENSE` (PR #24 mergeado em `e00cfa9`); avisos e textos completos no APK (PR #18 mergeado em `a35f3f2`); WAVs de teste agora sintetizados por TTS da OpenAI (pendência do macOS resolvida); tela in-app pendente |
 | [0016](0016-assistente-android-12-voice-service.md) | Assistente digital só no Android 12+ e religamento do serviço de voz sob evidência | em andamento (PR #20 mergeado em `bcbd069`); validação A32, Android 8–11/update API 29–30 e prints pendentes |
 | [0017](0017-testes-e2e-ci.md) | Testes e2e: categorias, injeção debug-only e CI em emulador (issue #30) | em andamento — suíte/CI implementados; smoke verde no CI; matriz completa pós-merge falhou (C-04, TTS no Android 11) e foi corrigida em `fix/e2e-matrix` (novo run `verificar`); roteiro no A32 pendente |
-| [0018](0018-sentry.md) | Sentry: erros, crashes, ANR, tracing e logs sem dados sensíveis (sem Session Replay) | aprovada — verificada em emulador (issue ANDROID-ASSISTANT-1); Sentry obrigatório no release desde 24/12/2026; A32 e primeiro release com DSN pendentes |
-| [0019](0019-build-de-release.md) | Build de release, versionamento e publicação na Play (tag `vX.Y.Z`, `version.properties`, upload ao internal obrigatório em toda tag, sem opção de pular, e promoção manual) | em andamento ([PR #34](https://github.com/tiheat/lume-android-assistant/pull/34) + fluxo de tag/Play deste PR; upload key, service account, primeiro AAB manual, environment `release-prod` e símbolos nativos pendentes; R8 no [0025](0025-r8-minify-release.md)) |
+| [0018](0018-sentry.md) | Sentry: erros, crashes, ANR, tracing e logs sem dados sensíveis (sem Session Replay) | aprovada — verificada em emulador (issue ANDROID-ASSISTANT-1 resolvida); Sentry obrigatório no release desde 24/12/2026; release com DSN, upload do mapping e desofuscação real **validados no 0.1.8** (erro tratado de produção; A32 pendente; 0.1.9 no internal com build `success`) |
+| [0019](0019-build-de-release.md) | Build de release, versionamento e publicação na Play (tag `vX.Y.Z`, `version.properties`, upload ao internal obrigatório em toda tag, sem opção de pular, e promoção manual) | em andamento ([PR #34](https://github.com/tiheat/lume-android-assistant/pull/34) + fluxo de tag/Play deste PR; upload key, service account, primeiro AAB manual e environment `release-prod` já exercitados nas releases 0.1.2–0.1.9; R8 no [0025](0025-r8-minify-release.md) com mapping e desofuscação validados no 0.1.8; símbolos nativos do sherpa/ORT e upload de símbolos nativos ao Sentry postergados; Play Console do 0.1.9 `verificar`) |
 | [0020](0020-politica-de-retry.md) | Política de retry de rede/LLM (1 retry pré-resposta; nunca em read timeout/stream cortado/4xx/422) | em andamento ([PR #36](https://github.com/tiheat/lume-android-assistant/pull/36); e2e no emulador/aparelho `verificar`; 0018 reservado ao Sentry) |
 | [0021](0021-rebrand-lume.md) | Rebrand para Lume: nome, `applicationId` `com.tiago.lume` (package Kotlin intacto), ícone A (Creme fixo) e splash | em andamento (implementado no PR do rebrand; repo e projeto do Sentry renomeados; reinstalação no A32 `verificar`) |
 | [0022](0022-target-sdk-37.md) | Target/compile SDK 37 (Android 17): exigência da Play (≥36), AGP 8.13 com suppress, permissão de rede local, `versionName` 0.1.1 (depois 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.1.6, 0.1.7, 0.1.8 e 0.1.9) | em andamento (teclado: `adjustNothing` na MainActivity; build, testes JVM e smoke e2e no emulador API 37; A32 e Play `verificar`) |
 | [0023](0023-icone-por-tema.md) | Ícone do launcher acompanha o tema (activity-alias por tema, `DONT_KILL_APP`; splash e notificação ficam Creme) | em andamento (JVM e emulador API 30 verdes; correção do fechamento ao trocar de tema na próxima versão, emulador API 37 verde; launcher visual e A32 `verificar`) |
 | [0024](0024-ferramentas-agente-fase-2.md) | Ferramentas do agente, fase 2: `tool_calls` no SSE, laço no app (4 voltas, 8 s/ferramenta, 120 s), modo bloqueado só leitura (guarda do app), alias por estado (`leve`/`medio`), perfis separados opt-in, `buscar_web` | em andamento (validado contra o LiteLLM real em emulador/JVM, `allowed_tools` aplicado; voz e A32/S23 `verificar`) |
-| [0025](0025-r8-minify-release.md) | R8 no release: minify/ofuscação (full mode), `shrinkResources`, keep só para JNI do sherpa-onnx/ORT, mapping ao Sentry | em andamento (check, `release-smoke` API 37 e LLM fake/download no API 30 verdes; dex −84%, APK −5,3%; Whisper com fala, upload do mapping e A32 `verificar`; entra no 0.1.4, que vai ao teste interno para essa validação; o 0.1.3 saiu sem R8) |
+| [0025](0025-r8-minify-release.md) | R8 no release: minify/ofuscação (full mode), `shrinkResources`, keep só para JNI do sherpa-onnx/ORT, mapping ao Sentry | em andamento (check, `release-smoke` API 37 e LLM fake/download no API 30 verdes; dex −84%, APK −5,3%; upload do mapping e desofuscação real **validados no 0.1.8**; Whisper com fala real no A32 com release R8, A32 e Play Console do 0.1.9 `verificar`; entrou no 0.1.4; o 0.1.3 saiu sem R8) |
 | [0026](0026-ferramentas-agente-fases-3-4.md) | Ferramentas do agente, fases 3 e 4: `solicitar_desbloqueio` e pedido pendente (2 min, mesmo período de bloqueio, `requestDismissKeyguard` + `ACTION_USER_PRESENT`, retomada desbloqueada sem confirmação extra), escrita por risco (reversível × sensível pelos argumentos; desconhecida = sensível) e confirmação por voz no aparelho (5 s após a cauda de 300 ms; silêncio/ambíguo = não) | em andamento (JVM e emulador; LiteLLM/HA reais, bouncer e voz no A32/S23 `verificar`) |
 | [0027](0027-wake-word-oi-lume-microwakeword.md) | Wake word "oi, lume" com microWakeWord (modelo próprio Apache-2.0, dados permissivos, treino no Mac) | em andamento — **v3 integrado como única wake word, experimental** (issue #90: frontend Kotlin bit a bit com o pymicro-features, LiteRT 1.4.2, modelo de 61 KB no APK, selo "Experimental" na principal); v3 ~45% de recall a 0,5 na voz real e falsos aceites em frases parecidas com "lume" (riscos aceitos); retreino **v5 (issue #91) treinado e avaliado, não pronto** (recall real held-out 100% mas FA/h pior em ruído/música e filmes/séries, recall sintético 65%; próximo v6; detalhes no ADR); validação do app no A32 `verificar` |
-| [0028](0028-agp-9-r8-otimizado.md) | AGP 9.5.3 + Gradle 9.6.1 (Kotlin embutido, sem suppress do `compileSdk` 37); R8 com redução de recursos otimizada e reempacotamento de classes (padrões do AGP 9, sem opt-out); tabela de símbolos nativos no AAB (`SYMBOL_TABLE`, NDK 30.0 fixado; só o JNI Java do ORT contribui) | em andamento (check, `release-inspect` e smokes no emulador API 37; dex −3,4%; Play Console da próxima versão e A32 `verificar`) |
+| [0028](0028-agp-9-r8-otimizado.md) | AGP 9.5.3 + Gradle 9.6.1 (Kotlin embutido, sem suppress do `compileSdk` 37); R8 com redução de recursos otimizada e reempacotamento de classes (padrões do AGP 9, sem opt-out); tabela de símbolos nativos no AAB (`SYMBOL_TABLE`, NDK 30.0 fixado; hoje só o `libtensorflowlite_jni.so` do LiteRT contribui — sherpa/ORT vêm stripped, postergados) | em andamento (check, `release-inspect` e smokes no emulador API 37; dex −3,4%; 0.1.8 e 0.1.9 construídos, `.sym` do TFLite no AAB do 0.1.8; Play Console do 0.1.9 e A32 `verificar`) |
 | [0029](0029-telemetria-pipeline-voz.md) | Telemetria do pipeline de voz no Sentry: porta `Telemetry` com vocabulário fechado (enums/números/booleanos), spans `voice.turn`/`voice.prepare` a 100%, logs e erros tratados com teto, Release Health explícito, dashboards/alertas especificados | em andamento (JVM e `check` verdes; dados reais no Sentry e dashboards/alertas `verificar`) |
 | [0030](0030-transparencia-modo-agentico.md) | Modo agêntico transparente (issues #79/#80): fala intermediária, cartão de ações (descrição natural + desfecho, sem JSON/argumentos/resultados) e resposta final em itens separados; histórico do LLM e privacidade da tela bloqueada inalterados; uma voz por turno no TTS LiteLLM (troca remota → aparelho no máximo uma vez, só por falha) | em andamento (JVM, guardrail e prints no emulador; voz LiteLLM e telas no S23/A32 `verificar`) |
 | [0031](0031-interacao-continua-e-modalidade.md) | Interação contínua (issues #84/#85/#94/#98; slot único no composer: Enviar/microfone/ouvindo/Parar; painel sem botões): turno liberado quando o texto completa (fala em cauda, `SpeakingListening`), novo pedido interrompe a fala, Parar (composer/base/notificação), modalidade da entrada (só voz fala; texto digitado nunca usa TTS), fala transcrita no campo do composer com hint "Transcrevendo…" e envio automático (#98), estratégia de eco e orelhas = disponível para ouvir/receber mensagem (issues #84/#85) | em andamento (JVM e e2e no emulador; eco real, fone/Bluetooth e teclado no aparelho `verificar`) |
@@ -216,8 +218,10 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
 - **AGP 9 e R8 otimizado** (`openchamber/chore-agp-9-r8-otimizado`): AGP 9.5.3 + Gradle 9.6.1 com
   Kotlin embutido, sem o suppress do `compileSdk` 37; o R8 passa a usar a redução de recursos
   otimizada e o reempacotamento de classes apontados pelo Play Console na 0.1.5, e o AAB leva a
-  tabela de símbolos nativos (só o JNI Java do ORT tem símbolos; sherpa/ORT já vêm stripped).
-  Play Console da próxima versão e A32 `verificar`. [ADR 0028](0028-agp-9-r8-otimizado.md).
+  tabela de símbolos nativos (no AAB do 0.1.8 só o `libtensorflowlite_jni.so` do LiteRT tem
+  símbolos; sherpa/ORT já vêm stripped dos AARs e ficam postergados). 0.1.8 e 0.1.9 construídos
+  com AGP 9 + R8 otimizado; Play Console do 0.1.9 e A32 `verificar`.
+  [ADR 0028](0028-agp-9-r8-otimizado.md).
 
 - **Ferramentas do agente — fases 3 e 4** (`openchamber/feat-agentic-phases-3-4`): bloqueado, o
   agente chama `solicitar_desbloqueio` (ou pede uma ferramenta não permitida) e o app fala "Preciso
@@ -266,7 +270,8 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   só `main`), APK/AAB com versão por input, keystore de produção opcional por secrets (fallback na
   chave de debug do runner, avisado), `SENTRY_DSN`/`SENTRY_AUTH_TOKEN` só por secret, o token
   apenas com minify ligado, e mapping do R8 nunca no artifact. Primeiro run no GitHub, keystore
-  real e upload de mapping pendentes — [ADR 0019](0019-build-de-release.md); base para a [issue #29](https://github.com/tiheat/lume-android-assistant/issues/29).
+  real e upload de mapping: exercitados nas releases 0.1.x (mapping e desofuscação validados no
+  0.1.8, [ADR 0018](0018-sentry.md)) — [ADR 0019](0019-build-de-release.md); base para a [issue #29](https://github.com/tiheat/lume-android-assistant/issues/29).
 
 - **Release por tag e publicação na Play** (24/12/2026, [ADR 0019](0019-build-de-release.md)):
   `version.properties` como fonte do `versionName` (série `0.1.0`), `versionCode` derivado
@@ -274,17 +279,21 @@ em emulador, confirmação no A32 pendente (`verificar`). Qualidade do Whisper t
   internal pela Play Developer API (quando há `PLAY_SERVICE_ACCOUNT_JSON`), GitHub Release da tag sem assets (job `github-release`, `contents: write` só nele), promoção para
   closed/produção em `promote.yml` com environment `release-prod` e confirmação digitada; aprovador
   único `tiheat`. Os `.der` do Console são certificados públicos do Play App Signing (não são a
-  upload key). **Pendente:** upload key e secrets, service account, primeiro AAB manual, política de
-  tags `v*` e environment `release-prod`, primeiro run no GitHub e **símbolos nativos antes da
-  produção**; o R8 foi ligado no [ADR 0025](0025-r8-minify-release.md) (upload do mapping no
-  primeiro run `verificar`).
+  upload key). **Feitos nas releases 0.1.2–0.1.9:** upload key e secrets, service account, primeiro
+  AAB manual, política de tags `v*`, environment `release-prod` e run no GitHub; o R8 foi ligado no
+  [ADR 0025](0025-r8-minify-release.md) e o upload do mapping + a desofuscação real foram validados
+  no 0.1.8. **Continua pendente:** **símbolos nativos** do sherpa/ORT antes da produção (postergados;
+  o AAB leva `.sym` só do `libtensorflowlite_jni.so`), upload de símbolos nativos ao Sentry
+  desligado, Play Console do 0.1.9 (`verificar`) e instalação/validação do release R8 no A32.
 
 - **Sentry — `feat/sentry`:** SDK 8.69.1 com init manual, DSN fora do git, Data Collection
   desligada, `SentryScrubber` em todo envio e sem Session Replay (decisão do usuário); o build de
   release do PR #34 só passa `SENTRY_DSN`/`SENTRY_ENVIRONMENT`/`SENTRY_AUTH_TOKEN`. Projeto
   `tiheat/android-assistant` criado com "Prevent Storing of IP Addresses"; erro de teste confirmado
-  no Sentry a partir do emulador. Pendentes: A32 e primeiro release com DSN.
-  [ADR 0018](0018-sentry.md), [docs/sentry.md](../sentry.md).
+  no Sentry a partir do emulador (issue ANDROID-ASSISTANT-1 resolvida). **Validado no 0.1.8:** o
+  primeiro release com DSN enviou o mapping e um erro tratado de produção chegou desofuscado
+  (ressalvas no ADR). Pendentes: validação no A32 com o build debug/DSN e upload de símbolos
+  nativos ao Sentry (desligado). [ADR 0018](0018-sentry.md), [docs/sentry.md](../sentry.md).
 
 - **TTS via LiteLLM — PR #10 mergeado (`5aa38d7`)** (`feat/tts-litellm`): com HTTPS de release via
   `OpenAiEndpoints.audioSpeech`/`cleartextPolicy` ([ADR 0014](0014-https-rede.md)) e a seção Voz portada para o DS da Lume. A revisão final não

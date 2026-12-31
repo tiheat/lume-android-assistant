@@ -1,8 +1,9 @@
 # ADR 0018 — Sentry: erros, crashes, ANR, tracing e logs com privacidade de app de voz
 
 - **Status:** aprovada. Implementada, coberta por testes JVM e verificada de ponta a ponta em
-  emulador (API do Sentry, 23/12/2026). Validação no A32 e primeiro build de release com DSN
-  (PR #34): `pendente`.
+  emulador (API do Sentry, 23/12/2026). Release com DSN, upload do mapping e desofuscação real
+  **validados no release 0.1.8** (30/12/2026, abaixo). Validação no A32 com o build do dia a dia:
+  `pendente`.
 - **Registrado em:** 23/12/2026
 - **Evidências:** [app/build.gradle.kts](../../app/build.gradle.kts),
   [gradle/libs.versions.toml](../../gradle/libs.versions.toml),
@@ -73,7 +74,8 @@ serviço de monitoramento.
 - **Stack traces:** o release sai com R8 desde o [ADR 0025](0025-r8-minify-release.md) (linhas
   mantidas, `SourceFile` renomeado). O plugin envia o mapping no `assembleRelease` quando houver
   `SENTRY_AUTH_TOKEN`; sem token, localmente não envia, avisa no Gradle e o build não falha; no
-  `release.yml` a falta do token falha o run.
+  `release.yml` a falta do token falha o run. Upload do mapping e desofuscação real validados no
+  release 0.1.8 (abaixo).
 - **CI (decisão do usuário):** o build de release fica no job da outra frente
   ([ADR 0019](0019-build-de-release.md), [PR #34](https://github.com/tiheat/lume-android-assistant/pull/34), `workflow_dispatch`). Este ADR só fixa o contrato:
   - env `SENTRY_DSN` (obrigatória para monitorar);
@@ -133,13 +135,47 @@ serviço de monitoramento.
   segundo (`Sentry test error 1798047445`, mesmo issue) chegou com `geo: null`.
 - Tracing: 3 transações `MainActivity` (`ui.load`) no dataset de spans.
 
+## Validação do release 0.1.8 (30/12/2026)
+
+- **Upload do mapping:** run
+  [52782360145](https://github.com/tiheat/lume-android-assistant/actions/runs/52782360145)
+  da tag `v0.1.8` (commit `96b896a`): o plugin Gradle enviou o mapping
+  (`UPLOADED 91c9aab9-7b15-3040-a0e5-739cee27fad0 (Proguard mapping)`) com `UPLOAD_MAPPING=true`;
+  `SENTRY_AUTH_TOKEN` presente no environment `release`.
+- **Sentry (org `tiheat`, projeto `lume-android-assistant`):** a release `com.tiago.lume@0.1.8+108`
+  existe; DIF de Proguard id `1310623325`, uuid `91c9aab9-7b15-3040-a0e5-739cee27fad0`, tamanho
+  54.763.899 B, criado em `2026-12-30T16:29:19Z`.
+- **Desofuscação real:** evento de produção `HandledError` (issue `LUME-ANDROID-ASSISTANT-3`,
+  evento `1f80da466ee64c2baa8ee3ba4d1f5a6b`, release `com.tiago.lume@0.1.8+108`) com debugmeta
+  uuid `91c9aab9…` e frames desofuscados — ex.: `ModelLoadException#<init>` em `LumePorts.kt:82` e
+  `ModelStore.kt:306`, linhas batendo com o 0.1.8.
+- **Ressalvas:**
+  - Não houve crash **não tratado** no 0.1.8 (0 crashes, crash-free 100%): a prova é por erro
+    tratado de produção, não por crash fatal.
+  - O sufixo da mensagem do `HandledError` (`cf1`) segue ofuscado porque é string de
+    `javaClass.name`.
+  - 2 frames aparecem com filename derivado pelo R8 (`ModelFileSet.java`/`SherpaVoiceEngineLoader.kt`)
+    embora a classe e a linha sejam originais.
+- **Símbolos nativos:** `ndk.debugSymbolLevel=SYMBOL_TABLE` e `ndkVersion 30.0.16248370` ativos; o
+  AAB do 0.1.8 contém
+  `BUNDLE-METADATA/com.android.tools.build.debugsymbols/arm64-v8a/libtensorflowlite_jni.so.sym`
+  (4.475.248 B) e o de `x86_64` (6.272.840 B). sherpa-onnx/ORT vêm stripped dos AARs (sem
+  símbolos; exigiria compilar do fonte, postergado); `uploadNativeSymbols=false` no Sentry.
+- **Próximo release (0.1.9):** tag `v0.1.9` (commit `ec51801`, `versionCode` 109), build do run
+  [52874884564](https://github.com/tiheat/lume-android-assistant/actions/runs/52874884564) concluiu
+  `success` (AAB enviado ao internal); a análise do Play Console do 0.1.9 (itens do R8 e aviso de
+  símbolos nativos) segue como verificação manual do usuário (`verificar`).
+
 ## Pendências
 
 - Validação no A32 com o build do dia a dia (debug com `sentry.dsn` no `local.properties`):
   `pendente`.
 - Primeiro build de release com `SENTRY_DSN` pelo job do PR #34 (environment `production`,
-  tracing 0.1): `pendente`. O minify foi ligado ([ADR 0025](0025-r8-minify-release.md)): conferir o
-  upload do mapping e um erro novo desofuscado no primeiro release (`verificar`).
-- Issue de teste ANDROID-ASSISTANT-1 pode ser resolvida no Sentry.
+  tracing 0.1) e upload do mapping + erro desofuscado: **validados no 0.1.8** (acima).
+- Issue de teste ANDROID-ASSISTANT-1 resolvida no Sentry.
 - Revisão do PR #35 (P2/P3): tags, extras e contexts limpos; host sem esquema e IPv6 cobertos;
-  `Bearer`/`Basic` sem falso positivo; `SentrySetupTest` adicionado.
+  `Bearer`/`Basic` sem falso positivo; `SentrySetupTest` adicionado (feito).
+- **Símbolos nativos no Sentry:** `uploadNativeSymbols=false` (upload de símbolos nativos ao Sentry
+  segue desligado/postergado), ver [ADR 0028](0028-agp-9-r8-otimizado.md).
+- **Play Console do 0.1.9:** análise dos itens do R8 e do aviso de símbolos nativos é verificação
+  manual do usuário (`verificar`).

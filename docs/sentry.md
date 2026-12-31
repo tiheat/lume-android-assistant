@@ -244,10 +244,16 @@ Gradle:
 - O release sai com R8 (`isMinifyEnabled = true`, [ADR 0025](decisions/0025-r8-minify-release.md)):
   sem o mapping, os frames chegam ofuscados. O plugin do Sentry (`io.sentry.android.gradle`) gera o
   UUID do mapping e o envia no `assembleRelease` quando `SENTRY_AUTH_TOKEN` existir; sem token o
-  build local segue com aviso (`skipping upload`) e o `release.yml` falha. Confira um erro novo
-  depois do primeiro release minificado (`verificar`).
+  build local segue com aviso (`skipping upload`) e o `release.yml` falha. **Validado no release
+  0.1.8** (`com.tiago.lume@0.1.8+108`): mapping enviado
+  (`91c9aab9-7b15-3040-a0e5-739cee27fad0`) e evento de produção `HandledError` desofuscado
+  (`ModelLoadException#<init>` em `LumePorts.kt:82` e `ModelStore.kt:306`, linhas do 0.1.8);
+  ressalvas (prova por erro tratado, `cf1` do `javaClass.name`, 2 filenames derivados pelo R8) no
+  [ADR 0018](decisions/0018-sentry.md).
 - Símbolos nativos (`uploadNativeSymbols`) estão desligados: os `.so` de terceiros vêm do AAR sem
-  símbolos de depuração.
+  símbolos de depuração; o upload de símbolos nativos ao Sentry segue desligado/postergado. O AAB
+  leva `.sym` só do `libtensorflowlite_jni.so` (LiteRT) via
+  `ndk.debugSymbolLevel=SYMBOL_TABLE` ([ADR 0028](decisions/0028-agp-9-r8-otimizado.md)).
 
 ## Conferir que chegou
 

@@ -1,8 +1,8 @@
 # ADR 0028 — AGP 9 (Kotlin embutido), R8 com redução de recursos otimizada e reempacotamento, e símbolos nativos no AAB
 
 - **Status:** em andamento (implementado na branch `openchamber/chore-agp-9-r8-otimizado`;
-  `mise run check`, `release-inspect` e `release-smoke` no emulador API 37 verdes; Play Console da
-  próxima versão e A32 `verificar`)
+  `mise run check`, `release-inspect` e `release-smoke` no emulador API 37 verdes; 0.1.8 e 0.1.9
+  construídos com AGP 9 e R8 otimizado; Play Console do 0.1.9 e A32 `verificar`)
 - **Registrado em:** 26/12/2026
 - **Evidências:** [gradle/libs.versions.toml](../../gradle/libs.versions.toml),
   [build.gradle.kts](../../build.gradle.kts), [app/build.gradle.kts](../../app/build.gradle.kts)
@@ -55,18 +55,20 @@ não deve mais ser aplicado), liga `android.r8.optimizedResourceShrinking` por p
    - Gera `app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip` e o AAB leva
      `BUNDLE-METADATA/com.android.tools.build.debugsymbols/<abi>/libonnxruntime4j_jni.so.sym`
      (109.200 B arm64-v8a + 98.768 B x86_64), que o Play usa para simbolizar e que não vai para o
-     aparelho.
+     aparelho. (**Atualização:** desde a issue #90 o único `.so` com símbolos é o
+     `libtensorflowlite_jni.so` do LiteRT, com tamanhos maiores — ver "Atualização (30/12/2026)".)
    - Só o `libonnxruntime4j_jni.so` (JNI Java do ORT, 111 KB, único não stripped) contribui; os
      outros `.so` (sherpa-onnx 26,5 MB, ORT 28,6 MB, Sentry, AndroidX) já vêm stripped dos AARs e o
      AGP registra "native debug metadata has already been stripped" (só em `--info`). Crashes
      dentro do sherpa/ORT continuam sem símbolos no Play: exigiriam compilar essas libs do fonte,
-     fora de escopo.
+     fora de escopo. (**Atualização:** o ORT Java saiu do app na issue #90; sherpa/ORT seguem
+     stripped e sem símbolos, exigiriam compilar do fonte — postergado.)
    - Efeito colateral: com o NDK presente o AGP passa a fazer strip do `libonnxruntime4j_jni.so` no
      APK/AAB (111.648 → 83.224 B arm64), −56 KB no total.
    - Upload de símbolos ao Sentry continua desligado (`uploadNativeSymbols=false`), pendência do
      [ADR 0019](0019-build-de-release.md).
 
-## O que o Play Console deve mostrar na próxima versão (`verificar`)
+## O que o Play Console deve mostrar na próxima versão (0.1.9, `verificar`)
 
 - Na análise do R8: "Redução de recursos otimizada" e "Classes de reempacotamento" como usados.
 - O aviso de símbolos nativos deve sumir (o AAB passa a ter `debugsymbols`); se o Console continuar
@@ -123,8 +125,10 @@ renomeadas vão para o pacote padrão.
 - **A32:** instalar o release desta versão (`mise run release-smoke` com o A32) e repetir o roteiro
   do [ADR 0025](0025-r8-minify-release.md#validação) (Whisper com fala, wake word, chat): o R8 do
   AGP 9 (versão 9.5.x, novos padrões de keep/full mode, reempacotamento) é outro binário.
-- **Play Console** da próxima versão: itens do R8 e aviso de símbolos (acima).
-- **Primeiro `release.yml` com AGP 9:** upload do mapping ao Sentry e passo do NDK.
+- **Play Console** da próxima versão (0.1.9): itens do R8 e aviso de símbolos (acima) —
+  verificação manual do usuário.
+- **Primeiro `release.yml` com AGP 9:** upload do mapping ao Sentry e passo do NDK — **feito no
+  0.1.8** (mapping enviado e desofuscado; `.sym` no AAB, ver abaixo).
 
 ## Referências
 
@@ -139,3 +143,21 @@ renomeadas vão para o pacote padrão.
 Sem o ORT Java, o `libonnxruntime4j_jni.so` saiu do APK; o novo `.so` é o `libtensorflowlite_jni.so`
 do LiteRT 1.4.2 (wake word "oi, Lume"). O tamanho da tabela de símbolos nativos no AAB com ele
 fica `verificar` no próximo release ([ADR 0027](0027-wake-word-oi-lume-microwakeword.md#integração-no-app-issue-90)).
+
+## Atualização (30/12/2026, releases 0.1.8 e 0.1.9)
+
+- **AAB do 0.1.8 com símbolos nativos (LiteRT):** `ndk.debugSymbolLevel=SYMBOL_TABLE` e
+  `ndkVersion 30.0.16248370` ativos; o AAB contém
+  `BUNDLE-METADATA/com.android.tools.build.debugsymbols/arm64-v8a/libtensorflowlite_jni.so.sym`
+  (4.475.248 B) e o de `x86_64` (6.272.840 B) — bem maior que os ≈ 200 KB do `.sym` do ORT
+  acima, porque agora só o LiteRT contribui.
+- **Sherpa/ORT sem símbolos:** os `.so` do sherpa-onnx e do ORT vêm stripped dos AARs (sem
+  símbolos; exigiria compilar do fonte, **postergado**); o `onnxruntime4j_jni` saiu do app na issue
+  #90. O upload de símbolos nativos ao Sentry segue desligado (`uploadNativeSymbols=false`),
+  **postergado** ([ADR 0019](0019-build-de-release.md)).
+- **0.1.9 construído com sucesso:** tag `v0.1.9` (`versionCode` 109, commit `ec51801`), build do run
+  [52874884564](https://github.com/tiheat/lume-android-assistant/actions/runs/52874884564) concluiu
+  `success` (AAB enviado ao internal).
+- **Continua `verificar`:** análise do Play Console do 0.1.9 (itens do R8 — redução otimizada e
+  reempacotamento usados — e aviso de símbolos nativos), verificação manual do usuário; validações
+  no A32 com o release R8 do AGP 9.
