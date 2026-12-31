@@ -311,7 +311,7 @@ scripts/test-emulator.sh                                     # rules no Emulator
   Data Access audit logs; Sentry continua sem áudio. Prazos internos do Google (ex.: audit logs
   administrativos 400 dias) estão em `PRIVACY_FACTS.md` §6 com fontes.
 - **Pendências/fora deste branch:** smoke real com Play Integrity/faixa interna (release
-  0.1.10/A32), revisão jurídica/política v1.6+`.html`/Data Safety no Play Console (fatos em
-  `PRIVACY_FACTS.md`), atualização dos passos manuais da Play Console. Migração cloud e docs
-  feitas na issue #129/ADR 0036. O PR #104 e o branch
+  0.1.10/A32) **validado** em 31/12/2026, política v1.6 publicada no mesmo URL e Data Safety
+  mantido por decisão do usuário (ADR 0036); fica `verificar` só o Scheduler `runRetention`
+  observado em execução horária. Migração cloud e docs feitas na issue #129/ADR 0036. O PR #104 e o branch
   `openchamber/crowdsourcing-75-backend` permanecem apenas como referência histórica.

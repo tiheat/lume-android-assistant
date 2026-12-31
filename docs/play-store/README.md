@@ -73,7 +73,9 @@ head atual `ea3429f`, `PRIVACY_FACTS.md` conferido). O projeto Firebase é **`lu
 (issue #129, [ADR 0036](../decisions/0036-migracao-us-east1-cota-free.md)): consumidor
 `lume-android-assistant-voice-pilot-audio-use1`, Firestore `(default)` em `us-east1` com
 `freeTier=true`, Functions/Scheduler/Logs em `us-east1` e recursos antigos em
-`southamerica-east1` removidos. Resta smoke real (release 0.1.10/A32) + passos manuais da Play Console.
+`southamerica-east1` removidos. Release 0.1.10 publicado (tag `v0.1.10` em `400c37d`, run
+`52897351089` `success`) e **smoke real no A32 validado** (issue #129); política v1.6 publicada no
+mesmo URL e Data Safety mantido por decisão do usuário em 31/12/2026 (ADR 0036).
 
 ### Textos e screenshots da Play Store
 
@@ -120,15 +122,17 @@ Functions; a BoM traz Firebase Installations) e registrar a conferência no PR. 
 escolher áudio bruto público no futuro, trocar “não compartilhado” e atualizar política/Data
 Safety antes.
 
-### Passo manual pendente no Play Console (registrar no PR/release)
+### Passos manuais no Play Console (estado em 31/12/2026)
 
-1. **Publicar a política v1.6:** garantir `docs/legal/privacy-policy.html` (gerado de
+1. **Política v1.6 — feito (31/12/2026):** `docs/legal/privacy-policy.html` (gerado de
    `docs/legal/privacy-policy.md` com `python3 docs/legal/build-html.py`) publicado no GitHub Pages
-   e conferir a URL `https://tiheat.github.io/lume-android-assistant/legal/privacy-policy.html`.
-   Colar/confirmar a URL em **Configurar → Política do app → Política de privacidade**, na ficha da
-   loja e revisar os dados de contato (**e-mail** `home.assistant@tieuil.com.br`, **site**
+   no **mesmo URL** `https://tiheat.github.io/lume-android-assistant/legal/privacy-policy.html`.
+   Manter/confirmar a URL em **Configurar → Política do app → Política de privacidade**, na ficha
+   da loja, e os dados de contato (**e-mail** `home.assistant@tieuil.com.br`, **site**
    `https://github.com/tiheat/lume-android-assistant` e política).
-2. **Data safety:** App content → Data safety → revisar e salvar com a matriz acima (Audio files →
+2. **Data safety — decidido em 31/12/2026:** revisado contra a matriz abaixo; o usuário decidiu
+   que **URL e Data Safety não mudam** (a transferência internacional aos EUA já está declarada na
+   política v1.6). A matriz segue como referência do formulário (Audio files →
    Voice or sound recordings: opcional/consentido, não compartilhado, App functionality, em
    trânsito, exclusão até snapshot e explicação pós-snapshot, retenção de áudio ≤ 90 d pós-piloto
    com teto ≤ 180 d do início; Device or other IDs: UID anônimo do Firebase + App Check/Play
@@ -139,19 +143,18 @@ Safety antes.
    anonimizado do lote fica até 2 anos pós-piloto). Na seção de exclusão, explicar: apagar pelo app
    até o snapshot; depois, canal manual por e-mail com `batch_id` apaga o áudio bruto e exclui de
    snapshots futuros, sem desaprender modelo treinado.
-3. **Firebase/Play Integrity/faixa interna:** no projeto Firebase/Google Cloud Blaze
-   **`lume-android-assistant`** (região `us-east1`), no Firebase Console → Authentication →
-   Sign-in method, **habilitar o provedor Anonymous** (o `deploy.sh` não habilita; sem ele
-   `signInAnonymously` falha); registrar o app `com.tiago.lume`, cadastrar o **SHA-256 do Play App
-   Signing** no Firebase/App Check e vincular o projeto em Play Console → Release → App integrity →
-   Play Integrity API → **Link Cloud project** (mesmo projeto Firebase, conta Owner); habilitar
-   Play Integrity API no Google Cloud e App Check (Play Integrity) para o app; após monitorar,
-   ativar enforcement em Auth/Functions (regras do Firestore/Storage negam acesso direto do
-   cliente); debug provider só em debug/emulador com debug token em secret/allowlist fora do git.
-   Testar o fluxo real no A32 **somente com build da faixa de teste interno da Play**; o
-   `release-smoke` com sideload (adb) **não passa no App Check** e não deve depender do upload real
-   (usar fake/backend oculto sem configuração). Projeto `lume-android-assistant` já criado no Blaze;
-   restam deploy/smoke real e passos manuais.
+3. **Firebase/Play Integrity/faixa interna — feito (31/12/2026):** no projeto Firebase/Google
+   Cloud Blaze **`lume-android-assistant`** (região `us-east1`), o provedor **Anonymous** está
+   habilitado, o app `com.tiago.lume` tem **3 SHA-256** cadastrados no Firebase/App Check e o
+   projeto está vinculado ao Play Integrity API; debug provider só em debug/emulador com debug
+   token em secret/allowlist fora do git. **Smoke real no A32 pelo release 0.1.10 via faixa
+   interna da Play validado:** lote recebido em quarentena (18 clipes, ZIP 643.418 bytes) no
+   bucket `lume-android-assistant-voice-pilot-audio-use1` em `us-east1`, consentimento
+   `piloto-2026-12-31-v4`, CC0-1.0, `validated=true`, áudio privado, `config/pilot`
+   `enabled=true`/`global_cap=200`/`invite_required=false`/`pilot_started_at=2026-12-28T22:13:12Z`,
+   **sem erro de App Check/permissão**. O `release-smoke` com sideload (adb) **não passa no App
+   Check** e não deve depender do upload real (usar fake/backend oculto sem configuração).
+   `verificar` só o Scheduler `runRetention` observado em execução horária (ADR 0036).
 4. **Conferir fatos de infraestrutura:** ao final, cruzar a política v1.6/Data Safety/ADR com
    `tools/voice-pilot-firebase/PRIVACY_FACTS.md` do owner B (bucket sem soft delete/versionamento,
    PITR/backups off, sink de logs excluindo `remoteIp`, logs app 1 dia, Admin Activity Google até
@@ -170,4 +173,6 @@ Safety antes.
 - Piloto de contribuição de voz: matriz e passo manual acima; política v1.6 em
   `docs/legal/privacy-policy.md`/`.html`; evidências de testes/prints em
   `docs/design/crowdsourcing.md` e ADR 0035; fatos de infraestrutura do backend em
-  `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (conferido, head `ea3429f`). Console pendente (`verificar`).
+  `tools/voice-pilot-firebase/PRIVACY_FACTS.md` (conferido, head `ea3429f`). Política v1.6 no ar
+  no mesmo URL, Data Safety mantido por decisão em 31/12/2026 e smoke real no A32/release 0.1.10
+  validado ([ADR 0036](../decisions/0036-migracao-us-east1-cota-free.md)).

@@ -1,7 +1,8 @@
 # ADR 0036 — Migração do backend do piloto de voz para us-east1 (cota gratuita do Firebase)
 
-- **Status:** em andamento (migração cloud e código/docs desta entrega; smoke real no A32/release
-  0.1.10 e atualização da Play Console/Data Safety marcados `verificar`).
+- **Status:** **validada** (A32, release 0.1.10) — migração cloud, código/docs, smoke real no A32
+  pelo release 0.1.10 e decisão da Play Console/política v1.6 concluídos; só o Scheduler horário
+  observado fica `verificar`.
 - **Data:** 30/12/2026 (local; 31/12/2026 UTC para a string do consentimento).
 - **Issue:** [#129](https://github.com/tiheat/lume-android-assistant/issues/129) — migrar
   Storage/Functions/Firestore/Logging para `us-east1`, recuperar a cota gratuita do Firebase e
@@ -122,9 +123,11 @@ Migrar o backend do piloto para **`us-east1`** (Estados Unidos; Carolina do Sul)
 - **Dados descartados:** o único lote de teste em quarentena do bucket antigo foi descartado
   (autorizado); nenhum snapshot/dado aprovado existia. As regras do `config/pilot` preservam o
   `pilot_started_at` original e o teto de 90 dias.
-- **Play Console/Data Safety:** a declaração de Data Safety deve refletir a região EUA e a
-  transferência internacional (sem mudar categorias/dados/finalidades); atualizar a política
-  publicada (GitHub Pages) e os fatos em `PRIVACY_FACTS.md`.
+- **Play Console/Data Safety:** a política **v1.6** (HTML) foi publicada no GitHub Pages no mesmo
+  URL (`https://tiheat.github.io/lume-android-assistant/legal/privacy-policy.html`); o usuário
+  decidiu em 31/12/2026 que o URL não muda e o Data Safety **não muda** (a transferência
+  internacional já está declarada na política v1.6); o app Firebase `com.tiago.lume` tem 3
+  SHA-256 cadastrados. `PRIVACY_FACTS.md` conferido.
 
 ## Verificação e o que fica `verificar`
 
@@ -146,9 +149,17 @@ Migrar o backend do piloto para **`us-east1`** (Estados Unidos; Carolina do Sul)
   e a SA `voice-pilot-fn`; Scheduler `firebase-schedule-runRetention-us-east1` `ENABLED`; bucket
   default vazio (0 objetos) e recursos antigos de `southamerica-east1` removidos (bucket de log
   antigo em `DELETE_REQUESTED`).
-- [ ] **`verificar`:** smoke real de upload/complete/delete com App Check/Play Integrity no A32
-  via faixa interna da Play no release **0.1.10** (o release será gerado pelo lead; sideload não
-  passa no App Check) e Scheduler em execução horária observado.
-- [ ] **`verificar`:** Play Console — publicar a política v1.6 (HTML) no GitHub Pages e revisar
-  a matriz de Data Safety (região EUA/transferência internacional); `PRIVACY_FACTS.md` conferido
-  mas a declaração no Console é manual.
+- [x] Release **0.1.10** publicado: tag `v0.1.10` em `400c37d` (contém #126, #128, #130, #131);
+  run `52897351089` com `success` (build assinado, envio do AAB ao internal da Play e GitHub
+  Release), secrets `VOICE_FIREBASE_REGION=us-east1` e bucket novo em uso.
+- [x] **Smoke real no A32** (SM-A325M, Android 13, app 0.1.10): lote recebido em estado
+  quarantena (**18 clipes**, ZIP de **643.418 bytes**) no bucket
+  `lume-android-assistant-voice-pilot-audio-use1` em `us-east1`, com
+  `consent_version=piloto-2026-12-31-v4`, licença `CC0-1.0`, `validated=true`, áudio privado e
+  `config/pilot` com `enabled=true`, `global_cap=200`, `invite_required=false`,
+  `pilot_started_at=2026-12-28T22:13:12Z`; sem erro de App Check/permissão.
+- [x] **Política v1.6/Play Console:** política v1.6 publicada no GitHub Pages no mesmo URL; URL e
+  Data Safety inalterados por decisão do usuário em 31/12/2026 (transferência internacional
+  coberta pela política v1.6); app Firebase `com.tiago.lume` com 3 SHA-256 cadastrados.
+- [ ] **`verificar`:** Scheduler `firebase-schedule-runRetention-us-east1` observado em execução
+  horária (operação pós-release; não bloqueia a validação).

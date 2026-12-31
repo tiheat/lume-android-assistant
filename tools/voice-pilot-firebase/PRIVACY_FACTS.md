@@ -9,8 +9,9 @@ Documento de fatos exatos para o owner A redigir a **política de privacidade v1
 
 - **Controlador/operador do piloto:** o responsável pelo app Lume (desenvolvedor do app, pessoa
   física; contato na política de privacidade do app). O piloto é privado/interno (faixa interna).
-  Projeto Firebase: **`lume-android-assistant`** (plano **Blaze ativo**; deploy/smoke e Play
-  Console/faixa interna ainda pendentes).
+  Projeto Firebase: **`lume-android-assistant`** (plano **Blaze ativo**; deploy e smoke real no
+  A32/faixa interna validados no release 0.1.10; política v1.6 publicada no mesmo URL e Data
+  Safety mantido por decisão do usuário em 31/12/2026 — ADR 0036).
 - **Subprocessador de infraestrutura:** **Google LLC / Google Cloud / Firebase** (Firebase Auth,
   App Check, Play Integrity, Cloud Firestore, Cloud Storage, Cloud Functions/Cloud Run, Cloud
   Scheduler, Cloud Logging, Secret Manager, Cloud Billing), sob os termos/DPA do Google Cloud
