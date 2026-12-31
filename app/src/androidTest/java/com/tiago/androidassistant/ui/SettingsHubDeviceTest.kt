@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -34,6 +35,7 @@ import com.tiago.androidassistant.e2e.Full
 import com.tiago.androidassistant.llm.LlmConfig
 import com.tiago.androidassistant.llm.LlmException
 import com.tiago.androidassistant.llm.ModelCatalogResult
+import com.tiago.androidassistant.audio.stt.DEFAULT_REMOTE_STT_MODEL
 import com.tiago.androidassistant.llm.ModelCategory
 import com.tiago.androidassistant.llm.ServerModel
 import com.tiago.androidassistant.net.CleartextPolicy
@@ -89,7 +91,7 @@ class SettingsHubDeviceTest {
         override suspend fun testTranscription(config: TranscriptionConfig) = Unit
         override suspend fun previewVoice(config: RemoteTtsConfig, text: String) = Unit
         override fun stopVoicePreview() = Unit
-        override suspend fun listModels(config: LlmConfig) = ModelCatalogResult(
+        var catalog = ModelCatalogResult(
             listOf(
                 ServerModel("medio", ModelCategory.CHAT),
                 ServerModel("leve", ModelCategory.CHAT),
@@ -98,6 +100,7 @@ class SettingsHubDeviceTest {
             ),
             typed = true,
         )
+        override suspend fun listModels(config: LlmConfig) = catalog
         override suspend fun needsLocalNetwork(baseUrl: String) = false
         override fun localNetworkGranted() = true
         override val listeningMode = mode
@@ -221,6 +224,30 @@ class SettingsHubDeviceTest {
         compose.waitForIdle()
         assertEquals("voz-tts", vm.form.voice.model)
         compose.onNodeWithText(str(R.string.settings_unsaved_hint)).assertExists()
+    }
+
+    /** U-23: sem tipo só em "Mostrar todos"; o padrão de transcrição que o servidor não lista não é opção. */
+    @Test
+    fun u23_seletorNaoOfereceModeloForaDoServidorNemSemTipo() {
+        val backend = Backend(saved.copy(sttMode = SttMode.LITELLM, sttModel = "")).apply {
+            catalog = ModelCatalogResult(listOf(ServerModel("medio", null), ServerModel("ouvido-stt", ModelCategory.STT)), typed = false)
+        }
+        render(backend, SettingsPage.VOICE)
+        compose.onNode(hasContentDescription(str(R.string.settings_stt_model_label), substring = true)).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("ouvido-stt").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("medio").assertCountEquals(0)
+        compose.onNodeWithText(str(R.string.settings_picker_untyped_note)).assertExists()
+        val default = targetContext.getString(R.string.settings_stt_default_option, DEFAULT_REMOTE_STT_MODEL)
+        // O padrão salvo segue visível como atual (com o aviso); não há segunda linha para escolhê-lo.
+        compose.onAllNodesWithText(str(R.string.settings_model_badge_current), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText(str(R.string.settings_model_badge_not_found), useUnmergedTree = true).onFirst().assertExists()
+        compose.onNodeWithText(str(R.string.settings_picker_show_all)).performClick()
+        compose.onNodeWithText("medio").performClick()
+        compose.waitForIdle()
+        assertEquals("medio", vm.form.sttModel)
+        compose.onNode(hasContentDescription(str(R.string.settings_stt_model_label), substring = true)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(default).assertCountEquals(0)
     }
 
     /** U-19: cartão Escuta com 3 opções, "Ouvindo agora" e "Parar escuta agora" (issue #95). */

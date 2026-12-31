@@ -481,12 +481,17 @@ private fun displayModel(field: ModelField, value: String): String = when {
     else -> value
 }
 
+/** Modelo que o valor representa: na transcrição, vazio é o padrão. */
+private fun effectiveModel(field: ModelField, value: String): String =
+    if (field == ModelField.STT) value.ifBlank { DEFAULT_REMOTE_STT_MODEL } else value
+
 /** Campo de modelo ligado ao seletor: tipo do campo e, se a última lista não o tem, o aviso. */
 @Composable
 fun ModelFieldFor(vm: SettingsViewModel, field: ModelField, label: String, supporting: String? = null) {
     val value = vm.modelValue(field)
     val known = vm.fieldModels[field]
-    val notFound = known != null && value.isNotBlank() && value !in known
+    val effective = effectiveModel(field, value)
+    val notFound = known != null && effective.isNotBlank() && effective !in known
     val type = categoryLabel(field.category)
     val badges = buildList {
         add(LumeBadgeSpec(type, LumeTone.SECONDARY))
@@ -580,33 +585,40 @@ fun ModelPickerSheet(
                     // Falhou a atualização, mas há lista em cache: mostra o erro e mantém a lista.
                     LumeActionFeedback(feedback = picker.error, labels = feedbackLabels, onDismiss = vm::retryPicker, onCopyDetails = onCopyDetails)
                 }
-                if (!result.typed) {
+                if (!picker.showAll && result.models.any { it.category == null }) {
                     LumeText(stringResource(R.string.settings_picker_untyped_note), AppTheme.typography.bodySmall, color = AppTheme.colors.muted)
                 }
                 val query = picker.query.trim()
+                val effective = effectiveModel(field, current)
                 // Valor atual no topo; fora da lista do servidor, com o selo de aviso (nunca é apagado).
-                if (query.isEmpty() && (current.isNotBlank() || field == ModelField.STT)) {
-                    val currentModel = result.models.firstOrNull { it.id == current }
+                val showCurrent = query.isEmpty() && effective.isNotBlank()
+                if (showCurrent) {
+                    val currentModel = result.models.firstOrNull { it.id == effective }
                     val badges = buildList {
                         add(LumeBadgeSpec(stringResource(R.string.settings_model_badge_current), LumeTone.PRIMARY))
                         if (currentModel != null) addAll(modelBadges(currentModel))
-                        else if (current.isNotBlank()) add(LumeBadgeSpec(stringResource(R.string.settings_model_badge_not_found), LumeTone.WARNING, dot = true))
+                        else add(LumeBadgeSpec(stringResource(R.string.settings_model_badge_not_found), LumeTone.WARNING, dot = true))
                     }
                     LumeModelOptionRow(displayModel(field, current), selected = true, onClick = vm::closePicker, badges = badges)
                 }
-                if (field == ModelField.STT && query.isEmpty() && current.isNotBlank()) {
+                // "Padrão" (campo vazio) só é opção quando o servidor lista o modelo padrão.
+                val offerDefault = field == ModelField.STT && query.isEmpty() &&
+                    effective != DEFAULT_REMOTE_STT_MODEL && DEFAULT_REMOTE_STT_MODEL in serverIds
+                if (offerDefault) {
                     LumeModelOptionRow(
                         stringResource(R.string.settings_stt_default_option, DEFAULT_REMOTE_STT_MODEL),
                         selected = false,
                         onClick = { vm.chooseModel(field, "") },
                     )
                 }
-                val rest = items.filter { it.id != current }
+                val rest = items.filterNot { (showCurrent && it.id == effective) || (offerDefault && it.id == DEFAULT_REMOTE_STT_MODEL) }
                 rest.forEach { model ->
                     LumeModelOptionRow(model.id, selected = false, onClick = { vm.chooseModel(field, model.id) }, badges = modelBadges(model))
                 }
-                if (rest.isEmpty()) {
+                if (items.isEmpty()) {
+                    val hidden = filter != null && result.models.any { it.category == null }
                     val empty = when {
+                        query.isNotEmpty() && hidden -> stringResource(R.string.settings_picker_no_match_filtered, query)
                         query.isNotEmpty() -> stringResource(R.string.settings_picker_no_match, query)
                         serverIds.isEmpty() -> stringResource(R.string.settings_picker_empty_all)
                         filter == ModelCategory.TTS -> stringResource(R.string.settings_picker_empty_tts)

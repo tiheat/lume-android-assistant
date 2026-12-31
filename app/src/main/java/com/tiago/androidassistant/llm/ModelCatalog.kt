@@ -169,29 +169,37 @@ class LiteLlmModelCatalogClient(
             }
         }
 
-        /** Heurística pelo nome, quando o servidor não informa o tipo. */
+        /**
+         * Heurística pelo nome, quando o servidor não informa o tipo (inclui apelidos em português).
+         * Transcrição vem antes para "speech-to-text" não virar voz. "voz", "voice" e "fala" só valem
+         * como palavra inteira ("invoice" não é voz). Conversa nunca é adivinhada: na dúvida, null.
+         */
         fun guessCategory(id: String): ModelCategory? {
             val name = id.lowercase()
+            val words = name.split(NON_LETTERS)
             return when {
-                listOf("tts", "speech").any { it in name } -> ModelCategory.TTS
-                listOf("transcribe", "whisper", "stt").any { it in name } -> ModelCategory.STT
+                listOf("transcri", "whisper", "stt", "speech-to-text", "speech_to_text").any { it in name } -> ModelCategory.STT
+                listOf("tts", "speech").any { it in name } || words.any { it in VOICE_WORDS } -> ModelCategory.TTS
                 listOf("embed", "rerank", "image", "dall-e").any { it in name } -> ModelCategory.OTHER
                 else -> null
             }
         }
+
+        private val NON_LETTERS = Regex("[^\\p{L}]+")
+        private val VOICE_WORDS = setOf("voz", "voice", "fala")
 
         private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
     }
 }
 
 /**
- * Filtro do seletor: [category] null mostra tudo; com categoria, ficam os dela e os sem tipo
- * ("sem tipo informado"). [query] filtra por trecho do nome, sem diferenciar maiúsculas.
+ * Filtro do seletor: [category] null ("Mostrar todos") mostra tudo; com categoria, ficam só os dela.
+ * Modelo sem tipo não entra em nenhum campo, para não oferecer o que pode não servir. [query] filtra por trecho do nome, sem diferenciar maiúsculas.
  */
 fun filterModels(models: List<ServerModel>, category: ModelCategory?, query: String): List<ServerModel> {
     val q = query.trim()
     return models.filter { model ->
-        (category == null || model.category == null || model.category == category) &&
+        (category == null || model.category == category) &&
             (q.isEmpty() || model.id.contains(q, ignoreCase = true))
     }
 }
