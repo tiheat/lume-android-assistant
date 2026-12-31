@@ -1,8 +1,11 @@
 # ADR 0033 — Segurança no GitHub: dependências e code scanning
 
-- **Status:** em andamento (toggles do repositório ligados em 26/12/2026; workflows neste PR; primeira execução do
-  grafo, da dependency review e do CodeQL de `java-kotlin` `verificar`)
+- **Status:** em andamento (toggles do repositório ligados em 26/12/2026; grafo, dependency review e CodeQL
+  executados com sucesso no [PR #100](https://github.com/tiheat/lume-android-assistant/pull/100); primeiro
+  envio do grafo pela `main`, depois do merge, `verificar`)
 - **Registrado em:** 26/12/2026
+- **Atualizado em:** 31/12/2026 (rebase sobre a `main` 0.1.10: AGP 9.5.3 segue como última estável e ainda
+  declara `bcprov`/`bcpkix` 1.80.2, então o item 7 continua valendo)
 - **Evidências:** [.github/dependabot.yml](../../.github/dependabot.yml),
   [.github/workflows/dependencies.yml](../../.github/workflows/dependencies.yml),
   [.github/workflows/codeql.yml](../../.github/workflows/codeql.yml)
@@ -52,9 +55,9 @@ updates estavam desligados e o dependency graph não continha o Gradle. O GitHub
    check` e `RELEASE_DEBUG_SIGNING=true RELEASE_ARTIFACT=both mise run release` passaram, e o
    `apksigner verify` (v2) e o `jarsigner -verify` do AAB conferiram. Fica mesmo fora do grafo, por
    ser uma critical na assinatura. Ao atualizar o AGP, conferir se ele já traz >= 1.85 e remover o pino.
-8. **Alerta já existente:** o Dependabot achou o `datasets` (pip, medium) em
-   `tools/wakeword/requirements.txt`, ferramenta de treino da wake word, fora do app. Fica para
-   um PR próprio (`pendente`).
+8. **Alerta já existente:** o `datasets` (pip, medium) em `tools/wakeword/requirements.txt`, ferramenta
+   de treino da wake word, fora do app, foi corrigido pelo próprio Dependabot
+   ([PR #99](https://github.com/tiheat/lume-android-assistant/pull/99), mergeado).
 
 ## Consequências
 
